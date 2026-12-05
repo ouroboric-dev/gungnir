@@ -100,7 +100,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Every agent node, every loop (its implementer) and every reviewer of a graph declares `output`, one contract of
   `Contracts()`, and may declare `input`: node ids (that node's output) or the built-in sources (`brief`,
   `decisions`, `task`, `change`, `open_findings`, `check_results`, `rejection`, `refusal`, `record`, `date`,
-  `design_input`; `BuiltinSources()`). `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
+  `design_input`, `earlier_ui`; `BuiltinSources()`). `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
   joins do not type-check and names the node and the field: an input with no source before it, a `reviews:` node
   or a `publish` source with no output, a `tasks` node whose `from` is not the plan (`ygg.plan/v1`), a gate's
   `deviation_from` that is not a conformance (`ygg.conformance/v1`), a node id equal to a built-in source, a loop whose output is not `ygg.implement/v1` or a reviewer's not
@@ -124,6 +124,9 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   and what a prototype may hold, are Odin's to check, since only it has the design input.
 - A scratch agent MAY declare `when: ui-realm` (`WhenUIRealm`): it runs only when the spec among its inputs names a
   leaf of a UI realm. `CheckTypes` refuses one with no `ygg.spec/v1` input.
+- The source `earlier_ui` stands for the screens and product components of the project's earlier UI designs (change
+  screen-model). Only a scratch agent may declare it; as with `design_input`, `CheckTypes` accepts the name on any
+  session, and refusing it elsewhere, like reading the designs, is Odin's.
 - `Task.Output` names the contract a session returns, and `Result.Submitted` holds the output document of the last
   accepted `submit`; when that call named a draft file, the adapter reads the file from the workspace. An adapter that hands outputs back through `ygg-submit` implements `Submitter`.
 
