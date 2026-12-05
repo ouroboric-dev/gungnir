@@ -88,6 +88,26 @@ func TestTheSoftwareGraphShapeLoads(t *testing.T) {
 	}
 }
 
+// A graph may declare the product's earlier UI designs as an input (change screen-model, delta §4.2). That only a
+// scratch agent declares it is Odin's to refuse, as it is for design_input.
+func TestEarlierUIIsABuiltinSource(t *testing.T) {
+	if !slices.Contains(BuiltinSources(), "earlier_ui") {
+		t.Errorf("BuiltinSources() = %v, want earlier_ui among them", BuiltinSources())
+	}
+	g, err := ParseGraph("graph.yaml", typed(
+		"  - { id: spec, kind: agent, role: planner, prompt: s.md, scratch: true, output: ygg.spec/v1 }\n"+
+			"  - { id: ui-design, kind: agent, role: planner, prompt: u.md, scratch: true, when: ui-realm, input: [spec, design_input, earlier_ui], output: ygg.ui/v1 }\n"))
+	if err != nil {
+		t.Fatalf("ParseGraph() = %v", err)
+	}
+	if got := g.Nodes[1].Input; !slices.Contains(got, "earlier_ui") {
+		t.Errorf("ui-design's input = %v, want earlier_ui among them", got)
+	}
+	if got := PromptInputs("Keep what `earlier_ui` shows.", nil); !slices.Equal(got, []string{"earlier_ui"}) {
+		t.Errorf("PromptInputs() = %v, want [earlier_ui]", got)
+	}
+}
+
 func TestAGraphWithInputsFoldersDoesNotLoad(t *testing.T) {
 	_, err := ParseGraph("graph.yaml", typed("  - { id: spec, kind: agent, role: planner, prompt: s.md, scratch: true, inputs: [docs/1-product], output: ygg.spec/v1 }\n"))
 	if err == nil || !strings.Contains(err.Error(), "inputs") {
