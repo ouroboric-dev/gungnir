@@ -175,6 +175,14 @@ func (u *UI) Check() error {
 				checkStyle(fmt.Sprintf("%s/tokens/%d", at, k), s, add)
 			}
 			for k, l := range p.Layout {
+				// A value is written into a style sheet as it is: a comment or an unpaired bracket would take the
+				// rules after it with it.
+				if strings.Contains(l.Value, "/*") || strings.Contains(l.Value, "*/") {
+					add("%s/layout/%d/value: %q holds a comment", at, k, l.Value)
+				}
+				if !paired(l.Value) {
+					add("%s/layout/%d/value: the brackets do not pair in %q", at, k, l.Value)
+				}
 				for _, m := range layoutFunction.FindAllStringSubmatch(l.Value, -1) {
 					if !slices.Contains(layoutFunctions, m[1]) {
 						add("%s/layout/%d/value: %s() is not a layout function; use one of %s", at, k, m[1], strings.Join(layoutFunctions[:len(layoutFunctions)-1], ", "))
@@ -206,6 +214,22 @@ func (u *UI) Check() error {
 		return &ValidationError{Contract: ContractUI, Errors: problems[:min(len(problems), maxErrors)]}
 	}
 	return nil
+}
+
+// paired reports whether every bracket of s closes one opened before it, and every one opened is closed.
+func paired(s string) bool {
+	open := 0
+	for _, c := range s {
+		switch c {
+		case '(':
+			open++
+		case ')':
+			if open--; open < 0 {
+				return false
+			}
+		}
+	}
+	return open == 0
 }
 
 // checkStyle checks the tokens of one style against the families its property takes.
