@@ -32,6 +32,7 @@ const (
 	ContractImplement   Contract = "ygg.implement/v1"
 	ContractCheck       Contract = "ygg.check/v1"
 	ContractRetro       Contract = "ygg.retro/v1"
+	ContractUI          Contract = "ygg.ui/v1"
 	ContractDecisions   Contract = "ygg.decisions/v1"
 	ContractJudgement   Contract = "ygg.judgement/v1"
 	ContractRecord      Contract = "ygg.run-record/v1"
@@ -48,6 +49,7 @@ var schemaNames = map[Contract]string{
 	ContractImplement:   "implement.schema.json",
 	ContractCheck:       "check.schema.json",
 	ContractRetro:       "retro.schema.json",
+	ContractUI:          "ui.schema.json",
 	ContractDecisions:   "decisions.schema.json",
 	ContractJudgement:   "judgement.schema.json",
 	ContractRecord:      "run-record.schema.json",
@@ -57,7 +59,8 @@ var schemaNames = map[Contract]string{
 func Contracts() []Contract {
 	return []Contract{
 		ContractDesign, ContractSpec, ContractConformance, ContractPlan, ContractReuseReview, ContractReview,
-		ContractImplement, ContractCheck, ContractRetro, ContractDecisions, ContractJudgement, ContractRecord,
+		ContractImplement, ContractCheck, ContractRetro, ContractUI, ContractDecisions, ContractJudgement,
+		ContractRecord,
 	}
 }
 

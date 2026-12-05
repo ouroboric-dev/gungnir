@@ -96,8 +96,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `DecodeAnswer` reads a session's whole answer: one document, bare or in exactly one code fence, and nothing else.
 - Every agent node, every loop (its implementer) and every reviewer of a graph declares `output`, one contract of
   `Contracts()`, and may declare `input`: node ids (that node's output) or the built-in sources (`brief`,
-  `decisions`, `task`, `change`, `open_findings`, `check_results`, `rejection`, `refusal`, `record`, `date`;
-  `BuiltinSources()`). `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
+  `decisions`, `task`, `change`, `open_findings`, `check_results`, `rejection`, `refusal`, `record`, `date`,
+  `design_input`; `BuiltinSources()`). `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
   joins do not type-check and names the node and the field: an input with no source before it, a `reviews:` node
   or a `publish` source with no output, a `tasks` node whose `from` is not the plan (`ygg.plan/v1`), a gate's
   `deviation_from` that is not a conformance (`ygg.conformance/v1`), a node id equal to a built-in source, a loop whose output is not `ygg.implement/v1` or a reviewer's not
@@ -113,6 +113,14 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   example node id or a node's own id is written as plain prose. `ParseGraph` does not call it, since it has no pack folder; the
   fixture `testdata/graphs/software.yaml` has no prompt files beside it, so it is not run against it. After
   the `grade` node only a read-only or scratch agent that outputs `ygg.retro/v1` may follow.
+- `ygg.ui/v1` (`UI`) is the UI design stage's answer (Yggdrasil v0 spec §4.2): screens, flows, one XHTML prototype
+  body for each screen, and the product's own components as recipes. A recipe's rule for a part and state sets style
+  properties to custom properties of the token contract only, each property from its own family, and lays the part
+  out with a closed list of layout properties whose values call no function but `repeat`, `minmax`, `calc`, `min`,
+  `max`, `clamp` and `fit-content`. `UI.Check` holds those rules; whether a token is set by the run's `tokens.css`,
+  and what a prototype may hold, are Odin's to check, since only it has the design input.
+- A scratch agent MAY declare `when: ui-realm` (`WhenUIRealm`): it runs only when the spec among its inputs names a
+  leaf of a UI realm. `CheckTypes` refuses one with no `ygg.spec/v1` input.
 - `Task.Output` names the contract a session returns, and `Result.Submitted` holds the output document of the last
   accepted `submit`; when that call named a draft file, the adapter reads the file from the workspace. An adapter that hands outputs back through `ygg-submit` implements `Submitter`.
 

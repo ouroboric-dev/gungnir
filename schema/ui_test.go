@@ -1,0 +1,94 @@
+package schema
+
+import (
+	"strings"
+	"testing"
+)
+
+// uiDoc is a UI design of a small gallery: two screens, a flow between them and one product component.
+const uiDoc = `{"title": "Gallery", "slug": "gallery", "summary": "A family sees its galleries.",
+"screens": [
+  {"id": "home", "name": "Home", "purpose": "Lists the galleries.", "layout": "Navigation above a grid.",
+   "sections": [{"name": "Grid", "content": "One tile per gallery."}], "base_components": ["navigation", "card"], "product_components": ["photo-grid"],
+   "prototype": "<main data-component=\"photo-grid\"></main>"},
+  {"id": "viewer", "name": "Viewer", "purpose": "Shows one photo.", "layout": "The photo, centred.",
+   "sections": [{"name": "Photo", "content": "The photo."}], "base_components": ["image"], "product_components": [],
+   "prototype": "<main></main>"}
+],
+"flows": [{"from": "home", "to": "viewer", "action": "Press a photo."}],
+"components": [
+  {"name": "photo-grid", "purpose": "The photos of a gallery.", "parts": [
+    {"part": "root", "state": "base", "tokens": [{"property": "gap", "tokens": ["--space-2"]}, {"property": "padding", "tokens": ["--space-3", "--space-4"]}],
+     "layout": [{"property": "display", "value": "grid"}, {"property": "grid-template-columns", "value": "repeat(auto-fill, minmax(160px, 1fr))"}]},
+    {"part": "tile", "state": "hover", "tokens": [{"property": "box-shadow", "tokens": ["--shadow-card"]}], "layout": []}
+  ]}
+]}`
+
+func TestAUIDesignIsRead(t *testing.T) {
+	u, err := Decode[UI](ContractUI, []byte(uiDoc))
+	if err != nil {
+		t.Fatalf("Decode(ui) = %v", err)
+	}
+	if len(u.Screens) != 2 || u.Screens[0].Prototype == "" || u.Components[0].Parts[0].Tokens[1].Tokens[1] != "--space-4" {
+		t.Errorf("ui = %+v", u)
+	}
+	if _, err := Decode[UI](ContractUI, []byte(`{"blocked": {"reason": "The spec names no screen."}}`)); err != nil {
+		t.Errorf("a blocked UI design is refused: %v", err)
+	}
+}
+
+// A recipe names tokens of the token contract, never a literal (delta §4.2): a style property takes only tokens of
+// its own family, and a layout value holds no colour, no function that loads or computes one and no token.
+func TestAUIDesignWhoseRecipeIsNotMadeOfContractTokensIsRefused(t *testing.T) {
+	for name, c := range map[string]struct{ old, new, want string }{
+		"a literal in place of a token":      {`"tokens": ["--shadow-card"]`, `"tokens": ["0 0 3px black"]`, "/components/0/parts/1/tokens/0/tokens/0"},
+		"a token that is not the contract's": {`"--shadow-card"`, `"--shadow-huge"`, "--shadow-huge is not a token of the contract"},
+		"a logo colour":                      {`{"property": "box-shadow", "tokens": ["--shadow-card"]}`, `{"property": "color", "tokens": ["--color-brand-1"]}`, "--color-brand-1 is not a token of the contract"},
+		"a token of another family":          {`{"property": "box-shadow", "tokens": ["--shadow-card"]}`, `{"property": "color", "tokens": ["--space-1"]}`, "color takes a colour token, not --space-1"},
+		"two tokens where one goes":          {`"tokens": ["--shadow-card"]`, `"tokens": ["--shadow-card", "--shadow-overlay"]`, "box-shadow takes at most 1 token"},
+		"a style property as layout":         {`{"property": "display", "value": "grid"}`, `{"property": "color", "value": "red"}`, "/components/0/parts/0/layout/0/property"},
+		"a url in a layout value":            {`"value": "grid"`, `"value": "url(x)"`, "url() is not a layout function"},
+		"a token in a layout value":          {`"value": "grid"`, `"value": "var(--space-1)"`, "/components/0/parts/0/layout/0/value"},
+		"a value that leaves the rule":       {`"value": "grid"`, `"value": "grid; color: red"`, "/components/0/parts/0/layout/0/value"},
+		"a part and state named twice":       {`"part": "tile", "state": "hover"`, `"part": "root", "state": "base"`, "root base is described twice"},
+		"a rule that says nothing":           {`"tokens": [{"property": "box-shadow", "tokens": ["--shadow-card"]}], "layout": []`, `"tokens": [], "layout": []`, "tile hover names no token and no layout"},
+		"a base component made again":        {`"name": "photo-grid", "purpose"`, `"name": "button", "purpose"`, "button is a base component"},
+		"a screen named twice":               {`"id": "viewer"`, `"id": "home"`, "the screen id home is used twice"},
+		"a flow to nowhere":                  {`"to": "viewer"`, `"to": "checkout"`, "the flow names checkout, which is no screen"},
+		"a component no recipe makes":        {`"product_components": []`, `"product_components": ["lightbox"]`, "screen viewer uses lightbox, which no recipe describes"},
+		"a screen without a prototype":       {`"prototype": "<main></main>"`, `"prototype": ""`, "/screens/1/prototype"},
+		"an id that is a path":               {`"id": "viewer"`, `"id": "../viewer"`, "/screens/1/id"},
+		"no screen":                          {`"flows"`, `"screens": [], "flows"`, "/screens"},
+	} {
+		doc := strings.Replace(uiDoc, c.old, c.new, 1)
+		if doc == uiDoc {
+			t.Fatalf("%s: nothing replaced", name)
+		}
+		if _, err := Decode[UI](ContractUI, []byte(doc)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Decode() = %v, want an error naming %q", name, err, c.want)
+		}
+	}
+}
+
+// The condition of a node: it runs only when the spec it reads names a leaf of a UI realm (delta §4.2).
+func TestANodeThatRunsForUIRealmsOnlyReadsTheSpec(t *testing.T) {
+	spec := "  - { id: spec, kind: agent, role: planner, prompt: s.md, scratch: true, output: ygg.spec/v1 }\n"
+	g, err := ParseGraph("graph.yaml", typed(spec+
+		"  - { id: ui-design, kind: agent, role: planner, prompt: u.md, scratch: true, when: ui-realm, input: [spec, design_input], output: ygg.ui/v1 }\n"))
+	if err != nil {
+		t.Fatalf("ParseGraph() = %v", err)
+	}
+	if g.Nodes[1].When != WhenUIRealm {
+		t.Errorf("When = %q", g.Nodes[1].When)
+	}
+	for name, c := range map[string]struct{ nodes, want string }{
+		"no spec among its inputs": {spec + "  - { id: ui-design, kind: agent, role: planner, prompt: u.md, scratch: true, when: ui-realm, input: [design_input], output: ygg.ui/v1 }\n",
+			"node ui-design: when: ui-realm needs an input whose output is ygg.spec/v1"},
+		"another condition":     {spec + "  - { id: ui-design, kind: agent, role: planner, prompt: u.md, scratch: true, when: always, input: [spec], output: ygg.ui/v1 }\n", "when"},
+		"a condition on a gate": {spec + "  - { id: g, kind: gate, gate: spec, when: ui-realm }\n", "when"},
+	} {
+		if _, err := ParseGraph("graph.yaml", typed(c.nodes)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: ParseGraph() = %v, want an error containing %q", name, err, c.want)
+		}
+	}
+}

@@ -21,6 +21,7 @@ const (
 	SourceRefusal      = "refusal"       // the factory's refusal (readiness, merge, pointer, owner-decision check)
 	SourceRecord       = "record"        // the run record (ygg.run-record/v1)
 	SourceDate         = "date"          // today's date, from Odin
+	SourceDesignInput  = "design_input"  // the run's design input (spec §4.1), which Odin copies into a scratch session's workspace
 )
 
 // loopSources are the built-in sources a loop itself produces: its findings, its check results and its change.
@@ -31,7 +32,7 @@ var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults}
 // BuiltinSources lists the built-in sources of input, in a fixed order.
 func BuiltinSources() []string {
 	return []string{SourceBrief, SourceDecisions, SourceTask, SourceChange, SourceOpenFindings, SourceCheckResults,
-		SourceRejection, SourceRefusal, SourceRecord, SourceDate}
+		SourceRejection, SourceRefusal, SourceRecord, SourceDate, SourceDesignInput}
 }
 
 // CheckTypes checks that the graph's joins type-check: every agent node, every loop (its implementer) and every
@@ -124,6 +125,9 @@ func (t *typeCheck) node(n Node, visible map[string]string, at place) error {
 		}
 		if err := t.inputs("node "+n.ID, input, n, visible, at); err != nil {
 			return err
+		}
+		if n.When == WhenUIRealm && !slices.ContainsFunc(input, func(in string) bool { return visible[in] == string(ContractSpec) }) {
+			return fmt.Errorf("node %s: when: %s needs an input whose output is %s, which names the leaves", n.ID, WhenUIRealm, ContractSpec)
 		}
 		for _, r := range n.Reviewers {
 			who := fmt.Sprintf("node %s: reviewer %s", n.ID, r.ID)
