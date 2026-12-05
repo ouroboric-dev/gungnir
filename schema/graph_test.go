@@ -80,10 +80,28 @@ func TestParseGraphRefuses(t *testing.T) {
 
 func TestGraphSchemaKnowsEveryApprovalPoint(t *testing.T) {
 	for _, g := range gungnir.Gates() {
-		y := "name: toy\nversion: 1.0.0\nschema: 2\nnodes:\n  - { id: a, kind: agent, role: planner, prompt: p.md, input: [rejection], output: ygg.plan/v1 }\n  - { id: g, kind: gate, gate: " + string(g) + " }\n"
+		node := "  - { id: a, kind: agent, role: planner, prompt: p.md, input: [rejection], output: ygg.plan/v1 }\n"
+		if g == gungnir.GateUI {
+			node = "  - { id: a, kind: agent, role: planner, prompt: p.md, scratch: true, input: [design_input, rejection], output: ygg.ui/v1 }\n"
+		}
+		y := "name: toy\nversion: 1.0.0\nschema: 2\nnodes:\n" + node + "  - { id: g, kind: gate, gate: " + string(g) + " }\n"
 		if _, err := ParseGraph("graph.yaml", []byte(y)); err != nil {
 			t.Errorf("gate %s: %v", g, err)
 		}
+	}
+}
+
+// The UI gate shows a UI design's prototypes (spec §7.1), so the node it re-runs answers with one.
+func TestTheUIGateReRunsAUIDesign(t *testing.T) {
+	const head = "name: toy\nversion: 1.0.0\nschema: 2\nnodes:\n  - { id: ui-design, kind: agent, role: planner, prompt: p.md, scratch: true, input: [design_input, rejection], output: ygg.ui/v1 }\n" +
+		"  - { id: plan, kind: agent, role: planner, prompt: p.md, scratch: true, input: [rejection], output: ygg.plan/v1 }\n"
+	if g, err := ParseGraph("graph.yaml", []byte(head+"  - { id: ui-gate, kind: gate, gate: ui, reruns: ui-design }\n")); err != nil || g.Nodes[2].Reruns != "ui-design" {
+		t.Errorf("a UI gate after a UI design: %v", err)
+	}
+	// Without reruns it would re-run the plan, which designs no screen.
+	_, err := ParseGraph("graph.yaml", []byte(head+"  - { id: ui-gate, kind: gate, gate: ui }\n"))
+	if err == nil || !strings.Contains(err.Error(), "ui-gate") || !strings.Contains(err.Error(), "ygg.ui/v1") {
+		t.Errorf("a UI gate that re-runs the plan: %v, want a refusal that names ygg.ui/v1", err)
 	}
 }
 

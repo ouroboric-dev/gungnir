@@ -342,17 +342,17 @@ func checkCaps(file string, doc any) error {
 }
 
 // CheckGates refuses overrides that mode doesn't allow (spec §7.2). No override may touch a hard
-// approval point. An override may only tighten, to stop; the one exception is design: auto, and
-// only in unattended mode.
+// approval point. An override may only tighten, to stop; the exceptions are design: auto and ui: auto
+// (spec §7.1: they stop in every mode unless the operator says otherwise), and only in unattended mode.
 func (f *Factory) CheckGates(mode gungnir.Mode) error {
 	for _, g := range sortedKeys(f.Gates) {
 		switch v := f.Gates[g]; {
 		case g.Hard():
 			return fmt.Errorf("gates.%s: %s is a hard approval point, and no config can override it", g, g)
-		case v == "auto" && g != gungnir.GateDesign:
-			return fmt.Errorf("gates.%s: an override can only set stop; design: auto in unattended mode is the one exception", g)
+		case v == "auto" && g != gungnir.GateDesign && g != gungnir.GateUI:
+			return fmt.Errorf("gates.%s: an override can only set stop; design: auto and ui: auto in unattended mode are the exceptions", g)
 		case v == "auto" && mode != gungnir.ModeUnattended:
-			return fmt.Errorf("gates.design: auto is allowed only in unattended mode, not %s", mode)
+			return fmt.Errorf("gates.%s: auto is allowed only in unattended mode, not %s", g, mode)
 		}
 	}
 	return nil

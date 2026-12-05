@@ -21,7 +21,7 @@
     "output": { "type": "string", "minLength": 1, "description": "the one contract the session returns, one of the contract ids; ParseGraph checks it" },
     "names": { "type": "array", "items": { "$ref": "#/$defs/id" } },
     "gate": {
-      "enum": ["design", "spec", "plan", "feature", "merge", "pointer", "pointer-contract", "escalation",
+      "enum": ["design", "spec", "ui", "plan", "feature", "merge", "pointer", "pointer-contract", "escalation",
                "deploy-prod", "store-submit", "real-secrets-or-user-data", "budget-cap",
                "external-input", "policy-violation", "shrink-guard", "guardrail-change",
                "repo-admin"]

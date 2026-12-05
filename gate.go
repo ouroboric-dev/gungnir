@@ -11,6 +11,7 @@ type Gate string
 const (
 	GateDesign          Gate = "design"
 	GateSpec            Gate = "spec"
+	GateUI              Gate = "ui" // the product's screens, from their prototypes, before planning (UI realms)
 	GatePlan            Gate = "plan"
 	GateFeature         Gate = "feature"
 	GateMerge           Gate = "merge"
@@ -31,7 +32,7 @@ const (
 )
 
 var (
-	softGates = []Gate{GateDesign, GateSpec, GatePlan, GateFeature, GateMerge, GatePointer, GatePointerContract, GateEscalation}
+	softGates = []Gate{GateDesign, GateSpec, GateUI, GatePlan, GateFeature, GateMerge, GatePointer, GatePointerContract, GateEscalation}
 	hardGates = []Gate{GateDeployProd, GateStoreSubmit, GateRealSecrets, GateBudgetCap, GateExternalInput,
 		GatePolicyViolation, GateShrinkGuard, GateGuardrailChange, GateRepoAdmin}
 )

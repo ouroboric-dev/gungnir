@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+
+	"github.com/ouroboric-dev/gungnir"
 )
 
 // The built-in sources of input: what Odin supplies to a node, beside the outputs of earlier nodes (change
@@ -62,6 +64,9 @@ func (g *Graph) CheckTypes() error {
 	for _, n := range g.All() {
 		if target, ok := byID[n.Reruns]; ok && n.Kind == KindGate && !slices.Contains(target.Input, SourceRejection) {
 			return fmt.Errorf("node %s: %s re-runs it on a rejection; declare %s in its input", target.ID, n.ID, SourceRejection)
+		}
+		if target, ok := byID[n.Reruns]; ok && n.Kind == KindGate && n.Gate == gungnir.GateUI && target.Output != string(ContractUI) {
+			return fmt.Errorf("node %s: gate %s shows the prototypes of a UI design, so it re-runs a node whose output is %s, and %s outputs %s", n.ID, n.Gate, ContractUI, target.ID, outputName(target.Output))
 		}
 		if target, ok := byID[n.BackTo]; ok && !slices.Contains(target.Input, SourceRefusal) {
 			return fmt.Errorf("node %s: %s goes back to it with a refusal; declare %s in its input", target.ID, n.ID, SourceRefusal)

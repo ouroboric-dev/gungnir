@@ -138,6 +138,29 @@ func TestFactoryGateOverrides(t *testing.T) {
 	}
 }
 
+// The UI gate overrides as design does (spec §7.1: "stop (default; explicit override only)").
+func TestFactoryUIGateOverride(t *testing.T) {
+	parse := func(mode, gates string) error {
+		_, err := ParseFactory("factory.yaml", []byte("mode: "+mode+"\ngates: "+gates+"\n"+scriptedRoles+fullCaps))
+		return err
+	}
+	for _, mode := range []string{"step-by-step", "key-points"} {
+		if err := parse(mode, "{ ui: auto }"); err == nil || !strings.Contains(err.Error(), "gates.ui: auto") {
+			t.Errorf("ui: auto in %s mode: %v, want it refused", mode, err)
+		}
+	}
+	if err := parse("unattended", "{ ui: auto }"); err != nil {
+		t.Errorf("ui: auto in unattended mode: %v", err)
+	}
+	f, err := ParseFactory("factory.yaml", []byte("mode: unattended\ngates: { ui: auto }\n"+scriptedRoles+fullCaps))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.CheckGates(gungnir.ModeKeyPoints); err == nil {
+		t.Error("CheckGates(key-points) accepts ui: auto; a --mode switch must re-check it")
+	}
+}
+
 // An unknown agent is reported as unknown, not as a paid API that needs a spend limit: the operator
 // would set usd only to learn the agent doesn't exist.
 func TestFactoryNamesAnUnknownAgentBeforeAskingForASpendLimit(t *testing.T) {
