@@ -51,6 +51,10 @@ const (
 	MaxReturns     = 5
 )
 
+// WhenUIRealm is the condition of an agent node that runs only when the spec it reads names a leaf of a UI realm
+// (spec §4.2, §9.4).
+const WhenUIRealm = "ui-realm"
+
 // RealmFrom says whose files a node uses: the graph pack's (the default) or the realm of the task's leaf.
 const (
 	RealmLeaf = "leaf"
@@ -86,6 +90,7 @@ type Node struct {
 	Generated  []string   `yaml:"generated"`  // pointer: generated files of the parent umbrella, committed with the move under the shrink guard
 
 	Scratch bool   `yaml:"scratch"` // agent: runs in a scratch workspace, not a leaf, and writes its documents to out/ (spec §3.3 rule 1)
+	When    string `yaml:"when"`    // agent: a condition under which it runs, WhenUIRealm; Odin skips it, and what publishes it, when it does not hold
 	Reviews string `yaml:"reviews"` // agent (scratch): an earlier scratch agent whose out/ this one reads, as reviewed/ in its own workspace (spec §4.2, the design-conformance review)
 	From    string `yaml:"from"`    // publish: the scratch agent whose output is published; tasks: the node whose output is the plan (ygg.plan/v1); init: the leaves file
 	To      string `yaml:"to"`      // publish: the folder of the project its files go to

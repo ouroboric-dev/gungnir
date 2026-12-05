@@ -266,7 +266,7 @@ func TestDecodeAnswerTakesAFenceInsideAJSONString(t *testing.T) {
 // (design §1, ruling R14).
 var agentOutputs = []Contract{
 	ContractDesign, ContractSpec, ContractConformance, ContractPlan, ContractReuseReview, ContractReview,
-	ContractImplement, ContractRetro,
+	ContractImplement, ContractRetro, ContractUI,
 }
 
 func TestEveryAgentOutputHasTheSameBlockedAndNotes(t *testing.T) {
