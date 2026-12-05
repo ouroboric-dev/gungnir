@@ -5,6 +5,14 @@ import (
 	"testing"
 )
 
+// The UI gate is an approval point a person decides (spec §7.1), not a hard one: like design, an operator may
+// override it in unattended mode only.
+func TestUIIsASoftApprovalPoint(t *testing.T) {
+	if GateUI != "ui" || !GateUI.Known() || GateUI.Hard() {
+		t.Errorf("ui: %q known %v, hard %v; want a known, soft approval point", GateUI, GateUI.Known(), GateUI.Hard())
+	}
+}
+
 // The named test of change task remote-creates-repos-T001.
 func TestRepoAdminIsHard(t *testing.T) {
 	if GateRepoAdmin != "repo-admin" || !GateRepoAdmin.Known() || !GateRepoAdmin.Hard() {
