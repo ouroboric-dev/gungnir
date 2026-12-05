@@ -13,6 +13,7 @@
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
     "graph": { "type": "string", "minLength": 1, "description": "the pack's graph, relative to the pack; a realm that offers no graph has none" },
+    "design_input": { "type": "boolean", "description": "a graph pack: its runs need a design input, a folder in the shape of a company's identity" },
     "roles": {
       "type": "object",
       "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
@@ -63,7 +64,8 @@
         "template": { "type": "string", "minLength": 1 },
         "first_commit": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
         "implementer": { "type": "string", "minLength": 1 },
-        "checks": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } }
+        "checks": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } },
+        "ui": { "type": "boolean", "description": "the leaf has a user interface: it gets a copy of the run's design input" }
       }
     },
     "product": {

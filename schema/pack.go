@@ -37,6 +37,9 @@ type Pack struct {
 	Needs []string `yaml:"needs"`
 	// Provides maps each need a runtime realm meets to the name of one of its Services.
 	Provides map[string]string `yaml:"provides"`
+	// DesignInput says that a run of this graph pack needs a design input: a folder in the shape of a company's
+	// identity (spec §4.1). Only a pack with a graph may set it.
+	DesignInput bool `yaml:"design_input"`
 }
 
 // Provider returns the service of this pack that meets the need, and false when the pack provides none.
@@ -90,6 +93,7 @@ type PackRecipe struct {
 	FirstCommit []string `yaml:"first_commit"` // files of the template that make the repo's first commit, such as its licence
 	Implementer string   `yaml:"implementer"`  // the implementer's prompt file, relative to the pack
 	Checks      []string `yaml:"checks"`       // the check ladder, by name: each is defined in the pack's checks
+	UI          bool     `yaml:"ui"`           // the leaf has a user interface: it gets the design input's copy (spec §9.4)
 }
 
 // PackService is a container a sandbox starts beside the work container.
@@ -218,6 +222,9 @@ func LoadPack(dir string) (*Pack, error) {
 	}
 	if p.Graph != "" && !filepath.IsLocal(p.Graph) {
 		return nil, fmt.Errorf("%s: graph %q must be a path inside the realm", file, p.Graph)
+	}
+	if p.DesignInput && p.Graph == "" {
+		return nil, fmt.Errorf("%s: design_input belongs to a graph pack, and this pack names no graph", file)
 	}
 	if err := p.checkRecipe(file, dir); err != nil {
 		return nil, err

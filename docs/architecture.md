@@ -31,6 +31,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `services` of the same name (`Pack.Provider(need)`). A pack with a `leaf` and `provides` or `product` is refused: a
   runtime realm provides no leaf (and, with a `sandbox`, no stack). A runtime realm's `product.start` is a regular file of the
   pack that Odin's init copies to the project root as `start.sh`.
+- Says which runs need a design input (change product-ui-from-design-system): a graph pack's `design_input: true`
+  (refused on a pack with no graph), and a build realm's `leaf.ui: true` for a leaf with a user interface.
 - Gives a graph a schema version: `graph.yaml` states `schema: 2` (required, an integer; 2 is what
   `schema.GraphSchema` reads now), and a Gungnir refuses a graph that needs a higher one. It refuses schema 1 too, which
   declares no node's input and output (change typed-boundaries). `factory.yaml` names the
