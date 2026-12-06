@@ -129,6 +129,11 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   session, and refusing it elsewhere, like reading the designs, is Odin's.
 - `Task.Output` names the contract a session returns, and `Result.Submitted` holds the output document of the last
   accepted `submit`; when that call named a draft file, the adapter reads the file from the workspace. An adapter that hands outputs back through `ygg-submit` implements `Submitter`.
+- `Task.Images` lists PNG files in the session's working folder (relative paths, no `..`; `Task.CheckImages` refuses the rest).
+  An adapter that reads images implements `ImageReader`; one that does not implement it reads none. A task with images
+  goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `factory.yaml`
+  `roles.<role>.images` (a boolean, false by default) says that the role's model reads images; `claude-code` reads them
+  whatever it says.
 
 ## Depends on
 

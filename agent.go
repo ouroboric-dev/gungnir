@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path"
+	"strings"
 	"time"
 )
 
@@ -19,6 +21,13 @@ type Agent interface {
 // ygg-submit tool, so Result.Submitted holds it. An adapter that does not implement it submits nothing.
 type Submitter interface {
 	Submits() bool
+}
+
+// ImageReader is the interface of an adapter that says whether its model reads images. An adapter that does not
+// implement it reads none. A task with Images goes to an adapter that reads them, or the session fails before it
+// starts (change reviewer-screenshots, delta §5).
+type ImageReader interface {
+	ReadsImages() bool
 }
 
 // Blocked says a session could not do its work, and why. Every agent output may hold one.
@@ -41,7 +50,28 @@ type Task struct {
 	EnvAllowlist  []string      // the host variables the session may see
 	TranscriptDir string        // where the adapter writes the session's transcript
 	Output        string        // the contract id the session returns, such as "ygg.plan/v1"; empty for none
+	Images        []string      // PNG files in Workdir, as relative paths with no ".."; an adapter puts them in the first message, in order
 	Sandbox       Runner        // runs the session's commands in the leaf's sandbox; nil when the adapter works on the host
+}
+
+// CheckImages refuses an image that is not a PNG file inside the session's working folder: an absolute path, a
+// path that leaves the folder, a name that is not .png or a repeated path. An adapter calls it before it starts.
+func (t Task) CheckImages() error {
+	seen := map[string]bool{}
+	for _, p := range t.Images {
+		switch {
+		case p == "" || strings.ContainsRune(p, '\\') || strings.ContainsRune(p, 0):
+			return fmt.Errorf("image %q is not a relative path", p)
+		case path.IsAbs(p) || path.Clean(p) != p || p == ".." || strings.HasPrefix(p, "../"):
+			return fmt.Errorf("image %q is not a clean path inside the working folder", p)
+		case !strings.HasSuffix(p, ".png") || strings.HasSuffix(p, "/"):
+			return fmt.Errorf("image %q is not a PNG file", p)
+		case seen[p]:
+			return fmt.Errorf("image %q is listed twice", p)
+		}
+		seen[p] = true
+	}
+	return nil
 }
 
 // Status is how a session ended.
