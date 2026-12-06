@@ -216,3 +216,32 @@ func TestOnlyALoopAndItsReviewersReadTheScreens(t *testing.T) {
 		t.Errorf("BuiltinSources() = %v", BuiltinSources())
 	}
 }
+
+// uiOutlineGraph is a graph whose UI fanout reads the node `over` names, then asks a UI gate to re-run `reruns`.
+func uiOutlineGraph(reruns string) []byte {
+	return typed(
+		"  - { id: ui-outline, kind: agent, role: planner, prompt: o.md, scratch: true, input: [rejection], output: ygg.ui-outline/v1 }\n" +
+			"  - { id: other, kind: agent, role: planner, prompt: p.md, scratch: true, input: [rejection], output: ygg.plan/v1 }\n" +
+			"  - id: ui-design\n    kind: fanout\n    over: ui-outline\n    assemble: ygg.ui/v1\n    nodes:\n" +
+			"      - { id: screen, kind: agent, role: planner, prompt: s.md, scratch: true, input: [ui-outline], output: ygg.ui-screen/v1 }\n" +
+			"  - { id: ui-gate, kind: gate, gate: ui, reruns: " + reruns + " }\n")
+}
+
+// A fanout that assembles a UI design reads the outline through its over, so a UI gate may send a rejection back to
+// that outline (delta §7.1).
+func TestAUIGateMayRerunTheOutlineThatAFanoutReads(t *testing.T) {
+	g, err := ParseGraph("graph.yaml", uiOutlineGraph("ui-outline"))
+	if err != nil {
+		t.Fatalf("ParseGraph() = %v", err)
+	}
+	if got := g.Nodes[3].Reruns; got != "ui-outline" {
+		t.Errorf("ui-gate reruns %q, want ui-outline", got)
+	}
+}
+
+func TestAUIGateStillCannotRerunAnUnrelatedAgent(t *testing.T) {
+	_, err := ParseGraph("graph.yaml", uiOutlineGraph("other"))
+	if err == nil || !strings.Contains(err.Error(), "ygg.ui/v1") {
+		t.Errorf("ParseGraph() = %v, want a refusal that names ygg.ui/v1", err)
+	}
+}
