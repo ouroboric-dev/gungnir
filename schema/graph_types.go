@@ -95,8 +95,8 @@ func (t *typeCheck) scope(nodes []Node, visible map[string]string, body bool) er
 		}
 		visible[n.ID] = n.Output
 		graded = graded || n.Kind == KindGrade
-		if n.Kind == KindForeach {
-			if err := t.scope(n.Body, cloneScope(visible), true); err != nil {
+		if n.Kind == KindForeach || n.Kind == KindFanout {
+			if err := t.scope(n.Body, cloneScope(visible), n.Kind == KindForeach); err != nil {
 				return err
 			}
 		}

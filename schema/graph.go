@@ -41,6 +41,7 @@ const (
 	KindPublish NodeKind = "publish" // Odin copies a scratch agent's output into the project and commits it (spec §3.3 rule 1)
 	KindTasks   NodeKind = "tasks"   // Odin reads the plan's typed output, checks every task is ready, and writes features.json (spec §4.2)
 	KindInit    NodeKind = "init"    // Odin creates the leaves the spec names, each from its realm's template (spec §4.2, §4.1)
+	KindFanout  NodeKind = "fanout"  // runs its one scratch agent once for each item of an earlier agent's list, and Odin assembles the answers into one contract
 	KindGrade   NodeKind = "grade"   // Odin stops every sandbox, exports the project's /app and grades it against the hidden suite; the last node of a graph (spec §11)
 )
 
@@ -99,9 +100,11 @@ type Node struct {
 	BackTo  string `yaml:"back_to"` // merge, pointer, tasks: the earlier agent or loop node a refusal goes back into, with the refusal as its input
 	Returns int    `yaml:"returns"` // merge, pointer, tasks: how many times it may go back; DefaultReturns when back_to is set and this is not
 
-	Over      string `yaml:"over"`  // foreach: what it repeats for; only "tasks"
-	Body      []Node `yaml:"nodes"` // foreach: the nodes that run for each task, in the task's leaf
-	RealmFrom string `yaml:"realm"` // loop, merge, pointer in a foreach body: "leaf", the realm of the task's leaf supplies the prompt and the checks
+	Over      string `yaml:"over"`     // foreach: what it repeats for; only "tasks". fanout: the earlier agent node whose output holds the list
+	Body      []Node `yaml:"nodes"`    // foreach: the nodes that run for each task, in the task's leaf. fanout: one scratch agent, run once for each item
+	Assemble  string `yaml:"assemble"` // fanout: the contract Odin joins the answers into; it is the node's output
+	Parallel  int    `yaml:"parallel"` // fanout: how many sessions run together; 1 when unset
+	RealmFrom string `yaml:"realm"`    // loop, merge, pointer in a foreach body: "leaf", the realm of the task's leaf supplies the prompt and the checks
 
 	// Set by Odin when it expands a foreach for one task; never in a graph file.
 	Realm string `yaml:"-"` // the realm whose files this node's prompt and checks come from; empty is the graph pack
@@ -287,6 +290,11 @@ func (c *graphCheck) scope(nodes []Node, body bool) error {
 				return err
 			}
 		}
+		if n.Kind == KindFanout {
+			if err := c.scope(n.Body, false); err != nil {
+				return err
+			}
+		}
 		if n.Kind != KindGate {
 			continue
 		}
@@ -325,6 +333,20 @@ func (c *graphCheck) stage(n *Node, before []Node) error {
 		case n.Reviews != "" && !slices.ContainsFunc(before, func(m Node) bool { return m.ID == n.Reviews && m.Kind == KindAgent && m.Scratch }):
 			return fmt.Errorf("%s: node %s reviews %q, which must be a scratch agent node before it", file, n.ID, n.Reviews)
 		}
+	case KindFanout:
+		if !slices.ContainsFunc(before, func(m Node) bool { return m.ID == n.Over && m.Kind == KindAgent }) {
+			return fmt.Errorf("%s: node %s: over %q must be an agent node before it, whose output holds the list", file, n.ID, n.Over)
+		}
+		if !slices.Contains(Contracts(), Contract(n.Assemble)) {
+			return fmt.Errorf("%s: node %s: assemble %q is not a contract", file, n.ID, n.Assemble)
+		}
+		if len(n.Body) != 1 || n.Body[0].Kind != KindAgent || !n.Body[0].Scratch {
+			return fmt.Errorf("%s: node %s: the body of a fanout must be one scratch agent node", file, n.ID)
+		}
+		if n.Parallel == 0 {
+			n.Parallel = 1
+		}
+		n.Output = n.Assemble
 	case KindPublish:
 		if !slices.ContainsFunc(before, func(m Node) bool { return m.ID == n.From && m.Kind == KindAgent && m.Scratch }) {
 			return fmt.Errorf("%s: node %s publishes the output of %q, which must be a scratch agent node before it", file, n.ID, n.From)
