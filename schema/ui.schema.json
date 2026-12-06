@@ -104,6 +104,7 @@
       "required": [
         "id",
         "name",
+        "address",
         "purpose",
         "layout",
         "sections",
@@ -123,6 +124,13 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "address": {
+          "description": "A path of the app that shows the screen: one leading /, concrete sample values and no parameters, and an optional query. Not //, /api or /styleguide; no two screens share one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^/[A-Za-z0-9._~/?=&-]*$"
         },
         "purpose": {
           "description": "What a user does there.",
@@ -175,6 +183,51 @@
         },
         "prototype": {
           "description": "The body of the screen's static page, as XHTML, with sample content.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "states": {
+          "description": "At most 2 failures that the screen shows as it loads and that the specification names as part of the product. Not empty or loading screens.",
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/state"
+          }
+        }
+      }
+    },
+    "state": {
+      "description": "One failure state of a screen.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "requirement",
+        "prototype"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 60,
+          "description": "Names the state and its prototype page, unique in the screen: lower case, joined by dashes."
+        },
+        "name": {
+          "description": "The state's name, as a user would say it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "requirement": {
+          "description": "The words of the specification that call for the state.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        },
+        "prototype": {
+          "description": "The body of the state's static page, as XHTML, with sample content.",
           "type": "string",
           "minLength": 1,
           "maxLength": 65536

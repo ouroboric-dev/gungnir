@@ -27,6 +27,7 @@ type UI struct {
 type Screen struct {
 	ID                string    `json:"id"`
 	Name              string    `json:"name"`
+	Address           string    `json:"address"` // a path of the app that shows the screen (spec §4.2)
 	Purpose           string    `json:"purpose"`
 	Layout            string    `json:"layout"`
 	Sections          []Section `json:"sections"`
@@ -34,6 +35,20 @@ type Screen struct {
 	ProductComponents []string  `json:"product_components"` // the names of recipes of the design
 	// Prototype is the body of the screen's static page, as XHTML. Odin checks it, and writes the page around it.
 	Prototype string `json:"prototype"`
+	// States are the failures the specification names that the screen shows as it loads, at most MaxStates.
+	States []State `json:"states,omitzero"`
+}
+
+// MaxStates is the most failure states a screen holds.
+const MaxStates = 2
+
+// State is a failure that a screen shows as it loads, called for by the specification. Requirement quotes the
+// words of the specification that call for it, and Prototype is the body of its own static page, as XHTML.
+type State struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Requirement string `json:"requirement"`
+	Prototype   string `json:"prototype"`
 }
 
 // Section is a part of a screen's layout.
@@ -203,6 +218,23 @@ func (u *UI) Check() error {
 			}
 		}
 	}
+	addresses := map[string]bool{}
+	for i, s := range u.Screens {
+		at := fmt.Sprintf("/screens/%d", i)
+		if why := addressRefusal(s.Address); why != "" {
+			add("%s/address: %s", at, why)
+		} else if addresses[s.Address] {
+			add("%s/address: the address %s is used twice", at, s.Address)
+		}
+		addresses[s.Address] = true
+		states := map[string]bool{}
+		for j, st := range s.States {
+			if states[st.ID] {
+				add("%s/states/%d/id: the state %s of the screen %s is used twice", at, j, st.ID, s.ID)
+			}
+			states[st.ID] = true
+		}
+	}
 	for i, f := range u.Flows {
 		for _, id := range []string{f.From, f.To} {
 			if !screens[id] {
@@ -261,4 +293,21 @@ func isToken(t string) bool {
 		}
 	}
 	return false
+}
+
+// addressRefusal says why an address is forbidden, or returns "" for one that is not. The JSON Schema holds the
+// character set and the length; this holds what names a path the factory keeps, which it cannot say.
+func addressRefusal(a string) string {
+	path, _, _ := strings.Cut(a, "?")
+	switch {
+	case strings.HasPrefix(a, "//"):
+		return fmt.Sprintf("%s must not start with //", a)
+	case path == "/api" || strings.HasPrefix(path, "/api/"):
+		return fmt.Sprintf("%s must not start with /api", a)
+	case path == "/styleguide" || path == "/styleguide/":
+		return fmt.Sprintf("%s must not be /styleguide", a)
+	case slices.Contains(strings.Split(path, "/"), ".."), slices.Contains(strings.Split(path, "/"), "."):
+		return fmt.Sprintf("%s holds a dot segment", a)
+	}
+	return ""
 }
