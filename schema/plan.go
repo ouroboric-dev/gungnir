@@ -28,6 +28,25 @@ type PlanTask struct {
 	DependsOn []string `json:"depends_on"`
 	Text      string   `json:"text"`
 	Contract  string   `json:"contract,omitempty"`
+	Screens   []View   `json:"screens,omitzero"` // the views of the UI design the task builds, at most MaxViews
+}
+
+// MaxViews is the most views one task lists.
+const MaxViews = 3
+
+// View is a screen of the UI design, alone or with one of its failure states (spec §4.2). A view with a state names
+// the ViewAnswer of the contract that brings the state about.
+type View struct {
+	Screen string      `json:"screen"`
+	State  string      `json:"state,omitempty"`
+	Answer *ViewAnswer `json:"answer,omitempty"`
+}
+
+// ViewAnswer is one answer of the contract: a method and a path of it, and a status.
+type ViewAnswer struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Status int    `json:"status"`
 }
 
 // FeaturesFromPlan turns the plan's tasks into features, in the plan's order. The line is 0: no file holds them.
@@ -36,7 +55,7 @@ func FeaturesFromPlan(p Plan) []Feature {
 	for _, t := range p.Tasks {
 		out = append(out, Feature{
 			ID: t.ID, Title: t.Title, Criteria: t.Criteria, Test: t.NamedTest, Layer: t.Layer, Size: t.Size,
-			DependsOn: t.DependsOn, Text: t.Text, Contract: t.Contract,
+			DependsOn: t.DependsOn, Text: t.Text, Contract: t.Contract, Screens: t.Screens,
 		})
 	}
 	return out

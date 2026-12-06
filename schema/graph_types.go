@@ -24,18 +24,20 @@ const (
 	SourceRecord       = "record"        // the run record (ygg.run-record/v1)
 	SourceDate         = "date"          // today's date, from Odin
 	SourceDesignInput  = "design_input"  // the run's design input (spec §4.1), which Odin copies into a scratch session's workspace
+	SourceScreens      = "screens"       // the captured pictures of the task's screens (spec §9.5), for a loop and its reviewers
 	SourceEarlierUI    = "earlier_ui"    // the screens and components of the project's earlier UI designs (spec §4.2), for a scratch agent
 )
 
-// loopSources are the built-in sources a loop itself produces: its findings, its check results and its change.
+// loopSources are the built-in sources a loop itself produces: its findings, its check results and its change; and
+// screens, the pictures of the attempt, which only a loop and its reviewers read.
 // Only a loop's implementer and reviewers read them, wherever the loop is; task is the one source that exists
 // only inside a foreach body.
-var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults}
+var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults, SourceScreens}
 
 // BuiltinSources lists the built-in sources of input, in a fixed order.
 func BuiltinSources() []string {
 	return []string{SourceBrief, SourceDecisions, SourceTask, SourceChange, SourceOpenFindings, SourceCheckResults,
-		SourceRejection, SourceRefusal, SourceRecord, SourceDate, SourceDesignInput, SourceEarlierUI}
+		SourceRejection, SourceRefusal, SourceRecord, SourceDate, SourceDesignInput, SourceEarlierUI, SourceScreens}
 }
 
 // CheckTypes checks that the graph's joins type-check: every agent node, every loop (its implementer) and every

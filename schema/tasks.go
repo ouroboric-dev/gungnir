@@ -19,6 +19,7 @@ type Feature struct {
 	Line      int      `json:"line"`               // where the task is in a legacy tasks.md; 0 for a task from the plan's typed output
 	Text      string   `json:"text,omitempty"`     // the planner's words for the task, whole (a plan document's task)
 	Contract  string   `json:"contract,omitempty"` // the OpenAPI text the task adds or calls, verbatim
+	Screens   []View   `json:"screens,omitzero"`   // the views of the UI design the task builds, at most MaxViews
 }
 
 // Task sizes of the Definition of Ready.
