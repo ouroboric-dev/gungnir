@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ouroboric-dev/gungnir"
 )
@@ -75,12 +76,13 @@ type Skills struct {
 
 // Role maps a role to an agent adapter and a model (spec §5).
 type Role struct {
-	Agent     string `yaml:"agent"`
-	Model     string `yaml:"model"`
-	Script    string `yaml:"script"`    // scripted adapter only: the script, relative to factory.yaml
-	Price     *Price `yaml:"price"`     // optional: dollars per million tokens, for a tool that reports no cost of its own (spec §5)
-	Reasoning string `yaml:"reasoning"` // optional: low, medium, high or off; "" means unset, and the adapter applies high (spec §5)
-	Images    bool   `yaml:"images"`    // optional: the role's model reads images; false when unset. opencode needs it to attach pictures
+	Agent      string `yaml:"agent"`
+	Model      string `yaml:"model"`
+	Script     string `yaml:"script"`     // scripted adapter only: the script, relative to factory.yaml
+	Price      *Price `yaml:"price"`      // optional: dollars per million tokens, for a tool that reports no cost of its own (spec §5)
+	Reasoning  string `yaml:"reasoning"`  // optional: low, medium, high or off; "" means unset, and the adapter applies high (spec §5)
+	Inactivity string `yaml:"inactivity"` // optional: a Go duration from 30s to 1h; how long the opencode adapter waits for output before it stops a session; "" means unset, and the adapter applies 5m
+	Images     bool   `yaml:"images"`     // optional: the role's model reads images; false when unset. opencode needs it to attach pictures
 }
 
 // Price is a model's price in dollars per million tokens.
@@ -290,6 +292,9 @@ func ParseFactory(file string, data []byte) (*Factory, error) {
 	if err := f.checkLocal(); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
+	if err := f.checkInactivity(); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
 	// YAML and the schema refuse a non-finite or negative price first; this holds the line for a change there. 0 is allowed, as in the schema.
 	for _, name := range sortedKeys(f.Roles) {
 		if p := f.Roles[name].Price; p != nil {
@@ -442,4 +447,25 @@ func sortedKeys[K ~string, V any](m map[K]V) []K {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// The bounds of roles.<role>.inactivity.
+const (
+	minInactivity = 30 * time.Second
+	maxInactivity = time.Hour
+)
+
+// checkInactivity refuses a role whose inactivity is not a duration from 30s to 1h. Unset is fine.
+func (f *Factory) checkInactivity() error {
+	for _, name := range sortedKeys(f.Roles) {
+		v := f.Roles[name].Inactivity
+		if v == "" {
+			continue
+		}
+		d, err := time.ParseDuration(v)
+		if err != nil || d < minInactivity || d > maxInactivity {
+			return fmt.Errorf("roles.%s.inactivity must be a duration between 30s and 1h, got %q", name, v)
+		}
+	}
+	return nil
 }

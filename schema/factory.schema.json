@@ -98,6 +98,7 @@
         "model": { "type": "string", "minLength": 1 },
         "script": { "type": "string", "minLength": 1 },
         "reasoning": { "enum": ["low", "medium", "high", "off"], "description": "the reasoning effort the adapter asks of the model on every request; absent means high; claude-code and scripted roles ignore it" },
+        "inactivity": { "type": "string", "minLength": 1, "description": "a duration from 30s to 1h, such as 10m: how long the opencode adapter waits for output before it stops the session; absent means 5m; claude-code and scripted roles ignore it" },
         "images": { "type": "boolean", "description": "the role's model reads images; absent means false; claude-code reads them always, opencode attaches them only when this is true" },
         "price": {
           "type": "object",
