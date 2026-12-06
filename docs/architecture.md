@@ -42,6 +42,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Defines the graph's nodes beyond the loop: `foreach` (a task shape repeated for every ready task, in the
   leaf and the realm of the task), scratch agents, `publish`, `tasks` and `init`, and `back_to` for a
   refusal that goes back into an earlier node.
+  A `fanout` may set `attempts` (1 to 10, `DefaultAttempts` when unset): the tries for one item within one run of
+  the node. A `publish` may take a `fanout` as `from` only when the fanout assembles `ygg.ui/v1`.
 - Reads a plan's `tasks.md` exactly into `Feature`s, applies the Definition of Ready (`CheckReady`),
   and defines `features.json`, which Odin alone writes.
 - Describes a sandbox (`SandboxSpec`): the leaf or scratch folder it holds, the stack layer of the
