@@ -133,6 +133,11 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   the recipes; its check is `checkRecipes`, the function `UI.Check` calls. `ygg.ui-screen/v1` (`UIScreen`) holds only
   what one screen session decides (layout, sections, components, prototype, the prototype of each state by id): a name,
   address, purpose, flow or recipe is refused. Odin joins the parts into `ygg.ui/v1` and holds the cross-checks (UI-D03).
+  The rules of a prototype's markup are here too, so a screen session and Odin's join read one source:
+  `PrototypeElements()` (each element with its own attributes), `PrototypeAttributes()` (the ones every element takes) and
+  `PrototypeImages()` return copies, and `CheckPrototype(body, PrototypeContext)` reads one page's body against the
+  reference's classes, the recipes' parts, the screen ids and the screen's product components. Odin still reads the design
+  input and writes the pages.
 - Reviewer screenshots (change reviewer-screenshots, RS-T02). A screen of `ygg.ui/v1` has an `address`: one leading `/`,
   concrete sample values, an optional query, at most 200 characters of `A-Za-z0-9._~-/?=&`. `UI.Check` refuses `//`, `/api`,
   `/styleguide`, a dot segment and an address two screens share. A screen may hold `states` (at most 2): a failure with an
