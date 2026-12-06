@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/ui-screen.schema.json",
+  "title": "ygg.ui-screen/v1",
+  "description": "One screen session's answer: the layout, sections, components and prototype of the one screen it was given, and the prototype of each of its states. It holds no recipe, address, name, purpose or flow: the outline and the recipes are given and fixed. Odin joins the parts into ygg.ui/v1. With blocked, the content fields are optional.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "maxLength": 60,
+      "description": "The id of the screen of the outline this session designs."
+    },
+    "layout": {
+      "description": "How the screen is laid out, on a phone and wider.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16384
+    },
+    "sections": {
+      "description": "The screen's sections, in order.",
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "$ref": "#/$defs/section"
+      },
+      "minItems": 1
+    },
+    "base_components": {
+      "description": "The base components the screen uses.",
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "enum": [
+          "button",
+          "link",
+          "field",
+          "card",
+          "message",
+          "navigation",
+          "image",
+          "icon"
+        ]
+      }
+    },
+    "product_components": {
+      "description": "The product's own components the screen uses, by name.",
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+        "maxLength": 60
+      }
+    },
+    "prototype": {
+      "description": "The body of the screen's static page, as XHTML, with sample content.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536
+    },
+    "states": {
+      "description": "The prototype of each failure state the outline gives the screen, by the state's id.",
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "$ref": "#/$defs/state"
+      }
+    },
+    "blocked": {
+      "$ref": "#/$defs/blocked"
+    },
+    "notes": {
+      "$ref": "#/$defs/notes"
+    }
+  },
+  "if": {
+    "required": [
+      "blocked"
+    ]
+  },
+  "then": {},
+  "else": {
+    "required": [
+      "id",
+      "layout",
+      "sections",
+      "base_components",
+      "product_components",
+      "prototype"
+    ]
+  },
+  "$defs": {
+    "blocked": {
+      "description": "The session could not do its work, and says why.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      }
+    },
+    "notes": {
+      "description": "Anything the schema did not foresee.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      }
+    },
+    "section": {
+      "description": "A part of a screen.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "content"
+      ],
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "content": {
+          "description": "What it holds, and what it shows when empty or failing.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      }
+    },
+    "state": {
+      "description": "The static page of one failure state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "prototype"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 60,
+          "description": "Names the state and its prototype page, unique in the screen: lower case, joined by dashes."
+        },
+        "prototype": {
+          "description": "The body of the state's static page, as XHTML, with sample content.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        }
+      }
+    }
+  }
+}

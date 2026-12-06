@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/ui-outline.schema.json",
+  "title": "ygg.ui-outline/v1",
+  "description": "The outline session's answer: the product's screens (without prototypes), the flows between them, the shell every prototype repeats, and the names and purposes of the product's own components. Odin checks it, then asks one session for the recipes and one for each screen. With blocked, the content fields are optional.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "description": "The product's name.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "slug": {
+      "description": "One to four words of the name, lower case, joined by dashes.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+){0,3}$"
+    },
+    "summary": {
+      "description": "What the interface is, in four sentences at most.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536
+    },
+    "shell": {
+      "description": "The frame and navigation that every prototype repeats: what is above, beside and below the page, and what it holds.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536
+    },
+    "screens": {
+      "description": "The product's screens.",
+      "type": "array",
+      "maxItems": 30,
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/screen"
+      }
+    },
+    "flows": {
+      "description": "The steps between the screens. A step may start or end at a screen the project already has, written #existing-<id>.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/flow"
+      }
+    },
+    "components": {
+      "description": "The product's own components: a name and a purpose each. Empty when the base components are enough.",
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "$ref": "#/$defs/component"
+      }
+    },
+    "blocked": {
+      "$ref": "#/$defs/blocked"
+    },
+    "notes": {
+      "$ref": "#/$defs/notes"
+    }
+  },
+  "if": {
+    "required": [
+      "blocked"
+    ]
+  },
+  "then": {},
+  "else": {
+    "required": [
+      "title",
+      "slug",
+      "summary",
+      "shell",
+      "screens",
+      "flows",
+      "components"
+    ]
+  },
+  "$defs": {
+    "blocked": {
+      "description": "The session could not do its work, and says why.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      }
+    },
+    "notes": {
+      "description": "Anything the schema did not foresee.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      }
+    },
+    "screen": {
+      "description": "One screen, without its prototype.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "address",
+        "purpose",
+        "components"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 60,
+          "description": "Names the screen and its prototype page, ui/<id>.html: lower case, joined by dashes."
+        },
+        "name": {
+          "description": "The screen's name, as a user would say it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "address": {
+          "description": "A path of the app that shows the screen: one leading /, concrete sample values and no parameters, and an optional query. Not //, /api or /styleguide; no two screens share one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^/[A-Za-z0-9._~/?=&-]*$"
+        },
+        "purpose": {
+          "description": "What a user does there.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        },
+        "components": {
+          "description": "The product's own components the screen uses, by name; each is in the outline's components.",
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+            "maxLength": 60
+          }
+        },
+        "states": {
+          "description": "At most 2 failures that the screen shows as it loads and that the specification names as part of the product. Not empty or loading screens.",
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/state"
+          }
+        }
+      }
+    },
+    "state": {
+      "description": "One failure state of a screen, without its prototype.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "requirement"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 60,
+          "description": "Names the state and its prototype page, unique in the screen: lower case, joined by dashes."
+        },
+        "name": {
+          "description": "The state's name, as a user would say it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "requirement": {
+          "description": "The words of the specification that call for the state.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      }
+    },
+    "flow": {
+      "description": "One step between two screens.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "action"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "pattern": "^(#existing-)?[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 70,
+          "description": "A screen id of the outline, or #existing-<id> for a screen the project already has."
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^(#existing-)?[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 70,
+          "description": "A screen id of the outline, or #existing-<id> for a screen the project already has."
+        },
+        "action": {
+          "description": "What the user does, and what happens.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      }
+    },
+    "component": {
+      "description": "One product component: a name and what it is for.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "purpose"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 60,
+          "description": "Its name: the data-component attribute of its element."
+        },
+        "purpose": {
+          "description": "What it is for.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      }
+    }
+  }
+}
