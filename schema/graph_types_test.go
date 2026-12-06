@@ -196,3 +196,23 @@ func TestParseGraphLoadsTypedJoins(t *testing.T) {
 		}
 	}
 }
+
+// A loop and its reviewers may read the captured screens (spec §4.2); no other node does.
+func TestOnlyALoopAndItsReviewersReadTheScreens(t *testing.T) {
+	loop := func(impl, rev string) string {
+		return "  - { id: implement, kind: loop, repo: repos/app, role: implementer, prompt: i.md, checks: [vet], input: [" + impl +
+			"], output: ygg.implement/v1, reviewers: [{ id: r, role: reviewer, prompt: r.md, input: [" + rev + "], output: ygg.review/v1 }] }\n"
+	}
+	for name, nodes := range map[string]string{"the reviewers": loop("check_results", "change, screens"), "the loop and the reviewers": loop("screens", "screens")} {
+		if _, err := ParseGraph("graph.yaml", typed(nodes)); err != nil {
+			t.Errorf("%s: ParseGraph() = %v", name, err)
+		}
+	}
+	other := "  - { id: x, kind: agent, role: planner, prompt: x.md, scratch: true, input: [screens], output: ygg.spec/v1 }\n"
+	if _, err := ParseGraph("graph.yaml", typed(other)); err == nil || !strings.Contains(err.Error(), "node x: input screens is a source only for a loop and its reviewers") {
+		t.Errorf("an agent reading screens: ParseGraph() = %v", err)
+	}
+	if !slices.Contains(BuiltinSources(), SourceScreens) {
+		t.Errorf("BuiltinSources() = %v", BuiltinSources())
+	}
+}

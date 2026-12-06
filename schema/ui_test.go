@@ -8,10 +8,10 @@ import (
 // uiDoc is a UI design of a small gallery: two screens, a flow between them and one product component.
 const uiDoc = `{"title": "Gallery", "slug": "gallery", "summary": "A family sees its galleries.",
 "screens": [
-  {"id": "home", "name": "Home", "purpose": "Lists the galleries.", "layout": "Navigation above a grid.",
+  {"id": "home", "name": "Home", "address": "/", "purpose": "Lists the galleries.", "layout": "Navigation above a grid.",
    "sections": [{"name": "Grid", "content": "One tile per gallery."}], "base_components": ["navigation", "card"], "product_components": ["photo-grid"],
    "prototype": "<main data-component=\"photo-grid\"></main>"},
-  {"id": "viewer", "name": "Viewer", "purpose": "Shows one photo.", "layout": "The photo, centred.",
+  {"id": "viewer", "name": "Viewer", "address": "/galleries/summer-2026/photos/1", "purpose": "Shows one photo.", "layout": "The photo, centred.",
    "sections": [{"name": "Photo", "content": "The photo."}], "base_components": ["image"], "product_components": [],
    "prototype": "<main></main>"}
 ],
@@ -93,6 +93,75 @@ func TestANodeThatRunsForUIRealmsOnlyReadsTheSpec(t *testing.T) {
 	} {
 		if _, err := ParseGraph("graph.yaml", typed(c.nodes)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: ParseGraph() = %v, want an error containing %q", name, err, c.want)
+		}
+	}
+}
+
+// A screen's address is a path the built app can show: concrete, free of parameters and of the paths the factory
+// keeps (delta §4.2).
+func TestUIRefusesAForbiddenAddress(t *testing.T) {
+	long := "/" + strings.Repeat("a", 200)
+	for name, c := range map[string]struct{ address, want string }{
+		"no leading slash":     {"galleries", "/screens/1/address"},
+		"empty":                {"", "/screens/1/address"},
+		"a double slash":       {"//example.test/x", "must not start with //"},
+		"the api prefix":       {"/api", "must not start with /api"},
+		"a path under the api": {"/api/galleries", "must not start with /api"},
+		"the api with a query": {"/api?x=1", "must not start with /api"},
+		"the styleguide":       {"/styleguide", "must not be /styleguide"},
+		"the styleguide again": {"/styleguide?x=1", "must not be /styleguide"},
+		"a route parameter":    {"/galleries/:id", "/screens/1/address"},
+		"a template parameter": {"/galleries/{id}", "/screens/1/address"},
+		"a fragment":           {"/galleries#top", "/screens/1/address"},
+		"a space":              {"/my galleries", "/screens/1/address"},
+		"a dot segment":        {"/galleries/../admin", "dot segment"},
+		"a scheme":             {"https://example.test/", "/screens/1/address"},
+		"over 200 characters":  {long, "/screens/1/address"},
+	} {
+		doc := strings.Replace(uiDoc, `"/galleries/summer-2026/photos/1"`, `"`+c.address+`"`, 1)
+		if _, err := Decode[UI](ContractUI, []byte(doc)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Decode() = %v, want an error naming %q", name, err, c.want)
+		}
+	}
+	for _, ok := range []string{"/home", "/galleries?sort=new&page=2", "/api-docs", "/apis", "/styleguides", "/a.b_c~d-e/1"} {
+		doc := strings.Replace(uiDoc, `"/galleries/summer-2026/photos/1"`, `"`+ok+`"`, 1)
+		if _, err := Decode[UI](ContractUI, []byte(doc)); err != nil {
+			t.Errorf("address %q: Decode() = %v", ok, err)
+		}
+	}
+}
+
+func TestUIRefusesARepeatedAddress(t *testing.T) {
+	doc := strings.Replace(uiDoc, `"/galleries/summer-2026/photos/1"`, `"/"`, 1)
+	if _, err := Decode[UI](ContractUI, []byte(doc)); err == nil || !strings.Contains(err.Error(), "the address / is used twice") {
+		t.Errorf("Decode() = %v, want the repeated address named", err)
+	}
+	doc = strings.Replace(uiDoc, ` "address": "/",`, "", 1)
+	if _, err := Decode[UI](ContractUI, []byte(doc)); err == nil || !strings.Contains(err.Error(), "address") {
+		t.Errorf("a screen with no address: Decode() = %v", err)
+	}
+}
+
+const expiredState = `{"id": "expired", "name": "Expired link", "requirement": "A link that has expired shows a notice.", "prototype": "<main></main>"}`
+
+func TestAScreenHoldsAtMostTwoFailureStates(t *testing.T) {
+	with := func(states ...string) string {
+		return strings.Replace(uiDoc, `"sections": [{"name": "Photo"`, `"states": [`+strings.Join(states, ",")+`], "sections": [{"name": "Photo"`, 1)
+	}
+	other := strings.Replace(expiredState, `"expired"`, `"gone"`, 1)
+	third := strings.Replace(expiredState, `"expired"`, `"locked"`, 1)
+	u, err := Decode[UI](ContractUI, []byte(with(expiredState, other)))
+	if err != nil || len(u.Screens[1].States) != 2 || u.Screens[1].States[0].Requirement == "" || u.Screens[1].States[0].Prototype == "" {
+		t.Fatalf("two states: Decode() = %v, %+v", err, u.Screens[1].States)
+	}
+	for name, c := range map[string]struct{ doc, want string }{
+		"three states":     {with(expiredState, other, third), "/screens/1/states"},
+		"a state id twice": {with(expiredState, expiredState), "the state expired of the screen viewer is used twice"},
+		"no requirement":   {with(strings.Replace(expiredState, `"requirement": "A link that has expired shows a notice.", `, "", 1)), "requirement"},
+		"no prototype":     {with(strings.Replace(expiredState, `"prototype": "<main></main>"`, `"prototype": ""`, 1)), "prototype"},
+	} {
+		if _, err := Decode[UI](ContractUI, []byte(c.doc)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Decode() = %v, want an error naming %q", name, err, c.want)
 		}
 	}
 }

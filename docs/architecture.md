@@ -100,11 +100,11 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Every agent node, every loop (its implementer) and every reviewer of a graph declares `output`, one contract of
   `Contracts()`, and may declare `input`: node ids (that node's output) or the built-in sources (`brief`,
   `decisions`, `task`, `change`, `open_findings`, `check_results`, `rejection`, `refusal`, `record`, `date`,
-  `design_input`, `earlier_ui`; `BuiltinSources()`). `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
+  `design_input`, `earlier_ui`, `screens`; `BuiltinSources()`). `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
   joins do not type-check and names the node and the field: an input with no source before it, a `reviews:` node
   or a `publish` source with no output, a `tasks` node whose `from` is not the plan (`ygg.plan/v1`), a gate's
   `deviation_from` that is not a conformance (`ygg.conformance/v1`), a node id equal to a built-in source, a loop whose output is not `ygg.implement/v1` or a reviewer's not
-  `ygg.review/v1`, `task` outside a foreach body, `change`, `open_findings` or `check_results` for a node that is not a loop or its reviewer, or `record`
+  `ygg.review/v1`, `task` outside a foreach body, `change`, `open_findings`, `check_results` or `screens` for a node that is not a loop or its reviewer, or `record`
   before the grade, and a node a gate re-runs without `rejection` in its input or a `back_to` target without
   `refusal` (`rejection` is a person's gate rejection; `refusal` the factory's: readiness, merge, pointer or the
   owner-decision check). `Graph.CheckPrompts(dir)` is the load rule for prompts (ruling R66): a prompt names an
@@ -122,6 +122,14 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   out with a closed list of layout properties whose values call no function but `repeat`, `minmax`, `calc`, `min`,
   `max`, `clamp` and `fit-content`. `UI.Check` holds those rules; whether a token is set by the run's `tokens.css`,
   and what a prototype may hold, are Odin's to check, since only it has the design input.
+- Reviewer screenshots (change reviewer-screenshots, RS-T02). A screen of `ygg.ui/v1` has an `address`: one leading `/`,
+  concrete sample values, an optional query, at most 200 characters of `A-Za-z0-9._~-/?=&`. `UI.Check` refuses `//`, `/api`,
+  `/styleguide`, a dot segment and an address two screens share. A screen may hold `states` (at most 2): a failure with an
+  id, a name, the `requirement` of the specification and its own prototype. A task of `ygg.plan/v1` and a feature of
+  `features.json` may hold `screens` (at most `MaxViews`, 3): a `View` is a screen id, alone or with a state id and the
+  `ViewAnswer` (method, path, status) that brings the state about. Whether a view is in the design is the DoR check's, which
+  is Odin's. `pack.yaml` `leaf.captures` names a check of `leaf.checks` that photographs screens. The source `screens` is
+  the kept pictures of the attempt; like `change`, only a loop and its reviewers declare it.
 - A scratch agent MAY declare `when: ui-realm` (`WhenUIRealm`): it runs only when the spec among its inputs names a
   leaf of a UI realm. `CheckTypes` refuses one with no `ygg.spec/v1` input.
 - The source `earlier_ui` stands for the screens and product components of the project's earlier UI designs (change

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ouroboric-dev/gungnir"
@@ -93,6 +94,7 @@ type PackRecipe struct {
 	FirstCommit []string `yaml:"first_commit"` // files of the template that make the repo's first commit, such as its licence
 	Implementer string   `yaml:"implementer"`  // the implementer's prompt file, relative to the pack
 	Checks      []string `yaml:"checks"`       // the check ladder, by name: each is defined in the pack's checks
+	Captures    string   `yaml:"captures"`     // the check of Checks that photographs screens, when the leaf has a user interface (spec §9.4)
 	UI          bool     `yaml:"ui"`           // the leaf has a user interface: it gets the design input's copy (spec §9.4)
 }
 
@@ -190,6 +192,9 @@ func (p *Pack) checkRecipe(file, dir string) error {
 			if st, err := os.Lstat(filepath.Join(dir, r.Template, f)); err != nil || !st.Mode().IsRegular() {
 				return fmt.Errorf("%s: leaf.first_commit file %s/%s must be a regular file", file, r.Template, f)
 			}
+		}
+		if r.Captures != "" && !slices.Contains(r.Checks, r.Captures) {
+			return fmt.Errorf("%s: leaf.captures names %q, which is not in leaf.checks", file, r.Captures)
 		}
 		seen := map[string]bool{}
 		for _, c := range r.Checks {

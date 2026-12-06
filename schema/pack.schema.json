@@ -65,7 +65,8 @@
         "first_commit": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
         "implementer": { "type": "string", "minLength": 1 },
         "checks": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } },
-        "ui": { "type": "boolean", "description": "the leaf has a user interface: it gets a copy of the run's design input" }
+        "ui": { "type": "boolean", "description": "the leaf has a user interface: it gets a copy of the run's design input" },
+        "captures": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "the check of leaf.checks that photographs screens; the loader checks it is one of them" }
       }
     },
     "product": {

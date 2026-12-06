@@ -227,6 +227,88 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 65536
+        },
+        "screens": {
+          "description": "The views of the UI design that the task builds: at most 3. A view is a screen id, alone or with one of its states and the answer of the contract that brings the state about.",
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/view"
+          }
+        }
+      }
+    },
+    "view": {
+      "description": "A screen of the UI design, alone or with one of its failure states.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "screen"
+      ],
+      "properties": {
+        "screen": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 60,
+          "description": "The screen id."
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 60,
+          "description": "The id of one of the screen's states."
+        },
+        "answer": {
+          "description": "The answer of the contract that brings the state about: a method and path, and a status.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method",
+            "path",
+            "status"
+          ],
+          "properties": {
+            "method": {
+              "type": "string",
+              "enum": [
+                "GET",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE",
+                "HEAD",
+                "OPTIONS"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/[!-~]*$",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "status": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            }
+          }
+        }
+      },
+      "if": {
+        "required": [
+          "state"
+        ]
+      },
+      "then": {
+        "required": [
+          "answer"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "answer"
+          ]
         }
       }
     }
