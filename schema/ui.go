@@ -166,46 +166,7 @@ func (u *UI) Check() error {
 	}
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
-	components := map[string]bool{}
-	for i, c := range u.Components {
-		if slices.Contains(BaseComponents(), c.Name) {
-			add("/components/%d/name: %s is a base component; a product component takes another name", i, c.Name)
-		}
-		if components[c.Name] {
-			add("/components/%d/name: the component %s is described twice", i, c.Name)
-		}
-		components[c.Name] = true
-		seen := map[string]bool{}
-		for j, p := range c.Parts {
-			at := fmt.Sprintf("/components/%d/parts/%d", i, j)
-			if key := p.Part + " " + p.State; seen[key] {
-				add("%s: %s %s is described twice", at, p.Part, p.State)
-			} else {
-				seen[key] = true
-			}
-			if len(p.Tokens)+len(p.Layout) == 0 {
-				add("%s: %s %s names no token and no layout", at, p.Part, p.State)
-			}
-			for k, s := range p.Tokens {
-				checkStyle(fmt.Sprintf("%s/tokens/%d", at, k), s, add)
-			}
-			for k, l := range p.Layout {
-				// A value is written into a style sheet as it is: a comment or an unpaired bracket would take the
-				// rules after it with it.
-				if strings.Contains(l.Value, "/*") || strings.Contains(l.Value, "*/") {
-					add("%s/layout/%d/value: %q holds a comment", at, k, l.Value)
-				}
-				if !paired(l.Value) {
-					add("%s/layout/%d/value: the brackets do not pair in %q", at, k, l.Value)
-				}
-				for _, m := range layoutFunction.FindAllStringSubmatch(l.Value, -1) {
-					if !slices.Contains(layoutFunctions, m[1]) {
-						add("%s/layout/%d/value: %s() is not a layout function; use one of %s", at, k, m[1], strings.Join(layoutFunctions[:len(layoutFunctions)-1], ", "))
-					}
-				}
-			}
-		}
-	}
+	components := checkRecipes(u.Components, add)
 	screens := map[string]bool{}
 	for i, s := range u.Screens {
 		if screens[s.ID] {
@@ -246,6 +207,54 @@ func (u *UI) Check() error {
 		return &ValidationError{Contract: ContractUI, Errors: problems[:min(len(problems), maxErrors)]}
 	}
 	return nil
+}
+
+// checkRecipes checks the recipes of a design, as ygg.ui/v1 and ygg.ui-recipes/v1 both hold them: a base component
+// made again, a component, part and state used twice, a style that is not made of tokens of the contract in the right
+// family, and a layout value that calls a function it may not. It adds each problem with add, and returns the names
+// of the recipes. The pointers start at /components, the field both documents name it by.
+func checkRecipes(recipes []Recipe, add func(string, ...any)) map[string]bool {
+	components := map[string]bool{}
+	for i, c := range recipes {
+		if slices.Contains(BaseComponents(), c.Name) {
+			add("/components/%d/name: %s is a base component; a product component takes another name", i, c.Name)
+		}
+		if components[c.Name] {
+			add("/components/%d/name: the component %s is described twice", i, c.Name)
+		}
+		components[c.Name] = true
+		seen := map[string]bool{}
+		for j, p := range c.Parts {
+			at := fmt.Sprintf("/components/%d/parts/%d", i, j)
+			if key := p.Part + " " + p.State; seen[key] {
+				add("%s: %s %s is described twice", at, p.Part, p.State)
+			} else {
+				seen[key] = true
+			}
+			if len(p.Tokens)+len(p.Layout) == 0 {
+				add("%s: %s %s names no token and no layout", at, p.Part, p.State)
+			}
+			for k, s := range p.Tokens {
+				checkStyle(fmt.Sprintf("%s/tokens/%d", at, k), s, add)
+			}
+			for k, l := range p.Layout {
+				// A value is written into a style sheet as it is: a comment or an unpaired bracket would take the
+				// rules after it with it.
+				if strings.Contains(l.Value, "/*") || strings.Contains(l.Value, "*/") {
+					add("%s/layout/%d/value: %q holds a comment", at, k, l.Value)
+				}
+				if !paired(l.Value) {
+					add("%s/layout/%d/value: the brackets do not pair in %q", at, k, l.Value)
+				}
+				for _, m := range layoutFunction.FindAllStringSubmatch(l.Value, -1) {
+					if !slices.Contains(layoutFunctions, m[1]) {
+						add("%s/layout/%d/value: %s() is not a layout function; use one of %s", at, k, m[1], strings.Join(layoutFunctions[:len(layoutFunctions)-1], ", "))
+					}
+				}
+			}
+		}
+	}
+	return components
 }
 
 // paired reports whether every bracket of s closes one opened before it, and every one opened is closed.
@@ -310,4 +319,26 @@ func addressRefusal(a string) string {
 		return fmt.Sprintf("%s holds a dot segment", a)
 	}
 	return ""
+}
+
+// UIRecipes is the recipes session's answer (ygg.ui-recipes/v1, change ui-design-per-screen): one recipe for each
+// product component of the outline, from the tokens of the design input. Odin joins them into ygg.ui/v1.
+type UIRecipes struct {
+	Components []Recipe         `json:"components"`
+	Blocked    *gungnir.Blocked `json:"blocked,omitempty"`
+	Notes      []string         `json:"notes,omitzero"`
+}
+
+// Check holds the rules of the recipes of ygg.ui/v1, the same function. Whether each component of the outline has
+// a recipe, and no other has, is Odin's: only it holds the outline. A blocked answer designs nothing.
+func (r *UIRecipes) Check() error {
+	if r.Blocked != nil {
+		return nil
+	}
+	var problems []string
+	checkRecipes(r.Components, func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) })
+	if len(problems) > 0 {
+		return &ValidationError{Contract: ContractUIRecipes, Errors: problems[:min(len(problems), maxErrors)]}
+	}
+	return nil
 }

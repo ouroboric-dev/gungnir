@@ -122,6 +122,14 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   out with a closed list of layout properties whose values call no function but `repeat`, `minmax`, `calc`, `min`,
   `max`, `clamp` and `fit-content`. `UI.Check` holds those rules; whether a token is set by the run's `tokens.css`,
   and what a prototype may hold, are Odin's to check, since only it has the design input.
+- The UI design in three stages (change ui-design-per-screen, UI-D01). `ygg.ui-outline/v1` (`UIOutline`) holds the title,
+  slug, summary, the `shell` every prototype repeats, the screens without prototypes (id, name, address, purpose, at most
+  2 states with a `requirement`, the product components used), the flows (a flow may end at `#existing-<id>`) and the
+  components' names and purposes. `UIOutline.Check` refuses an id or an address used twice, a forbidden address, a flow to
+  a screen the outline lacks, a state id used twice and a component no list names. `ygg.ui-recipes/v1` (`UIRecipes`) holds
+  the recipes; its check is `checkRecipes`, the function `UI.Check` calls. `ygg.ui-screen/v1` (`UIScreen`) holds only
+  what one screen session decides (layout, sections, components, prototype, the prototype of each state by id): a name,
+  address, purpose, flow or recipe is refused. Odin joins the parts into `ygg.ui/v1` and holds the cross-checks (UI-D03).
 - Reviewer screenshots (change reviewer-screenshots, RS-T02). A screen of `ygg.ui/v1` has an `address`: one leading `/`,
   concrete sample values, an optional query, at most 200 characters of `A-Za-z0-9._~-/?=&`. `UI.Check` refuses `//`, `/api`,
   `/styleguide`, a dot segment and an address two screens share. A screen may hold `states` (at most 2): a failure with an

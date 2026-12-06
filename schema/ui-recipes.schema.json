@@ -1,0 +1,266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/ui-recipes.schema.json",
+  "title": "ygg.ui-recipes/v1",
+  "description": "The recipes session's answer: one recipe for each product component of the outline, from the tokens of the design input. Odin joins them into ygg.ui/v1. With blocked, components is optional.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "components": {
+      "description": "One recipe for each component of the outline, and no other. Empty when the outline lists none.",
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "$ref": "#/$defs/recipe"
+      }
+    },
+    "blocked": {
+      "$ref": "#/$defs/blocked"
+    },
+    "notes": {
+      "$ref": "#/$defs/notes"
+    }
+  },
+  "if": {
+    "required": [
+      "blocked"
+    ]
+  },
+  "then": {},
+  "else": {
+    "required": [
+      "components"
+    ]
+  },
+  "$defs": {
+    "blocked": {
+      "description": "The session could not do its work, and says why.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      }
+    },
+    "notes": {
+      "description": "Anything the schema did not foresee.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      }
+    },
+    "recipe": {
+      "description": "One of the product's own components.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "purpose",
+        "parts"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 60,
+          "description": "Its name: the data-component attribute of its element."
+        },
+        "purpose": {
+          "description": "What it is for.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        },
+        "parts": {
+          "description": "One rule for each part and state.",
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/part"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "part": {
+      "description": "The rule of one part in one state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "part",
+        "state",
+        "tokens",
+        "layout"
+      ],
+      "properties": {
+        "part": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 60,
+          "description": "root is the component itself; any other is a data-part inside it."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "base",
+            "hover",
+            "active",
+            "focus-visible",
+            "disabled",
+            "selected",
+            "error",
+            "loading",
+            "empty"
+          ]
+        },
+        "tokens": {
+          "description": "The styles the design system decides, each made of tokens only.",
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "$ref": "#/$defs/style"
+          }
+        },
+        "layout": {
+          "description": "How the part is laid out.",
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "$ref": "#/$defs/layout"
+          }
+        }
+      }
+    },
+    "style": {
+      "description": "A CSS property set to tokens of the contract.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "property",
+        "tokens"
+      ],
+      "properties": {
+        "property": {
+          "type": "string",
+          "enum": [
+            "color",
+            "background-color",
+            "border-color",
+            "outline-color",
+            "fill",
+            "stroke",
+            "font-family",
+            "font-weight",
+            "font-size",
+            "line-height",
+            "padding",
+            "padding-block",
+            "padding-inline",
+            "margin",
+            "margin-block",
+            "gap",
+            "row-gap",
+            "column-gap",
+            "border-radius",
+            "box-shadow",
+            "transition-duration",
+            "transition-timing-function",
+            "min-height",
+            "min-width",
+            "outline-width",
+            "outline-offset"
+          ]
+        },
+        "tokens": {
+          "description": "Custom properties of tokens.css, such as --color-accent, in order.",
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "pattern": "^--[a-z0-9]+(-[a-z0-9]+)*$",
+            "maxLength": 60
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "layout": {
+      "description": "A CSS layout property and its value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "property",
+        "value"
+      ],
+      "properties": {
+        "property": {
+          "type": "string",
+          "enum": [
+            "display",
+            "flex",
+            "flex-direction",
+            "flex-wrap",
+            "flex-grow",
+            "flex-shrink",
+            "flex-basis",
+            "align-items",
+            "align-content",
+            "align-self",
+            "justify-content",
+            "justify-items",
+            "justify-self",
+            "place-items",
+            "place-content",
+            "grid-template-columns",
+            "grid-template-rows",
+            "grid-auto-flow",
+            "grid-auto-rows",
+            "grid-column",
+            "grid-row",
+            "position",
+            "top",
+            "right",
+            "bottom",
+            "left",
+            "inset",
+            "z-index",
+            "width",
+            "height",
+            "max-width",
+            "max-height",
+            "aspect-ratio",
+            "object-fit",
+            "overflow",
+            "overflow-x",
+            "overflow-y",
+            "text-align",
+            "white-space",
+            "text-overflow",
+            "list-style",
+            "cursor",
+            "opacity",
+            "margin-inline",
+            "border-width",
+            "border-style",
+            "outline-style"
+          ]
+        },
+        "value": {
+          "description": "Keywords, numbers, units and the functions repeat, minmax, calc, min, max, clamp and fit-content.",
+          "type": "string",
+          "pattern": "^[a-z0-9 .,%()/+*-]+$",
+          "maxLength": 120
+        }
+      }
+    }
+  }
+}
