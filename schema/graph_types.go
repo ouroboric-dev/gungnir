@@ -68,7 +68,7 @@ func (g *Graph) CheckTypes() error {
 		if target, ok := byID[n.Reruns]; ok && n.Kind == KindGate && !slices.Contains(target.Input, SourceRejection) {
 			return fmt.Errorf("node %s: %s re-runs it on a rejection; declare %s in its input", target.ID, n.ID, SourceRejection)
 		}
-		if target, ok := byID[n.Reruns]; ok && n.Kind == KindGate && n.Gate == gungnir.GateUI && target.Output != string(ContractUI) {
+		if target, ok := byID[n.Reruns]; ok && n.Kind == KindGate && n.Gate == gungnir.GateUI && target.Output != string(ContractUI) && !feedsUIFanout(g, target.ID) {
 			return fmt.Errorf("node %s: gate %s shows the prototypes of a UI design, so it re-runs a node whose output is %s, and %s outputs %s", n.ID, n.Gate, ContractUI, target.ID, outputName(target.Output))
 		}
 		if target, ok := byID[n.BackTo]; ok && !slices.Contains(target.Input, SourceRefusal) {
@@ -76,6 +76,17 @@ func (g *Graph) CheckTypes() error {
 		}
 	}
 	return nil
+}
+
+// feedsUIFanout says whether a fanout that assembles ygg.ui/v1 reads the node id through its over. A UI gate may
+// re-run such a node: a rejection of the assembled design goes back to the outline the screens come from.
+func feedsUIFanout(g *Graph, id string) bool {
+	for _, n := range g.All() {
+		if n.Kind == KindFanout && n.Over == id && n.Assemble == string(ContractUI) {
+			return true
+		}
+	}
+	return false
 }
 
 // typeCheck holds the walk order of every node id, which tells a node that comes after from one that is out of

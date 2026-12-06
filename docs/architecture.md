@@ -84,7 +84,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   hard approval point `pointer-contract` is in the schema of the gates.
 - Defines the soft approval point `ui` (change product-ui-from-design-system, spec §7.1), where a person reviews the
   prototypes of a UI design. Like `design`, it stops in every mode, and a factory config may set it to `auto` in
-  unattended mode only. A graph's `ui` gate must re-run a node whose output is `ygg.ui/v1` (`CheckTypes`).
+  unattended mode only. A graph's `ui` gate must re-run a node whose output is `ygg.ui/v1`, or the
+  node a fanout that assembles `ygg.ui/v1` reads through its `over` (`CheckTypes`).
 - Validates configs against those schemas.
 - Takes every interface change first: one PR here, plus one in each affected component (spec §1).
 
