@@ -135,3 +135,34 @@ func TestRoleReasoning(t *testing.T) {
 		}
 	}
 }
+
+func TestRoleInactivity(t *testing.T) {
+	caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
+	load := func(setting string) (*Factory, error) {
+		roles := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y" + setting + " }\n"
+		return ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock))
+	}
+	for _, v := range []string{"30s", "5m", "10m", "1h"} {
+		f, err := load(", inactivity: " + v)
+		if err != nil || f.Roles["reviewer"].Inactivity != v {
+			t.Errorf("inactivity %s: ParseFactory() = %+v, %v", v, f, err)
+		}
+	}
+	f, err := load("")
+	if err != nil || f.Roles["reviewer"].Inactivity != "" {
+		t.Errorf("unset: ParseFactory() = %+v, %v, want an empty Inactivity", f, err)
+	}
+	for name, v := range map[string]string{"29s": "29s", "1h1s": "1h1s", "a non-duration": "soon"} {
+		_, err := load(", inactivity: " + v)
+		if err == nil || !strings.Contains(err.Error(), "roles.reviewer.inactivity must be a duration between 30s and 1h") {
+			t.Errorf("%s: ParseFactory() = %v, want an error naming roles.reviewer.inactivity", name, err)
+		}
+	}
+	// The schema refuses the rest before the Go check, and still names the field.
+	for name, v := range map[string]string{"a bare number": "300", "an empty string": `""`} {
+		_, err := load(", inactivity: " + v)
+		if err == nil || !strings.Contains(err.Error(), "inactivity") {
+			t.Errorf("%s: ParseFactory() = %v, want an error naming inactivity", name, err)
+		}
+	}
+}

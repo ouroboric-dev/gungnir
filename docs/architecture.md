@@ -153,6 +153,9 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `factory.yaml`
   `roles.<role>.images` (a boolean, false by default) says that the role's model reads images; `claude-code` reads them
   whatever it says.
+- `roles.<role>.inactivity` (a Go duration from `30s` to `1h`, such as `10m`) sets how long the `opencode` adapter waits for
+  a session's output before it stops the session (`Config.Inactivity`); unset means the adapter's default of five minutes.
+  `claude-code` and `scripted` roles ignore it, and the factory check refuses a value that is not a duration in that range.
 
 ## Depends on
 
