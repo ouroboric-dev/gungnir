@@ -85,7 +85,7 @@ type Node struct {
 
 	Repo       string     `yaml:"repo"`       // exec, agent, loop, merge, pointer: a repo of the project, relative to it; "." is the project umbrella
 	Checks     []string   `yaml:"checks"`     // loop, merge, pointer: pack checks run in the leaf (a loop's, in order, after each attempt)
-	Attempts   int        `yaml:"attempts"`   // loop: how many attempts before it escalates; DefaultAttempts when unset
+	Attempts   int        `yaml:"attempts"`   // loop: how many attempts before it escalates; fanout: how many tries for one item within one run of the node; DefaultAttempts when unset
 	Reviewers  []Reviewer `yaml:"reviewers"`  // loop: read-only agents that review each attempt once its checks pass, in order
 	Acceptance []string   `yaml:"acceptance"` // pointer: pack checks run in the leaf's parent umbrella
 	Generated  []string   `yaml:"generated"`  // pointer: generated files of the parent umbrella, committed with the move under the shrink guard
@@ -346,10 +346,19 @@ func (c *graphCheck) stage(n *Node, before []Node) error {
 		if n.Parallel == 0 {
 			n.Parallel = 1
 		}
+		if n.Attempts == 0 {
+			n.Attempts = DefaultAttempts
+		}
 		n.Output = n.Assemble
 	case KindPublish:
-		if !slices.ContainsFunc(before, func(m Node) bool { return m.ID == n.From && m.Kind == KindAgent && m.Scratch }) {
-			return fmt.Errorf("%s: node %s publishes the output of %q, which must be a scratch agent node before it", file, n.ID, n.From)
+		src := slices.IndexFunc(before, func(m Node) bool {
+			return m.ID == n.From && ((m.Kind == KindAgent && m.Scratch) || m.Kind == KindFanout)
+		})
+		if src < 0 {
+			return fmt.Errorf("%s: node %s publishes the output of %q, which must be a scratch agent node before it (or a fanout)", file, n.ID, n.From)
+		}
+		if m := before[src]; m.Kind == KindFanout && m.Assemble != string(ContractUI) {
+			return fmt.Errorf("%s: node %s publishes the fanout %q, which assembles %s: only a fanout that assembles %s can be published", file, n.ID, n.From, m.Assemble, ContractUI)
 		}
 		if n.To == "." || !projectPath(n.To) {
 			return fmt.Errorf("%s: node %s: to %q must be a folder of the project (not the project itself, .git or .factory)", file, n.ID, n.To)

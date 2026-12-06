@@ -199,6 +199,7 @@
             "over": { "$ref": "#/$defs/id", "description": "the earlier agent node whose output holds the list the body runs for" },
             "assemble": { "$ref": "#/$defs/output", "description": "the contract Odin joins the answers of the sessions into; it is the output of the node" },
             "parallel": { "type": "integer", "minimum": 1, "description": "how many sessions run together; 1 when unset" },
+            "attempts": { "type": "integer", "minimum": 1, "maximum": 10, "description": "how many times one screen is tried within one run of the node; 3 when unset" },
             "nodes": { "type": "array", "minItems": 1, "description": "one scratch agent node, which the graph check enforces", "items": { "$ref": "#/$defs/node" } }
           }
         }

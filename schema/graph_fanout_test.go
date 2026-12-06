@@ -62,3 +62,44 @@ func TestFanoutNamesAListAnAssemblyAndOneScratchAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestFanoutAllowsAttemptsLikeAnAgent(t *testing.T) {
+	g, err := ParseGraph("graph.yaml", []byte(fanoutGraph("outline", "ygg.ui/v1", "\n    attempts: 5", screenBody)))
+	if err != nil || g.Nodes[2].Attempts != 5 {
+		t.Fatalf("attempts 5: %v, %+v", err, g)
+	}
+	g, err = ParseGraph("graph.yaml", []byte(fanoutGraph("outline", "ygg.ui/v1", "", screenBody)))
+	if err != nil || g.Nodes[2].Attempts != DefaultAttempts {
+		t.Errorf("attempts unset: %v, %+v, want DefaultAttempts", err, g.Nodes[2])
+	}
+	for _, bad := range []string{"0", "11"} {
+		if _, err := ParseGraph("graph.yaml", []byte(fanoutGraph("outline", "ygg.ui/v1", "\n    attempts: "+bad, screenBody))); err == nil || !strings.Contains(err.Error(), "attempts") {
+			t.Errorf("attempts %s: ParseGraph() = %v, want an error naming attempts", bad, err)
+		}
+	}
+}
+
+// publishAfter adds a publish of the fanout to a graph built by fanoutGraph.
+func publishAfter(graph string) string {
+	return graph + "  - { id: ui-docs, kind: publish, from: design, to: docs }\n"
+}
+
+func TestAPublishMayTakeTheOutputOfAFanout(t *testing.T) {
+	g, err := ParseGraph("graph.yaml", []byte(publishAfter(fanoutGraph("outline", "ygg.ui/v1", "", screenBody))))
+	if err != nil {
+		t.Fatalf("ParseGraph() = %v", err)
+	}
+	if pub := g.Nodes[3]; pub.Kind != KindPublish || pub.From != "design" {
+		t.Errorf("publish = %+v", pub)
+	}
+	// The assembled contract must be one a publish can write into the project.
+	bad := strings.Replace(fanoutGraph("outline", "ygg.spec/v1", "", screenBody), "output: ygg.ui/v1", "output: ygg.spec/v1", 1)
+	if _, err := ParseGraph("graph.yaml", []byte(publishAfter(bad))); err == nil || !strings.Contains(err.Error(), "ygg.ui/v1") {
+		t.Errorf("a publish of a fanout assembling ygg.spec/v1: ParseGraph() = %v, want an error naming ygg.ui/v1", err)
+	}
+	// A fanout nobody publishes is still fine with any contract, and a publish of a fanout before it is refused.
+	early := "name: fan\nversion: 1.0.0\nschema: 2\nnodes:\n  - { id: ui-docs, kind: publish, from: design, to: docs }\n"
+	if _, err := ParseGraph("graph.yaml", []byte(early+strings.SplitN(fanoutGraph("outline", "ygg.ui/v1", "", screenBody), "nodes:\n", 2)[1])); err == nil {
+		t.Errorf("a publish before its fanout: ParseGraph() = nil, want an error")
+	}
+}
