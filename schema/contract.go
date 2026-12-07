@@ -36,6 +36,7 @@ const (
 	ContractUIOutline   Contract = "ygg.ui-outline/v1"
 	ContractUIRecipes   Contract = "ygg.ui-recipes/v1"
 	ContractUIScreen    Contract = "ygg.ui-screen/v1"
+	ContractUIReview    Contract = "ygg.ui-review/v1"
 	ContractDecisions   Contract = "ygg.decisions/v1"
 	ContractJudgement   Contract = "ygg.judgement/v1"
 	ContractRecord      Contract = "ygg.run-record/v1"
@@ -56,6 +57,7 @@ var schemaNames = map[Contract]string{
 	ContractUIOutline:   "ui-outline.schema.json",
 	ContractUIRecipes:   "ui-recipes.schema.json",
 	ContractUIScreen:    "ui-screen.schema.json",
+	ContractUIReview:    "ui-review.schema.json",
 	ContractDecisions:   "decisions.schema.json",
 	ContractJudgement:   "judgement.schema.json",
 	ContractRecord:      "run-record.schema.json",
@@ -65,8 +67,8 @@ var schemaNames = map[Contract]string{
 func Contracts() []Contract {
 	return []Contract{
 		ContractDesign, ContractSpec, ContractConformance, ContractPlan, ContractReuseReview, ContractReview,
-		ContractImplement, ContractCheck, ContractRetro, ContractUI, ContractUIOutline, ContractUIRecipes, ContractUIScreen, ContractDecisions,
-		ContractJudgement, ContractRecord,
+		ContractImplement, ContractCheck, ContractRetro, ContractUI, ContractUIOutline, ContractUIRecipes, ContractUIScreen, ContractUIReview,
+		ContractDecisions, ContractJudgement, ContractRecord,
 	}
 }
 

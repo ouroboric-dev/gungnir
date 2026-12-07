@@ -44,6 +44,15 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   refusal that goes back into an earlier node.
   A `fanout` may set `attempts` (1 to 10, `DefaultAttempts` when unset): the tries for one item within one run of
   the node. A `publish` may take a `fanout` as `from` only when the fanout assembles `ygg.ui/v1`.
+  A `fanout` may review each item (change ui-design-quality, UI-Q09): its body may hold a second node after the item's
+  node, a scratch agent whose output is `ygg.ui-review/v1` (`Node.ReviewNode`), and `reviews` (0 to `MaxReviews`, 5)
+  says how many times one item is reviewed at most: `DefaultReviews`, 2, when the body holds a review node and the key
+  is unset, and 0 switches the review off. `ParseGraph` keeps the number in `Node.ReviewRounds`, since `Node.Reviews` is
+  an agent's `reviews`, a node id. The graph check refuses a body of three nodes, a review node that is not a scratch
+  agent, is not the last node or outputs another contract, a review node that sets `reviews`, a `reviews` that is not a
+  whole number from 0 to 5, and a `reviews` above 0 with no review node. `CheckTypes` refuses a review node that does
+  not declare the item's node in its input, and an item's node, in a body with a review node, that does not declare
+  `rejection`.
 - Reads a plan's `tasks.md` exactly into `Feature`s, applies the Definition of Ready (`CheckReady`),
   and defines `features.json`, which Odin alone writes.
 - Describes a sandbox (`SandboxSpec`): the leaf or scratch folder it holds, the stack layer of the
@@ -138,6 +147,15 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `PrototypeImages()` return copies, and `CheckPrototype(body, PrototypeContext)` reads one page's body against the
   reference's classes, the recipes' parts, the screen ids and the screen's product components. Odin still reads the design
   input and writes the pages.
+- The design review (change ui-design-quality, UI-Q09). `ygg.ui-review/v1` (`UIReview`) is one review session's answer
+  about one screen: `screen`, `decision` (`pass` or `hold`), `findings` (at most `MaxReviewFindings`, 6), `keep` (what
+  the next answer must not lose) and the `notes` and `blocked` of every agent output. A finding (`UIReviewFinding`)
+  holds `widths` (390, 1280 or both, `ReviewWidths()`), `mode` (`light` or `dark`), `state` (a state id, or the empty
+  string for the screen itself), `seen`, `change` and `verify`, none of the three blank. `UIReview.Check` refuses a
+  hold with no finding and a pass with one, which the schema does not say, and holds the schema's rules too, for a
+  review that Odin builds. The review's role in the factory's graphs is `design-reviewer`: role names are open
+  (`factory.yaml` `roles`), and its model must read images (`roles.<role>.images`); whether the role is set is Odin's
+  to check.
 - Reviewer screenshots (change reviewer-screenshots, RS-T02). A screen of `ygg.ui/v1` has an `address`: one leading `/`,
   concrete sample values, an optional query, at most 200 characters of `A-Za-z0-9._~-/?=&`. `UI.Check` refuses `//`, `/api`,
   `/styleguide`, a dot segment and an address two screens share. A screen may hold `states` (at most 2): a failure with an
