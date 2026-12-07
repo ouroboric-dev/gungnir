@@ -95,6 +95,7 @@ type PackRecipe struct {
 	Implementer string   `yaml:"implementer"`  // the implementer's prompt file, relative to the pack
 	Checks      []string `yaml:"checks"`       // the check ladder, by name: each is defined in the pack's checks
 	Captures    string   `yaml:"captures"`     // the check of Checks that photographs screens, when the leaf has a user interface (spec §9.4)
+	Renders     string   `yaml:"renders"`      // the check of the pack's checks that draws prototype pages, for the rendered check of a UI design; no rung of Checks, and only with UI; empty, the realm draws nothing
 	UI          bool     `yaml:"ui"`           // the leaf has a user interface: it gets the design input's copy (spec §9.4)
 }
 
@@ -195,6 +196,17 @@ func (p *Pack) checkRecipe(file, dir string) error {
 		}
 		if r.Captures != "" && !slices.Contains(r.Checks, r.Captures) {
 			return fmt.Errorf("%s: leaf.captures names %q, which is not in leaf.checks", file, r.Captures)
+		}
+		if r.Renders != "" {
+			if _, ok := p.Checks[r.Renders]; !ok {
+				return fmt.Errorf("%s: leaf.renders names %q, which the pack doesn't define under checks", file, r.Renders)
+			}
+			if slices.Contains(r.Checks, r.Renders) {
+				return fmt.Errorf("%s: leaf.renders names %q, which is in leaf.checks: the check that draws prototype pages is not a rung of the ladder", file, r.Renders)
+			}
+			if !r.UI {
+				return fmt.Errorf("%s: leaf.renders names %q, and leaf.ui is not true: only a leaf with a user interface draws prototype pages", file, r.Renders)
+			}
 		}
 		seen := map[string]bool{}
 		for _, c := range r.Checks {

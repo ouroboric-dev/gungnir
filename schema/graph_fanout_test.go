@@ -103,3 +103,55 @@ func TestAPublishMayTakeTheOutputOfAFanout(t *testing.T) {
 		t.Errorf("a publish before its fanout: ParseGraph() = nil, want an error")
 	}
 }
+
+// A graph may switch the rendered check off for a realm with no pinned browser (change ui-design-quality): a fanout
+// that assembles ygg.ui/v1 says render: skip. Odin then draws no prototype; the static rules still hold.
+func TestAFanoutMaySkipTheRenderedCheck(t *testing.T) {
+	g, err := ParseGraph("graph.yaml", []byte(fanoutGraph("outline", "ygg.ui/v1", "\n    render: skip", screenBody)))
+	if err != nil {
+		t.Fatalf("ParseGraph() = %v", err)
+	}
+	if n := g.Nodes[2]; RenderSkip != "skip" || n.Render != RenderSkip {
+		t.Errorf("Render = %q, want %q", n.Render, "skip")
+	}
+	if g, err = ParseGraph("graph.yaml", []byte(fanoutGraph("outline", "ygg.ui/v1", "", screenBody))); err != nil || g.Nodes[2].Render != "" {
+		t.Errorf("a fanout that says nothing is drawn: %v, %+v", err, g)
+	}
+
+	// A review judges the pictures of the rendered check, so a fanout that draws none reviews nothing: with a review
+	// node in its body it loads only when reviews is 0.
+	g, err = ParseGraph("graph.yaml", []byte(reviewedFanout("\n    render: skip\n    reviews: 0", reviewedScreen, reviewBody)))
+	if err != nil {
+		t.Fatalf("render: skip, a review node and reviews: 0: %v", err)
+	}
+	if _, reviewed := g.Nodes[2].ReviewNode(); !reviewed || g.Nodes[2].Render != RenderSkip || g.Nodes[2].ReviewRounds != 0 {
+		t.Errorf("render: skip, a review node and reviews: 0: the fanout node = %+v", g.Nodes[2])
+	}
+
+	// A fanout of another contract loads, and has no prototype to draw: the key is refused on it.
+	other := strings.Replace(screenBody, "ygg.ui/v1", "ygg.spec/v1", 1)
+	if _, err := ParseGraph("graph.yaml", []byte(fanoutGraph("outline", "ygg.spec/v1", "", other))); err != nil {
+		t.Fatalf("a fanout that assembles ygg.spec/v1: %v", err)
+	}
+	agent := "name: fan\nversion: 1.0.0\nschema: 2\nnodes:\n  - { id: a, kind: agent, scratch: true, role: planner, prompt: p.md, render: skip, output: ygg.spec/v1 }\n"
+	const belongs = ": render belongs to a fanout that assembles ygg.ui/v1, whose items hold the prototypes Odin draws; "
+	const unseen = "graph.yaml: node design: render: skip draws no picture, and the review node review judges the pictures of the rendered check: set reviews: 0 or drop render: skip"
+	refused := []struct{ name, graph, want string }{
+		{"a review by default with nothing drawn", reviewedFanout("\n    render: skip", reviewedScreen, reviewBody), unseen},
+		{"a review asked for with nothing drawn", reviewedFanout("\n    reviews: 1\n    render: skip", reviewedScreen, reviewBody), unseen},
+		{"a fanout of another contract", fanoutGraph("outline", "ygg.spec/v1", "\n    render: skip", other), "graph.yaml: node design" + belongs + "this one assembles ygg.spec/v1"},
+		{"another value", fanoutGraph("outline", "ygg.ui/v1", "\n    render: draw", screenBody), "at '/nodes/2/render': value must be 'skip'"},
+		{"a boolean", fanoutGraph("outline", "ygg.ui/v1", "\n    render: false", screenBody), "at '/nodes/2/render': value must be 'skip'"},
+		{"an empty value", fanoutGraph("outline", "ygg.ui/v1", "\n    render: \"\"", screenBody), "at '/nodes/2/render': value must be 'skip'"},
+		{"an agent node", agent, "graph.yaml: node a" + belongs + "its kind is agent"},
+		{"the body node of a fanout", fanoutGraph("outline", "ygg.ui/v1", "", strings.Replace(screenBody, "scratch: true", "scratch: true, render: skip", 1)), "graph.yaml: node screen" + belongs + "its kind is agent"},
+		{"the body node of a fanout that skips", fanoutGraph("outline", "ygg.ui/v1", "\n    render: skip", strings.Replace(screenBody, "scratch: true", "scratch: true, render: skip", 1)), "graph.yaml: node screen" + belongs + "its kind is agent"},
+		{"an exec node", strings.Replace(fanoutGraph("outline", "ygg.ui/v1", "", screenBody), "repo: . }", "repo: ., render: skip }", 1), "graph.yaml: node build" + belongs + "its kind is exec"},
+		{"a node in a foreach", "name: fan\nversion: 1.0.0\nschema: 2\nnodes:\n  - id: each\n    kind: foreach\n    over: tasks\n    nodes:\n      - { id: build, kind: exec, run: [echo], render: skip }\n", "graph.yaml: node build" + belongs + "its kind is exec"},
+	}
+	for _, c := range refused {
+		if _, err := ParseGraph("graph.yaml", []byte(c.graph)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: ParseGraph() = %v, want an error naming %q", c.name, err, c.want)
+		}
+	}
+}
