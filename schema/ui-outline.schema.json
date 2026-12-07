@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ouroboric-dev/gungnir/schema/ui-outline.schema.json",
   "title": "ygg.ui-outline/v1",
-  "description": "The outline session's answer: the product's screens (without prototypes), the flows between them, the shell every prototype repeats, and the names and purposes of the product's own components. Odin checks it, then asks one session for the recipes and one for each screen. With blocked, the content fields are optional.",
+  "description": "The outline session's answer: the product's screens (without prototypes) with the brief of each, the flows between them, the shells Odin writes around the prototypes, and the names and purposes of the product's own components. Odin checks it, then asks one session for the recipes and one for each screen. With blocked, the content fields are optional.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -23,11 +23,13 @@
       "minLength": 1,
       "maxLength": 65536
     },
-    "shell": {
-      "description": "The frame and navigation that every prototype repeats: what is above, beside and below the page, and what it holds.",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 65536
+    "shells": {
+      "description": "The frames of the product, each written once: the header and the footer that Odin writes around the prototype of every screen that names the shell. Empty when no screen has one.",
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "$ref": "#/$defs/shell"
+      }
     },
     "screens": {
       "description": "The product's screens.",
@@ -72,7 +74,7 @@
       "title",
       "slug",
       "summary",
-      "shell",
+      "shells",
       "screens",
       "flows",
       "components"
@@ -104,8 +106,36 @@
         "maxLength": 4096
       }
     },
+    "shell": {
+      "description": "One frame of the product: the markup Odin writes before and after the prototype of every screen that names it, so the navigation is the same on each.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "header"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "maxLength": 60,
+          "description": "Names the shell: lower case, joined by dashes. No two shells share one."
+        },
+        "header": {
+          "description": "What is before the page's main: the navigation, as XHTML under the rules of a prototype. It shows base components only. A link goes to the page of a screen of the outline (<id>.html) or to a place on the page (#id). Odin marks the link to the screen itself.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "footer": {
+          "description": "What is after the page's main, under the same rules. Leave it out when the product has none.",
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
     "screen": {
-      "description": "One screen, without its prototype.",
+      "description": "One screen, without its prototype: what it is, its brief and its shell.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -113,6 +143,10 @@
         "name",
         "address",
         "purpose",
+        "first_read",
+        "primary_action",
+        "density",
+        "shell",
         "components"
       ],
       "properties": {
@@ -141,6 +175,32 @@
           "minLength": 1,
           "maxLength": 16384
         },
+        "first_read": {
+          "description": "What a person must see first on the screen, in one sentence.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "primary_action": {
+          "description": "The one action of the screen: what a person does, not the words of a button. Empty when the screen has none.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "density": {
+          "description": "How close the content sits.",
+          "type": "string",
+          "enum": [
+            "compact",
+            "balanced",
+            "spacious"
+          ]
+        },
+        "shell": {
+          "description": "The name of the shell of shells that is written around the screen's prototype. Empty for a screen with no shell.",
+          "type": "string",
+          "pattern": "^([a-z][a-z0-9]*(-[a-z0-9]+)*)?$",
+          "maxLength": 60
+        },
         "components": {
           "description": "The product's own components the screen uses, by name; each is in the outline's components.",
           "type": "array",
@@ -152,9 +212,9 @@
           }
         },
         "states": {
-          "description": "At most 2 failures that the screen shows as it loads and that the specification names as part of the product. Not empty or loading screens.",
+          "description": "The other moments of the screen, each designed with its own prototype: at most 2 of the kind failure, and at most 4 of the kinds empty, error and step. Not a loading screen.",
           "type": "array",
-          "maxItems": 2,
+          "maxItems": 6,
           "items": {
             "$ref": "#/$defs/state"
           }
@@ -162,13 +222,13 @@
       }
     },
     "state": {
-      "description": "One failure state of a screen, without its prototype.",
+      "description": "One state of a screen, without its prototype. A failure is one the specification names as part of the product, and it holds the requirement. The other kinds are moments of the design only, and need none.",
       "type": "object",
       "additionalProperties": false,
       "required": [
         "id",
         "name",
-        "requirement"
+        "kind"
       ],
       "properties": {
         "id": {
@@ -183,12 +243,37 @@
           "minLength": 1,
           "maxLength": 200
         },
+        "kind": {
+          "description": "failure: a failure the screen shows as it loads, which the specification names. empty: nothing to list yet. error: what a submit refused. step: a later step of the same screen.",
+          "type": "string",
+          "enum": [
+            "failure",
+            "empty",
+            "error",
+            "step"
+          ]
+        },
         "requirement": {
-          "description": "The words of the specification that call for the state.",
+          "description": "The words of the specification that call for the state. A failure must hold them.",
           "type": "string",
           "minLength": 1,
           "maxLength": 16384
         }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "failure"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "requirement"
+        ]
       }
     },
     "flow": {

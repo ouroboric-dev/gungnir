@@ -17,12 +17,12 @@ type UIScreen struct {
 	BaseComponents    []string         `json:"base_components,omitzero"`
 	ProductComponents []string         `json:"product_components,omitzero"`
 	Prototype         string           `json:"prototype,omitempty"`
-	States            []ScreenState    `json:"states,omitzero"` // the prototype of each state of the outline's screen
+	States            []ScreenState    `json:"states,omitzero"` // the prototype of each state of the outline's screen, of any kind
 	Blocked           *gungnir.Blocked `json:"blocked,omitempty"`
 	Notes             []string         `json:"notes,omitzero"`
 }
 
-// ScreenState is the prototype of one failure state, by the id the outline gave it.
+// ScreenState is the prototype of one state, by the id the outline gave it. Its kind is the outline's.
 type ScreenState struct {
 	ID        string `json:"id"`
 	Prototype string `json:"prototype"`

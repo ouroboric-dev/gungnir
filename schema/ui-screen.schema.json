@@ -62,9 +62,9 @@
       "maxLength": 65536
     },
     "states": {
-      "description": "The prototype of each failure state the outline gives the screen, by the state's id.",
+      "description": "The prototype of each state the outline gives the screen, by the state's id.",
       "type": "array",
-      "maxItems": 2,
+      "maxItems": 6,
       "items": {
         "$ref": "#/$defs/state"
       }
@@ -142,7 +142,7 @@
       }
     },
     "state": {
-      "description": "The static page of one failure state.",
+      "description": "The static page of one state.",
       "type": "object",
       "additionalProperties": false,
       "required": [

@@ -126,8 +126,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `max`, `clamp` and `fit-content`. `UI.Check` holds those rules; whether a token is set by the run's `tokens.css`,
   and what a prototype may hold, are Odin's to check, since only it has the design input.
 - The UI design in three stages (change ui-design-per-screen, UI-D01). `ygg.ui-outline/v1` (`UIOutline`) holds the title,
-  slug, summary, the `shell` every prototype repeats, the screens without prototypes (id, name, address, purpose, at most
-  2 states with a `requirement`, the product components used), the flows (a flow may end at `#existing-<id>`) and the
+  slug, summary, the `shells`, the screens without prototypes (id, name, address, purpose, the brief, the shell's name, the
+  states, the product components used), the flows (a flow may end at `#existing-<id>`) and the
   components' names and purposes. `UIOutline.Check` refuses an id or an address used twice, a forbidden address, a flow to
   a screen the outline lacks, a state id used twice and a component no list names. `ygg.ui-recipes/v1` (`UIRecipes`) holds
   the recipes; its check is `checkRecipes`, the function `UI.Check` calls. `ygg.ui-screen/v1` (`UIScreen`) holds only
@@ -138,10 +138,25 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `PrototypeImages()` return copies, and `CheckPrototype(body, PrototypeContext)` reads one page's body against the
   reference's classes, the recipes' parts, the screen ids and the screen's product components. Odin still reads the design
   input and writes the pages.
+- The brief, the shells and the kinds of state (change ui-design-quality, UI-Q05). A screen of `ygg.ui-outline/v1` holds
+  its brief, `first_read` (one sentence), `primary_action` (may be empty) and `density` (`Densities()`: `compact`,
+  `balanced`, `spacious`), and `shell`, the name of one shell or empty for none. The outline holds `shells` in place of the
+  prose `shell`: at most `MaxShells` (4), each a `Shell` with a `name`, a `header` and an optional `footer`, written as
+  prototype markup. A state holds a `kind` (`StateKinds()`): a `failure` is as before, with its `requirement`, at most
+  `MaxStates` (2) for a screen; `empty`, `error` and `step` need no `requirement`, at most `MaxDesignStates` (4) for a
+  screen. `UIOutline.Check` refuses a screen with no `first_read` or an unknown `density`, a screen that names a shell the
+  list lacks, a shell named twice, a shell whose markup a prototype may not hold, a third failure, a fifth state of the other
+  kinds and an unknown kind. It reads a shell with the outline's own screen ids as the pages a link may go to, and without
+  the classes, which only the design input holds: Odin reads each header and footer again with
+  `CheckShell(markup, PrototypeContext)`, which also returns the markup to write. A shell shows base components only: a
+  product component and a part of a recipe are refused. `ygg.ui/v1` carries the same fields and `UI.Check` the same rules,
+  all optional there: a design written before them has no brief and no shell, and its state with no `kind` is a failure
+  (`State.IsFailure`), so a kept run and a published `ui.json` are still read. An outline written before them is refused.
+  `ygg.ui-screen/v1` takes the prototype of up to 6 states.
 - Reviewer screenshots (change reviewer-screenshots, RS-T02). A screen of `ygg.ui/v1` has an `address`: one leading `/`,
   concrete sample values, an optional query, at most 200 characters of `A-Za-z0-9._~-/?=&`. `UI.Check` refuses `//`, `/api`,
-  `/styleguide`, a dot segment and an address two screens share. A screen may hold `states` (at most 2): a failure with an
-  id, a name, the `requirement` of the specification and its own prototype. A task of `ygg.plan/v1` and a feature of
+  `/styleguide`, a dot segment and an address two screens share. A screen may hold `states` (at most 2 failures): a failure
+  with an id, a name, the `requirement` of the specification and its own prototype. A task of `ygg.plan/v1` and a feature of
   `features.json` may hold `screens` (at most `MaxViews`, 3): a `View` is a screen id, alone or with a state id and the
   `ViewAnswer` (method, path, status) that brings the state about. Whether a view is in the design is the DoR check's, which
   is Odin's. `pack.yaml` `leaf.captures` names a check of `leaf.checks` that photographs screens. The source `screens` is
