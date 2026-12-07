@@ -21,6 +21,9 @@ import (
 // it is one main element, and the content of main sits in one page frame, the class ds-page. A shell holds the
 // navigation and no main, and is in no frame. The stylesheet is the list: Odin reads the class names and the steps of
 // data-gap from it (GapSteps), and refuses a design input that lacks a layout class (LayoutRefusal).
+//
+// The check also holds the static rules of the measured check, which need no drawing: the word budgets, one primary
+// button in a section, and a link beside a button in a row or a stack (ui_prototype_static.go).
 
 // prototypeElements are the elements a prototype may use, each with the attributes it takes beside the ones every
 // element takes.
@@ -149,6 +152,7 @@ type PrototypeContext struct {
 	Screens           []string            // the ids of the screens a link may go to
 	ProductComponents []string            // the product components the screen of the page lists
 	GapSteps          []string            // the steps data-gap takes, as GapSteps reads them; with none, the value is not checked
+	PrimaryButton     string              // the button variant the company chose (tokens.json components.button); with none, the buttons are not counted
 }
 
 // PrototypeResult is what CheckPrototype found in a page.
@@ -167,13 +171,19 @@ type PrototypeResult struct {
 // element has the class ds-page, and it is main itself or the only element in main, with nothing beside it.
 // data-width is the frame's, and only as narrow. data-gap is for an element with the class ds-stack, ds-row or ds-grid,
 // and its value is one of ctx.GapSteps when the context has any. A logo or a mark is named by its file of light mode.
+//
+// The static rules of the measured check hold too. A paragraph has at most MaxParagraphWords words, and the prototype
+// at most MaxPrototypeWords. A section holds at most one button of the variant ctx.PrimaryButton, and so do the
+// buttons in no section, taken together; a context with no variant, or with outlined, does not count them. A link and a
+// button that follow each other, with nothing but white space between them, are in an element with the class ds-row
+// or ds-stack, unless that element holds text of its own. None of these is said of markup that is not well formed.
 func CheckPrototype(body string, ctx PrototypeContext) PrototypeResult {
 	return newPrototypeChecker(ctx).result(body)
 }
 
 // CheckShell reads markup, the header or the footer of a shell (spec §4.2), under the rules of a prototype's markup:
-// the elements, attributes, classes, links and pictures of CheckPrototype, with ctx.Classes, ctx.Screens and
-// ctx.GapSteps. A shell is written around every screen that names it and before any recipe is, so it shows base
+// the elements, attributes, classes, links and pictures of CheckPrototype, with ctx.Classes, ctx.Screens,
+// ctx.GapSteps and ctx.PrimaryButton. A shell is written around every screen that names it and before any recipe is, so it shows base
 // components only: a product component and a part of a recipe are refused, and ctx.Parts and ctx.ProductComponents
 // are not read. Body is the markup as Odin may write it into a page.
 //
@@ -181,16 +191,20 @@ func CheckPrototype(body string, ctx PrototypeContext) PrototypeResult {
 // page frame (it needs no ds-page, and its data-width is not read), and a main element in it is refused. The rules of
 // data-gap and of the logo hold in it as in a prototype.
 //
-// UIOutline.Check and UI.Check run the same check with the screens of their own document and without the classes and
-// the steps, which only the design input holds. Odin, which has it, calls CheckShell with them.
+// Of the static rules, a shell keeps the paragraph's budget, the one primary button (its header and its footer are
+// each read alone, and have no section as a rule) and the link beside a button, where the navigation, the class
+// ds-nav, is a row of its own. It has no word budget of its own.
+//
+// UIOutline.Check and UI.Check run the same check with the screens of their own document and without the classes, the
+// steps and the button variant, which only the design input holds. Odin, which has it, calls CheckShell with them.
 func CheckShell(markup string, ctx PrototypeContext) PrototypeResult {
-	c := newPrototypeChecker(PrototypeContext{Classes: ctx.Classes, Screens: ctx.Screens, GapSteps: ctx.GapSteps})
+	c := newPrototypeChecker(PrototypeContext{Classes: ctx.Classes, Screens: ctx.Screens, GapSteps: ctx.GapSteps, PrimaryButton: ctx.PrimaryButton})
 	c.shell = true
 	return c.result(markup)
 }
 
 // shellProblems is CheckShell for a document that is read with no design input: a link goes to one of screens, a
-// class is not checked, and the value of data-gap is not read.
+// class is not checked, the value of data-gap is not read, and the primary buttons are not counted.
 func shellProblems(markup string, screens []string) []string {
 	c := newPrototypeChecker(PrototypeContext{Screens: screens})
 	c.shell, c.anyClass = true, true
@@ -212,6 +226,11 @@ type prototypeChecker struct {
 	inRoot   int         // the elements that an element at the root holds
 	inText   bool        // text that an element at the root holds
 	pages    []pageFrame // the elements with the class ds-page
+
+	// What the walk keeps for the static rules (ui_prototype_static.go).
+	els     []*element // the open elements, the wrapping body first
+	words   int        // the words in main
+	statics []int      // the places in problems of the reasons of the static rules
 }
 
 // pageFrame is an element with the class ds-page: its name and how deep it is.
@@ -232,6 +251,16 @@ func (c *prototypeChecker) result(body string) PrototypeResult {
 	out := c.body(body)
 	if !c.shell && !c.broken {
 		c.frame()
+		c.budget()
+	}
+	if c.broken { // the tree is not whole: what the static rules counted of it is not true
+		whole := c.problems
+		c.problems = nil
+		for i, problem := range whole {
+			if !slices.Contains(c.statics, i) {
+				c.problems = append(c.problems, problem)
+			}
+		}
 	}
 	return PrototypeResult{Body: out, Problems: c.problems, Shown: slices.Sorted(maps.Keys(c.shown))}
 }
@@ -296,6 +325,7 @@ func (c *prototypeChecker) body(src string) string {
 			}
 			if len(open) == 0 {
 				open, within = append(open, "body"), append(within, "")
+				c.opened("body", nil)
 				continue
 			}
 			name := x.Name.Local
@@ -327,9 +357,11 @@ func (c *prototypeChecker) body(src string) string {
 			component := c.attributes(&out, name, allowed, x.Attr, within, len(open))
 			out.WriteString(">")
 			open, within = append(open, x.Name.Local), append(within, component)
+			c.opened(name, x.Attr)
 		case xml.EndElement:
 			name := open[len(open)-1]
 			open, within = open[:len(open)-1], within[:len(within)-1]
+			c.closed()
 			if len(open) == 0 {
 				closed = true
 				continue
@@ -343,6 +375,7 @@ func (c *prototypeChecker) body(src string) string {
 				c.broken = true
 				return ""
 			}
+			c.text(string(x))
 			if strings.TrimSpace(string(x)) != "" {
 				switch len(open) {
 				case 1:

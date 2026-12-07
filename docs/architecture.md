@@ -178,6 +178,25 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   mode that Odin's page shows. The names are fixed, so the check does not know whether the company has a mark: Odin
   refuses `logo/mark.svg` when the design input has no such file. `CheckShell` holds the rules of `data-gap` and of the
   logo, and refuses a `main` element; a shell holds the navigation, needs no `ds-page`, and its `data-width` is not read.
+- The static rules of a prototype (change ui-design-quality, UI-Q04): the part of the measured check that needs no
+  drawing. `CheckPrototype` holds them, and each reason names its element by its first words. A paragraph (`p`, with all
+  it holds) has at most `MaxParagraphWords` (30) words. A prototype has at most `MaxPrototypeWords` (90): the text of
+  everything in `main`, with headings, labels, buttons, list items and table cells. The text of an `option` and every
+  attribute are not counted. A word is a run of characters that are no space (`strings.Fields`); each text is counted
+  alone, so a word that an element parts counts as its pieces in the prototype and as one word in its paragraph, where a
+  `br` parts two words. A screen's prototype and each state's are counted alone. `PrototypeContext.PrimaryButton` is the
+  button variant the company chose, which Odin reads from `tokens.json` `components.button`. A button is a `button`
+  element or an `a` with the class `ds-btn`, and its variant is `data-variant`. A `section` holds at most one button of
+  the primary variant, and so do the buttons in no `section`, taken together; the reason names the section by its first
+  heading and says that the secondary button is `outlined` (brand tools spec §5.5). A context with no variant does not
+  count the buttons. Nor does one whose variant is `outlined`: the primary and the secondary button are then the same
+  variant, and the markup does not say which a button is. A link (an `a` without `ds-btn`) and a button that follow each
+  other as children of one element, with nothing but white space between them, are refused unless the element has the
+  class `ds-row`, `ds-stack` or `ds-nav`, or holds text of its own (a link in a sentence). A run of links and buttons
+  gets one reason, about its first two. An element with the attribute `hidden` is read as any other: the check draws
+  nothing. No static rule is said of markup that is not well formed. `CheckShell` holds the paragraph's budget, the
+  primary button and the link beside a button, and no budget of the whole; `UIOutline.Check` and `UI.Check`, which have no
+  design input, hold the paragraph's budget and the link beside a button in a shell.
 - The design review (change ui-design-quality, UI-Q09). `ygg.ui-review/v1` (`UIReview`) is one review session's answer
   about one screen: `screen`, `decision` (`pass` or `hold`), `findings` (at most `MaxReviewFindings`, 6), `keep` (what
   the next answer must not lose) and the `notes` and `blocked` of every agent output. A finding (`UIReviewFinding`)
