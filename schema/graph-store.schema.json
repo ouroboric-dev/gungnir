@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/graph-store.schema.json",
+  "title": "ygg.graph-store/v1",
+  "description": "What the graph editor's operator can pick from: the graphs folder, the packs in it, the roles and the realms of factory.yaml.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "graphs_dir",
+    "packs",
+    "roles",
+    "realms"
+  ],
+  "properties": {
+    "graphs_dir": {
+      "type": "string"
+    },
+    "packs": {
+      "type": "array",
+      "items": {
+        "description": "A pack that loads (version and dir) or a folder that does not (error).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "description": "A role of factory.yaml.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "agent",
+          "model"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "agent": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "realms": {
+      "type": "array",
+      "items": {
+        "description": "A realm and the check ladder of its recipe, in order.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "version",
+          "checks"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "string"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

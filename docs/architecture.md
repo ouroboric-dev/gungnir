@@ -109,6 +109,13 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - `Validate` returns a `*ValidationError`: JSON pointers with a sentence each, sorted, at most 50, so the list can go
   back to the model. `Decode` reads one valid document and refuses unknown fields and a second document.
   `DecodeAnswer` reads a session's whole answer: one document, bare or in exactly one code fence, and nothing else.
+- The graph editor's two documents (change graph-editor, GE-T03), which no session returns. `ygg.graph-view/v1`
+  (`GraphView`) is one pack as the page shows it: the pack's name, version, folder and `design_input`, the text of
+  `graph.yaml`, the nodes (with `line` and `end_line`, `fields`, `implied`, a loop's `reviewers` and a
+  `foreach`'s or `fanout`'s `body`), the refs (`back_to`, `reruns`, `reviews`, `from`, `deviation_from`, `over`,
+  `input`) and the verdict. `GraphVerdict.Check` refuses a `machine` part after a `contract` part that refused.
+  `ygg.graph-store/v1` (`GraphStore`) is what the operator can pick from: the graphs folder, the packs (or the
+  error of a folder that does not load), the roles and the realms with their check ladders.
 - Every agent node, every loop (its implementer) and every reviewer of a graph declares `output`, one contract of
   `Contracts()`, and may declare `input`: node ids (that node's output) or the built-in sources (`brief`,
   `decisions`, `task`, `change`, `open_findings`, `check_results`, `rejection`, `refusal`, `record`, `date`,
