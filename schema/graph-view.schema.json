@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/graph-view.schema.json",
+  "title": "ygg.graph-view/v1",
+  "description": "One pack as the graph editor shows it: the text of graph.yaml, its nodes and refs, and the verdict of the checks. Holds no pixel. The machine part of the verdict is absent when the contract part refused (checked in code).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "pack",
+    "text",
+    "nodes",
+    "refs",
+    "verdict"
+  ],
+  "properties": {
+    "pack": {
+      "description": "The pack, from pack.yaml; dir is absolute.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "dir",
+        "design_input"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "design_input": {
+          "type": "boolean"
+        }
+      }
+    },
+    "text": {
+      "type": "string",
+      "description": "The bytes of graph.yaml the view was built from."
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ref"
+      }
+    },
+    "verdict": {
+      "description": "What the checks say of the pack.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract"
+      ],
+      "properties": {
+        "contract": {
+          "$ref": "#/$defs/part"
+        },
+        "machine": {
+          "$ref": "#/$defs/part"
+        },
+        "realm": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "field": {
+      "description": "One key of a node.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "value"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "value": {
+          "description": "The YAML value as JSON."
+        }
+      }
+    },
+    "node": {
+      "description": "One node of the graph, with the lines of the text it spans.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "line",
+        "end_line",
+        "fields"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "exec",
+            "agent",
+            "gate",
+            "merge",
+            "pointer",
+            "loop",
+            "foreach",
+            "publish",
+            "tasks",
+            "init",
+            "fanout",
+            "grade",
+            "reviewer"
+          ]
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "end_line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "implied": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "reviewers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        },
+        "body": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        }
+      }
+    },
+    "ref": {
+      "description": "A reference between two nodes, by id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "kind"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "back_to",
+            "reruns",
+            "reviews",
+            "from",
+            "deviation_from",
+            "over",
+            "input"
+          ]
+        },
+        "implied": {
+          "type": "boolean"
+        }
+      }
+    },
+    "part": {
+      "description": "The result of one group of checks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "refusal": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
