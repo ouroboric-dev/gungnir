@@ -205,7 +205,7 @@ func TestAShellIsPrototypeMarkup(t *testing.T) {
 	}
 
 	// With the design input, Odin reads each header and footer again: the classes are the reference's.
-	ctx := PrototypeContext{Classes: []string{"ds-nav", "ds-image"}, Screens: []string{"home", "viewer"},
+	ctx := PrototypeContext{Classes: []string{"ds-nav", "ds-image", "ds-page"}, Screens: []string{"home", "viewer"},
 		Parts: map[string][]string{"photo-grid": {"root", "tile"}}, ProductComponents: []string{"photo-grid"}}
 	header := strings.ReplaceAll(outlineHeader, `\"`, `"`)
 	r := CheckShell(header, ctx)
@@ -224,8 +224,9 @@ func TestAShellIsPrototypeMarkup(t *testing.T) {
 			t.Errorf("%s: Problems = %q, want one holding %q", name, r.Problems, c.want)
 		}
 	}
-	// The check of a prototype is as it was: a product component the screen lists is shown.
-	if r := CheckPrototype(`<div data-component="photo-grid"><p data-part="tile">x</p></div>`, ctx); len(r.Problems) != 0 || !slices.Equal(r.Shown, []string{"photo-grid"}) {
+	// The check of a prototype still shows a product component the screen lists. A prototype is one main in the page
+	// frame, which a shell is not.
+	if r := CheckPrototype(`<main class="ds-page"><div data-component="photo-grid"><p data-part="tile">x</p></div></main>`, ctx); len(r.Problems) != 0 || !slices.Equal(r.Shown, []string{"photo-grid"}) {
 		t.Errorf("CheckPrototype() = %+v", r)
 	}
 }

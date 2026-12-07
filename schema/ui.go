@@ -40,7 +40,8 @@ type Screen struct {
 	Sections          []Section `json:"sections"`
 	BaseComponents    []string  `json:"base_components"`    // of BaseComponents
 	ProductComponents []string  `json:"product_components"` // the names of recipes of the design
-	// Prototype is the body of the screen's static page, as XHTML. Odin checks it, and writes the page around it.
+	// Prototype is the main of the screen's static page, as XHTML: one main element, with its content in one page
+	// frame. Odin checks it (CheckPrototype), and writes the page and the shell around it.
 	Prototype string `json:"prototype"`
 	// States are the other moments of the screen, each with its own prototype: at most MaxStates failures and
 	// MaxDesignStates states of the other kinds.
@@ -81,7 +82,7 @@ const MaxStates = 2
 // MaxDesignStates is the most states of the other kinds a screen holds.
 const MaxDesignStates = 4
 
-// State is another moment of a screen, with the body of its own static page as XHTML. A failure is called for by
+// State is another moment of a screen, with the main of its own static page as XHTML. A failure is called for by
 // the specification, and Requirement quotes the words that call for it; a state of another kind needs none. A design
 // written before the kinds has no Kind, and its states are failures: read IsFailure, not Kind.
 type State struct {

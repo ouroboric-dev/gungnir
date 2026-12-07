@@ -144,7 +144,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   address, purpose, flow or recipe is refused. Odin joins the parts into `ygg.ui/v1` and holds the cross-checks (UI-D03).
   The rules of a prototype's markup are here too, so a screen session and Odin's join read one source:
   `PrototypeElements()` (each element with its own attributes), `PrototypeAttributes()` (the ones every element takes) and
-  `PrototypeImages()` return copies, and `CheckPrototype(body, PrototypeContext)` reads one page's body against the
+  `PrototypeImages()` return copies, and `CheckPrototype(body, PrototypeContext)` reads one prototype against the
   reference's classes, the recipes' parts, the screen ids and the screen's product components. Odin still reads the design
   input and writes the pages.
 - The brief, the shells and the kinds of state (change ui-design-quality, UI-Q05). A screen of `ygg.ui-outline/v1` holds
@@ -162,6 +162,22 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   all optional there: a design written before them has no brief and no shell, and its state with no `kind` is a failure
   (`State.IsFailure`), so a kept run and a published `ui.json` are still read. An outline written before them is refused.
   `ygg.ui-screen/v1` takes the prototype of up to 6 states.
+- The layout of a prototype (change ui-design-quality, UI-Q03). The design input's reference stylesheet holds four layout
+  classes, `LayoutClasses()`: `ds-page`, `ds-stack`, `ds-row` and `ds-grid`. The stylesheet is the list: Odin reads the class
+  names from it into `PrototypeContext.Classes`, and the steps `data-gap` takes into `PrototypeContext.GapSteps` with
+  `GapSteps(stylesheet)`, which reads each `[data-gap="N"]` selector once. `MissingLayoutClasses(classes)` lists what a
+  class list lacks, and `LayoutRefusal(classes)` is the reason Odin's design input check gives for a stylesheet that lacks
+  any: it says to regenerate the reference. `CheckPrototype` refuses a prototype that is not one `main` element, a `main`
+  inside `main`, and the navigation (the class `ds-nav` or `data-component="navigation"`), which belongs to a shell. The
+  content of `main` sits in one page frame: exactly one element has the class `ds-page`, and it is `main` itself or the only
+  element in `main`, with no element and no text beside it. `data-width` is refused off the frame and with a value other
+  than `narrow`. `data-gap` is refused on an element with none of `ds-stack`, `ds-row` and `ds-grid`, and with a value that
+  is not one of `GapSteps`; a context with no steps does not read the value. A logo and a mark are named by their file of
+  light mode: `PrototypeImages()` is `logo/logo.svg`, `logo/mark.svg` and `placeholder.svg`, and `logo/logo-dark.svg` and
+  `logo/mark-dark.svg` are refused with a reason that names the light file. `DarkImage(light)` returns the file of dark
+  mode that Odin's page shows. The names are fixed, so the check does not know whether the company has a mark: Odin
+  refuses `logo/mark.svg` when the design input has no such file. `CheckShell` holds the rules of `data-gap` and of the
+  logo, and refuses a `main` element; a shell holds the navigation, needs no `ds-page`, and its `data-width` is not read.
 - The design review (change ui-design-quality, UI-Q09). `ygg.ui-review/v1` (`UIReview`) is one review session's answer
   about one screen: `screen`, `decision` (`pass` or `hold`), `findings` (at most `MaxReviewFindings`, 6), `keep` (what
   the next answer must not lose) and the `notes` and `blocked` of every agent output. A finding (`UIReviewFinding`)

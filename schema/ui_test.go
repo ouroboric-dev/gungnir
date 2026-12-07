@@ -12,10 +12,10 @@ const uiDoc = `{"title": "Gallery", "slug": "gallery", "summary": "A family sees
 "screens": [
   {"id": "home", "name": "Home", "address": "/", "purpose": "Lists the galleries.", "layout": "Navigation above a grid.",
    "sections": [{"name": "Grid", "content": "One tile per gallery."}], "base_components": ["navigation", "card"], "product_components": ["photo-grid"],
-   "prototype": "<main data-component=\"photo-grid\"></main>"},
+   "prototype": "<main class=\"ds-page\" data-component=\"photo-grid\"></main>"},
   {"id": "viewer", "name": "Viewer", "address": "/galleries/summer-2026/photos/1", "purpose": "Shows one photo.", "layout": "The photo, centred.",
    "sections": [{"name": "Photo", "content": "The photo."}], "base_components": ["image"], "product_components": [],
-   "prototype": "<main></main>"}
+   "prototype": "<main class=\"ds-page\"></main>"}
 ],
 "flows": [{"from": "home", "to": "viewer", "action": "Press a photo."}],
 "components": [
@@ -62,7 +62,7 @@ func TestAUIDesignWhoseRecipeIsNotMadeOfContractTokensIsRefused(t *testing.T) {
 		"a screen named twice":               {`"id": "viewer"`, `"id": "home"`, "the screen id home is used twice"},
 		"a flow to nowhere":                  {`"to": "viewer"`, `"to": "checkout"`, "the flow names checkout, which is no screen"},
 		"a component no recipe makes":        {`"product_components": []`, `"product_components": ["lightbox"]`, "screen viewer uses lightbox, which no recipe describes"},
-		"a screen without a prototype":       {`"prototype": "<main></main>"`, `"prototype": ""`, "/screens/1/prototype"},
+		"a screen without a prototype":       {`"prototype": "<main class=\"ds-page\"></main>"`, `"prototype": ""`, "/screens/1/prototype"},
 		"an id that is a path":               {`"id": "viewer"`, `"id": "../viewer"`, "/screens/1/id"},
 		"no screen":                          {`"flows"`, `"screens": [], "flows"`, "/screens"},
 	} {
@@ -144,7 +144,7 @@ func TestUIRefusesARepeatedAddress(t *testing.T) {
 	}
 }
 
-const expiredState = `{"id": "expired", "name": "Expired link", "requirement": "A link that has expired shows a notice.", "prototype": "<main></main>"}`
+const expiredState = `{"id": "expired", "name": "Expired link", "requirement": "A link that has expired shows a notice.", "prototype": "<main class=\"ds-page\"></main>"}`
 
 func TestAScreenHoldsAtMostTwoFailureStates(t *testing.T) {
 	with := func(states ...string) string {
@@ -160,7 +160,7 @@ func TestAScreenHoldsAtMostTwoFailureStates(t *testing.T) {
 		"three states":     {with(expiredState, other, third), "/screens/1/states"},
 		"a state id twice": {with(expiredState, expiredState), "the state expired of the screen viewer is used twice"},
 		"no requirement":   {with(strings.Replace(expiredState, `"requirement": "A link that has expired shows a notice.", `, "", 1)), "requirement"},
-		"no prototype":     {with(strings.Replace(expiredState, `"prototype": "<main></main>"`, `"prototype": ""`, 1)), "prototype"},
+		"no prototype":     {with(strings.Replace(expiredState, `"prototype": "<main class=\"ds-page\"></main>"`, `"prototype": ""`, 1)), "prototype"},
 	} {
 		if _, err := Decode[UI](ContractUI, []byte(c.doc)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Decode() = %v, want an error naming %q", name, err, c.want)
@@ -187,7 +187,7 @@ func briefedDoc(t *testing.T) string {
 	return doc
 }
 
-const noPhotosState = `{"id": "no-photos", "kind": "empty", "name": "No photos yet", "prototype": "<main></main>"}`
+const noPhotosState = `{"id": "no-photos", "kind": "empty", "name": "No photos yet", "prototype": "<main class=\"ds-page\"></main>"}`
 
 // The joined design carries what the outline decided (delta §4.2 and §9.4): each screen's brief and the name of its
 // shell, the shells once, and each state's kind. Its Check holds the outline's rules.
@@ -220,7 +220,7 @@ func TestTheJoinedDesignCarriesTheBriefTheShellsAndTheKinds(t *testing.T) {
 	}
 
 	state := func(id, kind string) string {
-		return `{"id": "` + id + `", "kind": "` + kind + `", "name": "A state", "prototype": "<main></main>"}`
+		return `{"id": "` + id + `", "kind": "` + kind + `", "name": "A state", "prototype": "<main class=\"ds-page\"></main>"}`
 	}
 	failure := func(id string) string {
 		return strings.Replace(strings.Replace(expiredState, `"expired"`, `"`+id+`"`, 1), `"name"`, `"kind": "failure", "name"`, 1)
@@ -259,7 +259,7 @@ func TestTheJoinedDesignCarriesTheBriefTheShellsAndTheKinds(t *testing.T) {
 
 	// Check holds the rules for a design that no JSON Schema read.
 	u.Screens[0].Density, u.Screens[1].Shell = "airy", "admin"
-	u.Screens[1].States = []State{{ID: "a", Kind: "loading", Name: "A", Prototype: "<main/>"}, {ID: "b", Kind: "failure", Name: "B", Prototype: "<main/>"}, {ID: "c", Name: "C", Prototype: "<main/>"}}
+	u.Screens[1].States = []State{{ID: "a", Kind: "loading", Name: "A", Prototype: "<main class=\"ds-page\"/>"}, {ID: "b", Kind: "failure", Name: "B", Prototype: "<main class=\"ds-page\"/>"}, {ID: "c", Name: "C", Prototype: "<main class=\"ds-page\"/>"}}
 	u.Shells = append(u.Shells, Shell{Name: "a", Header: "<nav/>"}, Shell{Name: "b", Header: "<nav/>"}, Shell{Name: "c", Header: "<nav/>"}, Shell{Name: "d"})
 	err = u.Check()
 	for _, want := range []string{
