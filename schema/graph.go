@@ -72,6 +72,13 @@ const (
 	MaxReviews     = 5
 )
 
+// RenderSkip is the one value of a fanout's render: Odin draws no prototype of its items, so the rendered rules of the
+// measured check are not held, and the static rules still are. It is for a realm with no pinned browser.
+const RenderSkip = "skip"
+
+// renderBelongs starts the reason for a render that is not on a fanout of UI screens.
+const renderBelongs = "render belongs to a fanout that assembles " + string(ContractUI) + ", whose items hold the prototypes Odin draws"
+
 // Node is one step of a graph. Which fields apply depends on Kind.
 type Node struct {
 	ID        string       `yaml:"id"`
@@ -112,6 +119,7 @@ type Node struct {
 	Body      []Node `yaml:"nodes"`    // foreach: the nodes that run for each task, in the task's leaf. fanout: one scratch agent, run once for each item, and after it at most one review node (ReviewNode)
 	Assemble  string `yaml:"assemble"` // fanout: the contract Odin joins the answers into; it is the node's output
 	Parallel  int    `yaml:"parallel"` // fanout: how many sessions run together; 1 when unset
+	Render    string `yaml:"render"`   // fanout that assembles ygg.ui/v1: RenderSkip switches the rendered check off; empty, Odin draws each prototype
 	RealmFrom string `yaml:"realm"`    // loop, merge, pointer in a foreach body: "leaf", the realm of the task's leaf supplies the prompt and the checks
 
 	// ReviewRounds is a fanout's reviews: how many times one item is reviewed at most. ParseGraph sets it from the
@@ -201,11 +209,15 @@ func LoadGraph(path string) (*Graph, error) {
 // never equals a node's id. A grade node is the last node of the graph, because it runs after every
 // sandbox has stopped, except for read-only or scratch agents that return the retro (ygg.retro/v1). A foreach node's body is checked as a graph of its own, in which a node
 // names no repo: the task's leaf is its repo. A fanout's body is one scratch agent and, after it, at most one
-// review node, and its reviews (0 to MaxReviews) becomes ReviewRounds (checkFanoutBody). Last, CheckTypes checks
-// that every node's inputs and outputs type-check.
+// review node, and its reviews (0 to MaxReviews) becomes ReviewRounds (checkFanoutBody). render is RenderSkip or
+// absent, and only on a fanout that assembles ygg.ui/v1. Last, CheckTypes checks that every node's inputs and outputs
+// type-check.
 func ParseGraph(file string, data []byte) (*Graph, error) {
 	var g Graph
 	if err := refuseNewerSchema(file, data); err != nil {
+		return nil, err
+	}
+	if err := refuseStrayRender(file, data); err != nil {
 		return nil, err
 	}
 	if err := parseYAML(file, "graph.schema.json", data, &g); err != nil {
@@ -260,6 +272,33 @@ func refuseNewerSchema(file string, data []byte) error {
 		}
 	}
 	return nil
+}
+
+// refuseStrayRender refuses render on a node that is no fanout, before the JSON schema runs. The schema refuses the
+// key there too, but its reason is one line among those of every kind of node the node is not. A node with no id or
+// no kind is left to the schema.
+func refuseStrayRender(file string, data []byte) error {
+	doc, err := decodeYAML(file, data)
+	if err != nil {
+		return err
+	}
+	var walk func(v any) error
+	walk = func(v any) error {
+		n, _ := v.(map[string]any) // the graph, or a node
+		id, named := n["id"].(string)
+		kind, _ := n["kind"].(string)
+		if _, has := n["render"]; has && named && kind != "" && kind != string(KindFanout) {
+			return fmt.Errorf("%s: node %s: %s; its kind is %s", file, id, renderBelongs, kind)
+		}
+		body, _ := n["nodes"].([]any)
+		for _, m := range body {
+			if err := walk(m); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return walk(doc)
 }
 
 // graphCheck holds what ParseGraph learns across scopes: every node id, and the reviewer session keys.
@@ -362,6 +401,9 @@ func (c *graphCheck) stage(n *Node, before []Node) error {
 		}
 		if !slices.Contains(Contracts(), Contract(n.Assemble)) {
 			return fmt.Errorf("%s: node %s: assemble %q is not a contract", file, n.ID, n.Assemble)
+		}
+		if n.Render != "" && n.Assemble != string(ContractUI) {
+			return fmt.Errorf("%s: node %s: %s; this one assembles %s", file, n.ID, renderBelongs, n.Assemble)
 		}
 		if err := checkFanoutBody(file, n); err != nil {
 			return err

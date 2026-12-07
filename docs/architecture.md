@@ -206,6 +206,18 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   review that Odin builds. The review's role in the factory's graphs is `design-reviewer`: role names are open
   (`factory.yaml` `roles`), and its model must read images (`roles.<role>.images`); whether the role is set is Odin's
   to check.
+- The rendered check (change ui-design-quality, UI-Q07). Odin draws each prototype with the web realm's pinned browser
+  and refuses on measured rules. Gungnir holds the two keys and the numbers, and draws nothing. `pack.yaml` `leaf.renders`
+  names the check that draws prototype pages: a key of the pack's `checks` that is not in `leaf.checks`, in a realm with
+  `leaf.ui: true`. A realm with no `leaf.renders` draws nothing. A `fanout` that assembles `ygg.ui/v1` may say
+  `render: skip` (`RenderSkip`), for a realm with no pinned browser: Odin draws no prototype, and the static rules still
+  hold. `ParseGraph` refuses the key on a node of another kind and on a fanout of another contract, each with one
+  sentence. The numbers are in `ui_prototype_rendered.go`, as first guesses to revise after the paid runs, in pixels:
+  `MinSideGap` (12, between the content and a side of the window), `MinPressableGap` (8, between two elements a person
+  presses), `MinLoneLinkHeight` (24, a link that stands alone), `MinBlockGap` (4, between two blocks that follow each
+  other) and `DarkWidth` (390, the picture of dark mode). The light pictures are at `ReviewWidths()`: there is one list.
+  `LineChars(stylesheet)` reads the character limit of a line from the reference stylesheet, the `max-width: Nch` of the
+  rule `.ds-page :where(p, li, dt, dd):where(:not([class]))`, and returns 0 for a stylesheet with no such rule.
 - Reviewer screenshots (change reviewer-screenshots, RS-T02). A screen of `ygg.ui/v1` has an `address`: one leading `/`,
   concrete sample values, an optional query, at most 200 characters of `A-Za-z0-9._~-/?=&`. `UI.Check` refuses `//`, `/api`,
   `/styleguide`, a dot segment and an address two screens share. A screen may hold `states` (at most 2 failures): a failure
