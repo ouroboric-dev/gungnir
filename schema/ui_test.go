@@ -1,6 +1,8 @@
 package schema
 
 import (
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -163,5 +165,142 @@ func TestAScreenHoldsAtMostTwoFailureStates(t *testing.T) {
 		if _, err := Decode[UI](ContractUI, []byte(c.doc)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Decode() = %v, want an error naming %q", name, err, c.want)
 		}
+	}
+}
+
+// briefedDoc is uiDoc as the join of a design in three stages writes it: the shells of the outline, each screen's
+// brief and shell, and a state of each kind on the viewer.
+func briefedDoc(t *testing.T) string {
+	t.Helper()
+	doc := uiDoc
+	for _, r := range []struct{ old, new string }{
+		{`"screens": [`, `"shells": [{"name": "site", "header": "<nav class=\"ds-nav\"><a href=\"home.html\">Galleries</a></nav>", "footer": "<footer><p>Example Studio</p></footer>"}], "screens": [`},
+		{`"purpose": "Lists the galleries.",`, `"purpose": "Lists the galleries.", "first_read": "The galleries, the newest first.", "primary_action": "Open a gallery.", "density": "balanced", "shell": "site",`},
+		{`"purpose": "Shows one photo.",`, `"purpose": "Shows one photo.", "first_read": "The photo.", "density": "spacious", "states": [` + expiredState + `, ` + noPhotosState + `],`},
+	} {
+		next := strings.Replace(doc, r.old, r.new, 1)
+		if next == doc {
+			t.Fatalf("briefedDoc: %q is not in uiDoc", r.old)
+		}
+		doc = next
+	}
+	return doc
+}
+
+const noPhotosState = `{"id": "no-photos", "kind": "empty", "name": "No photos yet", "prototype": "<main></main>"}`
+
+// The joined design carries what the outline decided (delta §4.2 and §9.4): each screen's brief and the name of its
+// shell, the shells once, and each state's kind. Its Check holds the outline's rules.
+func TestTheJoinedDesignCarriesTheBriefTheShellsAndTheKinds(t *testing.T) {
+	doc := briefedDoc(t)
+	u, err := Decode[UI](ContractUI, []byte(doc))
+	if err != nil {
+		t.Fatalf("Decode(ui) = %v", err)
+	}
+	home, viewer := u.Screens[0], u.Screens[1]
+	if home.FirstRead != "The galleries, the newest first." || home.PrimaryAction != "Open a gallery." || home.Density != "balanced" || home.Shell != "site" {
+		t.Errorf("home = %+v", home)
+	}
+	if viewer.FirstRead != "The photo." || viewer.PrimaryAction != "" || viewer.Density != "spacious" || viewer.Shell != "" {
+		t.Errorf("viewer = %+v", viewer)
+	}
+	if len(u.Shells) != 1 || u.Shells[0].Name != "site" || u.Shells[0].Header == "" || u.Shells[0].Footer == "" {
+		t.Errorf("shells = %+v", u.Shells)
+	}
+	if st := viewer.States; len(st) != 2 || st[0].Kind != "" || !st[0].IsFailure() || st[1].Kind != StateEmpty || st[1].IsFailure() || st[1].Requirement != "" {
+		t.Errorf("states = %+v", viewer.States)
+	}
+	// What Odin writes from the type is a document of the contract: a state of the design holds no empty requirement.
+	out, err := json.Marshal(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := Decode[UI](ContractUI, out); err != nil || !reflect.DeepEqual(again, u) {
+		t.Errorf("the design written again: Decode() = %v\n%s", err, out)
+	}
+
+	state := func(id, kind string) string {
+		return `{"id": "` + id + `", "kind": "` + kind + `", "name": "A state", "prototype": "<main></main>"}`
+	}
+	failure := func(id string) string {
+		return strings.Replace(strings.Replace(expiredState, `"expired"`, `"`+id+`"`, 1), `"name"`, `"kind": "failure", "name"`, 1)
+	}
+	states := `"states": [` + expiredState + `, ` + noPhotosState + `]`
+	with := func(list ...string) string {
+		return strings.Replace(doc, states, `"states": [`+strings.Join(list, ", ")+`]`, 1)
+	}
+	for name, c := range map[string]struct{ doc, want string }{
+		"a shell the list lacks":        {strings.Replace(doc, `"shell": "site"`, `"shell": "admin"`, 1), "/screens/0/shell: screen home names the shell admin, which the design's shells do not list"},
+		"a shell named twice":           {strings.Replace(doc, `"shells": [`, `"shells": [{"name": "site", "header": "<nav>x</nav>"}, `, 1), "/shells/1/name: the shell site is listed twice"},
+		"a shell that is not markup":    {strings.Replace(doc, `<nav class=\"ds-nav\">`, `<nav onclick=\"alert(1)\">`, 1), "/shells/0/header: <nav> may not have the attribute onclick"},
+		"a shell link to no screen":     {strings.Replace(doc, `href=\"home.html\"`, `href=\"checkout.html\"`, 1), "/shells/0/header: href"},
+		"a footer with a script":        {strings.Replace(doc, `<footer><p>Example Studio</p></footer>`, `<script>alert(1)</script>`, 1), "/shells/0/footer: <script> is not an element a prototype may use"},
+		"an unknown density":            {strings.Replace(doc, `"density": "balanced"`, `"density": "airy"`, 1), "/screens/0/density"},
+		"a brief with no first_read":    {strings.Replace(doc, `"first_read": "The photo.", `, ``, 1), "/screens/1/first_read: the screen viewer has no first_read"},
+		"an action with no brief":       {strings.Replace(doc, `"first_read": "The galleries, the newest first.", "primary_action": "Open a gallery.", "density": "balanced",`, `"primary_action": "Open a gallery.",`, 1), "/screens/0/first_read: the screen home has no first_read"},
+		"a brief with no density":       {strings.Replace(doc, ` "density": "spacious",`, ``, 1), "/screens/1/density: the screen viewer has no density"},
+		"an empty first_read":           {strings.Replace(doc, `"first_read": "The photo."`, `"first_read": ""`, 1), "/screens/1/first_read"},
+		"an unknown kind":               {with(state("loading", "loading")), "/screens/1/states/0/kind"},
+		"a failure with no requirement": {with(strings.Replace(failure("gone"), `"requirement": "A link that has expired shows a notice.", `, ``, 1)), "requirement"},
+		"a third failure":               {with(expiredState, failure("gone"), failure("locked")), "/screens/1/states: the screen viewer holds 3 failure states, at most 2"},
+		"a fifth state of the design":   {with(state("a", "empty"), state("b", "error"), state("c", "step"), state("d", "step"), state("e", "step")), "/screens/1/states: the screen viewer holds 5 states of the kinds empty, error and step, at most 4"},
+		"a seventh state":               {with(expiredState, failure("gone"), state("a", "empty"), state("b", "error"), state("c", "step"), state("d", "step"), state("e", "step")), "/screens/1/states"},
+	} {
+		if c.doc == doc {
+			t.Fatalf("%s: nothing replaced", name)
+		}
+		if _, err := Decode[UI](ContractUI, []byte(c.doc)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Decode() = %v, want an error naming %q", name, err, c.want)
+		}
+	}
+	if u, err := Decode[UI](ContractUI, []byte(with(expiredState, failure("gone"), state("a", "empty"), state("b", "error"), state("c", "step"), state("d", "step")))); err != nil || len(u.Screens[1].States) != 6 {
+		t.Errorf("two failures and four states of the design: Decode() = %v", err)
+	}
+
+	// Check holds the rules for a design that no JSON Schema read.
+	u.Screens[0].Density, u.Screens[1].Shell = "airy", "admin"
+	u.Screens[1].States = []State{{ID: "a", Kind: "loading", Name: "A", Prototype: "<main/>"}, {ID: "b", Kind: "failure", Name: "B", Prototype: "<main/>"}, {ID: "c", Name: "C", Prototype: "<main/>"}}
+	u.Shells = append(u.Shells, Shell{Name: "a", Header: "<nav/>"}, Shell{Name: "b", Header: "<nav/>"}, Shell{Name: "c", Header: "<nav/>"}, Shell{Name: "d"})
+	err = u.Check()
+	for _, want := range []string{
+		"/screens/0/density: airy is not a density of the screen home: use one of compact, balanced, spacious",
+		"/screens/1/shell: screen viewer names the shell admin, which the design's shells do not list",
+		"/screens/1/states/0/kind: loading is not a kind of state: use one of failure, empty, error, step",
+		"/screens/1/states/1/requirement: the failure state b has no requirement: quote the words of the specification that call for it",
+		"/screens/1/states/2/requirement: the failure state c has no requirement",
+		"/shells: the design holds 5 shells, at most 4",
+		"/shells/4/header: the shell d has no header",
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Check() = %v, want %q", err, want)
+		}
+	}
+}
+
+// A design written before the brief, the shells and the kinds is still a document of ygg.ui/v1: the new fields are
+// optional, and a state with no kind is a failure, as every state was. So a kept run and a published ui.json are read.
+func TestADesignWithNoBriefNoShellAndNoKindIsStillRead(t *testing.T) {
+	doc := strings.Replace(uiDoc, `"sections": [{"name": "Photo"`, `"states": [`+expiredState+`], "sections": [{"name": "Photo"`, 1)
+	u, err := Decode[UI](ContractUI, []byte(doc))
+	if err != nil {
+		t.Fatalf("Decode(an older design) = %v", err)
+	}
+	if u.Shells != nil || u.Screens[0].FirstRead != "" || u.Screens[0].Density != "" || u.Screens[0].Shell != "" {
+		t.Errorf("an older design gained a brief or a shell: %+v", u)
+	}
+	if st := u.Screens[1].States[0]; st.Kind != "" || !st.IsFailure() || st.Requirement == "" {
+		t.Errorf("state = %+v, want a failure with its requirement", st)
+	}
+	out, err := json.Marshal(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got any
+	if json.Unmarshal([]byte(doc), &want) != nil || json.Unmarshal(out, &got) != nil || !reflect.DeepEqual(want, got) {
+		t.Errorf("the round trip changed an older design:\n in: %s\nout: %s", doc, out)
+	}
+	none := strings.Replace(doc, `"requirement": "A link that has expired shows a notice.", `, ``, 1)
+	if _, err := Decode[UI](ContractUI, []byte(none)); err == nil || !strings.Contains(err.Error(), "requirement") {
+		t.Errorf("a state with no kind and no requirement: Decode() = %v, want the requirement named", err)
 	}
 }

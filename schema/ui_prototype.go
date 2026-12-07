@@ -15,7 +15,7 @@ import (
 // The rules a UI prototype's markup follows (spec §4.2). The session writes the body of a page as XHTML; the check below
 // reads it as a tree, refuses whatever is not on these lists, and writes the tree again. Odin's join runs the check, and
 // a session that writes a prototype reads the same lists through PrototypeElements, PrototypeAttributes and
-// PrototypeImages.
+// PrototypeImages. The header and the footer of a shell are markup under the same rules: CheckShell reads them.
 
 // prototypeElements are the elements a prototype may use, each with the attributes it takes beside the ones every
 // element takes.
@@ -84,12 +84,29 @@ type PrototypeResult struct {
 // and an element, an attribute, a class, a component, a part, a link or a picture that is not on the lists. It stops
 // at markup that is not well formed, with an empty Body.
 func CheckPrototype(body string, ctx PrototypeContext) PrototypeResult {
-	c := &prototypeChecker{ctx: ctx, classes: map[string]bool{}, shown: map[string]bool{}}
-	for _, class := range ctx.Classes {
-		c.classes[class] = true
-	}
-	out := c.body(body)
-	return PrototypeResult{Body: out, Problems: c.problems, Shown: slices.Sorted(maps.Keys(c.shown))}
+	return newPrototypeChecker(ctx).result(body)
+}
+
+// CheckShell reads markup, the header or the footer of a shell (spec §4.2), under the rules of a prototype's markup:
+// the elements, attributes, classes, links and pictures of CheckPrototype, with ctx.Classes and ctx.Screens. A shell is
+// written around every screen that names it and before any recipe is, so it shows base components only: a product
+// component and a part of a recipe are refused, and ctx.Parts and ctx.ProductComponents are not read. Body is the
+// markup as Odin may write it into a page.
+//
+// UIOutline.Check and UI.Check run the same check with the screens of their own document and without the classes,
+// which only the design input holds. Odin, which has it, calls CheckShell with them.
+func CheckShell(markup string, ctx PrototypeContext) PrototypeResult {
+	c := newPrototypeChecker(PrototypeContext{Classes: ctx.Classes, Screens: ctx.Screens})
+	c.shell = true
+	return c.result(markup)
+}
+
+// shellProblems is CheckShell for a document that is read with no design input: a link goes to one of screens, and a
+// class is not checked.
+func shellProblems(markup string, screens []string) []string {
+	c := newPrototypeChecker(PrototypeContext{Screens: screens})
+	c.shell, c.anyClass = true, true
+	return c.result(markup).Problems
 }
 
 type prototypeChecker struct {
@@ -97,6 +114,21 @@ type prototypeChecker struct {
 	classes  map[string]bool
 	shown    map[string]bool
 	problems []string
+	shell    bool // the markup is a shell's: it shows base components only
+	anyClass bool // the check has no design input: it does not know the classes
+}
+
+func newPrototypeChecker(ctx PrototypeContext) *prototypeChecker {
+	c := &prototypeChecker{ctx: ctx, classes: map[string]bool{}, shown: map[string]bool{}}
+	for _, class := range ctx.Classes {
+		c.classes[class] = true
+	}
+	return c
+}
+
+func (c *prototypeChecker) result(body string) PrototypeResult {
+	out := c.body(body)
+	return PrototypeResult{Body: out, Problems: c.problems, Shown: slices.Sorted(maps.Keys(c.shown))}
 }
 
 func (c *prototypeChecker) add(format string, args ...any) {
@@ -203,7 +235,7 @@ func (c *prototypeChecker) attributes(out *strings.Builder, name string, allowed
 		switch key {
 		case "class":
 			for _, class := range strings.Fields(a.Value) {
-				if !c.classes[class] {
+				if !c.anyClass && !c.classes[class] {
 					c.add("the class %s is not one of the reference's components.css; style a part of your own with a recipe", class)
 				}
 			}
@@ -228,6 +260,8 @@ func (c *prototypeChecker) attributes(out *strings.Builder, name string, allowed
 	if component != "" && !slices.Contains(BaseComponents(), component) {
 		_, recipe := c.ctx.Parts[component]
 		switch {
+		case c.shell:
+			c.add("data-component %s is not a base component: a shell is around every screen that names it, so it shows base components only", component)
 		case !recipe:
 			c.add("data-component %s is neither a base component nor a recipe of the design", component)
 		case !slices.Contains(c.ctx.ProductComponents, component):

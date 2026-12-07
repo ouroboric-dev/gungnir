@@ -39,7 +39,7 @@ func TestAScreenAnswerHoldsNoRecipeAndNoAddress(t *testing.T) {
 		"no prototype":             {`"prototype": "<main data-component=\"photo-grid\"></main>"`, `"prototype": ""`, "/prototype"},
 		"a state with none":        {`"prototype": "<main>Offline</main>"`, `"prototype": ""`, "/states/0/prototype"},
 		"a state id twice":         {`"states": [{"id": "offline", "prototype": "<main>Offline</main>"}]`, `"states": [{"id": "offline", "prototype": "<main/>"}, {"id": "offline", "prototype": "<main/>"}]`, "the state offline is used twice"},
-		"three states":             {`"states": [{"id": "offline", "prototype": "<main>Offline</main>"}]`, `"states": [{"id": "a", "prototype": "<main/>"}, {"id": "b", "prototype": "<main/>"}, {"id": "c", "prototype": "<main/>"}]`, "/states"},
+		"seven states":             {`"states": [{"id": "offline", "prototype": "<main>Offline</main>"}]`, `"states": [` + strings.Repeat(`{"id": "a", "prototype": "<main/>"}, `, 6) + `{"id": "g", "prototype": "<main/>"}]`, "/states maxItems: got 7, want 6"},
 		"an unknown base":          {`"navigation"`, `"sidebar"`, "/base_components/0"},
 		"no section":               {`"sections": [{"name": "Grid", "content": "One tile per gallery."}]`, `"sections": []`, "/sections"},
 		"a product name as a path": {`"photo-grid"]`, `"../x"]`, "/product_components/0"},
@@ -51,5 +51,22 @@ func TestAScreenAnswerHoldsNoRecipeAndNoAddress(t *testing.T) {
 		if _, err := Decode[UIScreen](ContractUIScreen, []byte(doc)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Decode() = %v, want an error naming %q", name, err, c.want)
 		}
+	}
+}
+
+// A screen answers with the prototype of every state the outline gives it: at most two failures and four states of
+// the design (delta §4.2).
+func TestAScreenAnswerHoldsThePrototypeOfSixStates(t *testing.T) {
+	var states []string
+	for _, id := range []string{"offline", "gone", "none-yet", "refused", "second-step", "third-step"} {
+		states = append(states, `{"id": "`+id+`", "prototype": "<main>x</main>"}`)
+	}
+	doc := strings.Replace(screenDoc, `"states": [{"id": "offline", "prototype": "<main>Offline</main>"}]`, `"states": [`+strings.Join(states, ", ")+`]`, 1)
+	s, err := Decode[UIScreen](ContractUIScreen, []byte(doc))
+	if err != nil || len(s.States) != 6 {
+		t.Fatalf("six states: Decode() = %v", err)
+	}
+	if MaxStates+MaxDesignStates != 6 {
+		t.Errorf("MaxStates + MaxDesignStates = %d, and the schema of a screen's answer takes 6", MaxStates+MaxDesignStates)
 	}
 }
