@@ -9,8 +9,8 @@ import (
 const screenDoc = `{"id": "home", "layout": "Navigation above a grid.",
 "sections": [{"name": "Grid", "content": "One tile per gallery."}],
 "base_components": ["navigation", "card"], "product_components": ["photo-grid"],
-"prototype": "<main data-component=\"photo-grid\"></main>",
-"states": [{"id": "offline", "prototype": "<main>Offline</main>"}]}`
+"prototype": "<main class=\"ds-page\" data-component=\"photo-grid\"></main>",
+"states": [{"id": "offline", "prototype": "<main class=\"ds-page\">Offline</main>"}]}`
 
 func TestAScreenAnswerIsRead(t *testing.T) {
 	s, err := Decode[UIScreen](ContractUIScreen, []byte(screenDoc))
@@ -36,10 +36,10 @@ func TestAScreenAnswerHoldsNoRecipeAndNoAddress(t *testing.T) {
 		"a state's requirement":    {`{"id": "offline", "prototype"`, `{"id": "offline", "requirement": "x", "prototype"`, "/states/0"},
 		"a state's name":           {`{"id": "offline", "prototype"`, `{"id": "offline", "name": "Offline", "prototype"`, "/states/0"},
 		"no id":                    {`"id": "home", `, ``, "id"},
-		"no prototype":             {`"prototype": "<main data-component=\"photo-grid\"></main>"`, `"prototype": ""`, "/prototype"},
-		"a state with none":        {`"prototype": "<main>Offline</main>"`, `"prototype": ""`, "/states/0/prototype"},
-		"a state id twice":         {`"states": [{"id": "offline", "prototype": "<main>Offline</main>"}]`, `"states": [{"id": "offline", "prototype": "<main/>"}, {"id": "offline", "prototype": "<main/>"}]`, "the state offline is used twice"},
-		"seven states":             {`"states": [{"id": "offline", "prototype": "<main>Offline</main>"}]`, `"states": [` + strings.Repeat(`{"id": "a", "prototype": "<main/>"}, `, 6) + `{"id": "g", "prototype": "<main/>"}]`, "/states maxItems: got 7, want 6"},
+		"no prototype":             {`"prototype": "<main class=\"ds-page\" data-component=\"photo-grid\"></main>"`, `"prototype": ""`, "/prototype"},
+		"a state with none":        {`"prototype": "<main class=\"ds-page\">Offline</main>"`, `"prototype": ""`, "/states/0/prototype"},
+		"a state id twice":         {`"states": [{"id": "offline", "prototype": "<main class=\"ds-page\">Offline</main>"}]`, `"states": [{"id": "offline", "prototype": "<main class=\"ds-page\"/>"}, {"id": "offline", "prototype": "<main class=\"ds-page\"/>"}]`, "the state offline is used twice"},
+		"seven states":             {`"states": [{"id": "offline", "prototype": "<main class=\"ds-page\">Offline</main>"}]`, `"states": [` + strings.Repeat(`{"id": "a", "prototype": "<main class=\"ds-page\"/>"}, `, 6) + `{"id": "g", "prototype": "<main class=\"ds-page\"/>"}]`, "/states maxItems: got 7, want 6"},
 		"an unknown base":          {`"navigation"`, `"sidebar"`, "/base_components/0"},
 		"no section":               {`"sections": [{"name": "Grid", "content": "One tile per gallery."}]`, `"sections": []`, "/sections"},
 		"a product name as a path": {`"photo-grid"]`, `"../x"]`, "/product_components/0"},
@@ -59,9 +59,9 @@ func TestAScreenAnswerHoldsNoRecipeAndNoAddress(t *testing.T) {
 func TestAScreenAnswerHoldsThePrototypeOfSixStates(t *testing.T) {
 	var states []string
 	for _, id := range []string{"offline", "gone", "none-yet", "refused", "second-step", "third-step"} {
-		states = append(states, `{"id": "`+id+`", "prototype": "<main>x</main>"}`)
+		states = append(states, `{"id": "`+id+`", "prototype": "<main class=\"ds-page\">x</main>"}`)
 	}
-	doc := strings.Replace(screenDoc, `"states": [{"id": "offline", "prototype": "<main>Offline</main>"}]`, `"states": [`+strings.Join(states, ", ")+`]`, 1)
+	doc := strings.Replace(screenDoc, `"states": [{"id": "offline", "prototype": "<main class=\"ds-page\">Offline</main>"}]`, `"states": [`+strings.Join(states, ", ")+`]`, 1)
 	s, err := Decode[UIScreen](ContractUIScreen, []byte(doc))
 	if err != nil || len(s.States) != 6 {
 		t.Fatalf("six states: Decode() = %v", err)

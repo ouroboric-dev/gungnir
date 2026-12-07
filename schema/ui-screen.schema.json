@@ -56,7 +56,7 @@
       }
     },
     "prototype": {
-      "description": "The body of the screen's static page, as XHTML, with sample content.",
+      "description": "The main of the screen's static page, as XHTML, with sample content: one main element, with its content in one page frame (the class ds-page, on main itself or on the only element in main). It holds no navigation: Odin writes the shell around it.",
       "type": "string",
       "minLength": 1,
       "maxLength": 65536
@@ -157,7 +157,7 @@
           "description": "Names the state and its prototype page, unique in the screen: lower case, joined by dashes."
         },
         "prototype": {
-          "description": "The body of the state's static page, as XHTML, with sample content.",
+          "description": "The main of the state's static page, as XHTML, with sample content, under the rules of the screen's prototype.",
           "type": "string",
           "minLength": 1,
           "maxLength": 65536
