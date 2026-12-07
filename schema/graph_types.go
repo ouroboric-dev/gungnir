@@ -48,7 +48,9 @@ func BuiltinSources() []string {
 // inside a foreach body, and record only for a node after the grade; a reviews: node counts as an input; a publish node publishes a node with an
 // output, a tasks node reads a plan (ygg.plan/v1), and a gate's deviation_from names a conformance
 // (ygg.conformance/v1). The node a gate re-runs declares rejection, and the node a back_to names declares
-// refusal, so the reason reaches the re-run. No node id is a built-in source's name. Only agents, loops and
+// refusal, so the reason reaches the re-run. In a fanout whose body holds a review node, the review node declares
+// the item's node, whose answer it reviews, and the item's node declares rejection, where a hold's findings go.
+// No node id is a built-in source's name. Only agents, loops and
 // reviewers declare input and output; the graph schema refuses them on the other kinds. The error names the node
 // and the field. ParseGraph calls it after the checks of the graph's shape, which resolve each gate's re-run.
 func (g *Graph) CheckTypes() error {
@@ -73,6 +75,15 @@ func (g *Graph) CheckTypes() error {
 		}
 		if target, ok := byID[n.BackTo]; ok && !slices.Contains(target.Input, SourceRefusal) {
 			return fmt.Errorf("node %s: %s goes back to it with a refusal; declare %s in its input", target.ID, n.ID, SourceRefusal)
+		}
+		if review, ok := n.ReviewNode(); ok {
+			item := n.Body[0]
+			if !slices.Contains(review.Input, item.ID) {
+				return fmt.Errorf("node %s: it reviews the answer of %s; declare %s in its input", review.ID, item.ID, item.ID)
+			}
+			if !slices.Contains(item.Input, SourceRejection) {
+				return fmt.Errorf("node %s: a hold of %s asks it again with the findings; declare %s in its input", item.ID, review.ID, SourceRejection)
+			}
 		}
 	}
 	return nil

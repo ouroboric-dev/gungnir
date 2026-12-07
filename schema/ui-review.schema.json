@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/ui-review.schema.json",
+  "title": "ygg.ui-review/v1",
+  "description": "One review session's answer: whether one screen of a UI design passes or is held, judged from its pictures. A hold names at least one finding and a pass names none: the type's check holds that rule. The session of a held screen is asked again with the findings and the keep list. With blocked, the content fields are optional.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "screen": {
+      "description": "The id of the screen of the outline this session reviews.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "maxLength": 60
+    },
+    "decision": {
+      "description": "pass: the screen goes on as it is. hold: the screen's session is asked again with the findings.",
+      "type": "string",
+      "enum": [
+        "pass",
+        "hold"
+      ]
+    },
+    "findings": {
+      "description": "What must change before the screen passes, the most important first. At least one on a hold, none on a pass.",
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "keep": {
+      "description": "What the screen does well and the next answer must not lose, one sentence each.",
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      }
+    },
+    "blocked": {
+      "$ref": "#/$defs/blocked"
+    },
+    "notes": {
+      "$ref": "#/$defs/notes"
+    }
+  },
+  "if": {
+    "required": [
+      "blocked"
+    ]
+  },
+  "then": {},
+  "else": {
+    "required": [
+      "screen",
+      "decision"
+    ]
+  },
+  "$defs": {
+    "blocked": {
+      "description": "The session could not do its work, and says why.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      }
+    },
+    "notes": {
+      "description": "Anything the schema did not foresee.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      }
+    },
+    "finding": {
+      "description": "One thing a person can see in a picture, the change that removes it and how to see that it is done.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "widths",
+        "mode",
+        "state",
+        "seen",
+        "change",
+        "verify"
+      ],
+      "properties": {
+        "widths": {
+          "description": "The widths of the pictures that show it, in pixels: 390, 1280 or both.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "enum": [
+              390,
+              1280
+            ]
+          }
+        },
+        "mode": {
+          "description": "The colour mode of the picture that shows it.",
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "state": {
+          "description": "The id of the state whose picture shows it, or the empty string for the screen itself.",
+          "type": "string",
+          "pattern": "^([a-z][a-z0-9]*(-[a-z0-9]+)*)?$",
+          "maxLength": 60
+        },
+        "seen": {
+          "description": "What a person sees in the picture.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "[^\\t\\n\\v\\f\\r ]"
+        },
+        "change": {
+          "description": "What to change, with what the design input and the recipes hold.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "[^\\t\\n\\v\\f\\r ]"
+        },
+        "verify": {
+          "description": "How to see, in the next picture, that the change is done.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "[^\\t\\n\\v\\f\\r ]"
+        }
+      }
+    }
+  }
+}
