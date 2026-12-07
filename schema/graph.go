@@ -73,7 +73,8 @@ const (
 )
 
 // RenderSkip is the one value of a fanout's render: Odin draws no prototype of its items, so the rendered rules of the
-// measured check are not held, and the static rules still are. It is for a realm with no pinned browser.
+// measured check are not held, and the static rules still are. It is for a realm with no pinned browser. A fanout
+// that sets it reviews nothing, since a review judges the pictures: with a review node, its reviews is 0.
 const RenderSkip = "skip"
 
 // renderBelongs starts the reason for a render that is not on a fanout of UI screens.
@@ -210,8 +211,8 @@ func LoadGraph(path string) (*Graph, error) {
 // sandbox has stopped, except for read-only or scratch agents that return the retro (ygg.retro/v1). A foreach node's body is checked as a graph of its own, in which a node
 // names no repo: the task's leaf is its repo. A fanout's body is one scratch agent and, after it, at most one
 // review node, and its reviews (0 to MaxReviews) becomes ReviewRounds (checkFanoutBody). render is RenderSkip or
-// absent, and only on a fanout that assembles ygg.ui/v1. Last, CheckTypes checks that every node's inputs and outputs
-// type-check.
+// absent, only on a fanout that assembles ygg.ui/v1, and never on one that reviews (ReviewRounds above 0). Last,
+// CheckTypes checks that every node's inputs and outputs type-check.
 func ParseGraph(file string, data []byte) (*Graph, error) {
 	var g Graph
 	if err := refuseNewerSchema(file, data); err != nil {
@@ -407,6 +408,9 @@ func (c *graphCheck) stage(n *Node, before []Node) error {
 		}
 		if err := checkFanoutBody(file, n); err != nil {
 			return err
+		}
+		if review, _ := n.ReviewNode(); n.Render != "" && n.ReviewRounds > 0 {
+			return fmt.Errorf("%s: node %s: render: %s draws no picture, and the review node %s judges the pictures of the rendered check: set reviews: 0 or drop render: %s", file, n.ID, n.Render, review.ID, n.Render)
 		}
 		if n.Parallel == 0 {
 			n.Parallel = 1

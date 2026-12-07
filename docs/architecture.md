@@ -212,7 +212,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `leaf.ui: true`. A realm with no `leaf.renders` draws nothing. A `fanout` that assembles `ygg.ui/v1` may say
   `render: skip` (`RenderSkip`), for a realm with no pinned browser: Odin draws no prototype, and the static rules still
   hold. `ParseGraph` refuses the key on a node of another kind and on a fanout of another contract, each with one
-  sentence. The numbers are in `ui_prototype_rendered.go`, as first guesses to revise after the paid runs, in pixels:
+  sentence. It also refuses `render: skip` on a fanout that reviews (a review node and `reviews` above 0, the default of 2
+  included): a review judges the pictures of the rendered check, so the graph sets `reviews: 0` or drops `render: skip`. The numbers are in `ui_prototype_rendered.go`, as first guesses to revise after the paid runs, in pixels:
   `MinSideGap` (12, between the content and a side of the window), `MinPressableGap` (8, between two elements a person
   presses), `MinLoneLinkHeight` (24, a link that stands alone), `MinBlockGap` (4, between two blocks that follow each
   other) and `DarkWidth` (390, the picture of dark mode). The light pictures are at `ReviewWidths()`: there is one list.

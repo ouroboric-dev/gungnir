@@ -118,6 +118,16 @@ func TestAFanoutMaySkipTheRenderedCheck(t *testing.T) {
 		t.Errorf("a fanout that says nothing is drawn: %v, %+v", err, g)
 	}
 
+	// A review judges the pictures of the rendered check, so a fanout that draws none reviews nothing: with a review
+	// node in its body it loads only when reviews is 0.
+	g, err = ParseGraph("graph.yaml", []byte(reviewedFanout("\n    render: skip\n    reviews: 0", reviewedScreen, reviewBody)))
+	if err != nil {
+		t.Fatalf("render: skip, a review node and reviews: 0: %v", err)
+	}
+	if _, reviewed := g.Nodes[2].ReviewNode(); !reviewed || g.Nodes[2].Render != RenderSkip || g.Nodes[2].ReviewRounds != 0 {
+		t.Errorf("render: skip, a review node and reviews: 0: the fanout node = %+v", g.Nodes[2])
+	}
+
 	// A fanout of another contract loads, and has no prototype to draw: the key is refused on it.
 	other := strings.Replace(screenBody, "ygg.ui/v1", "ygg.spec/v1", 1)
 	if _, err := ParseGraph("graph.yaml", []byte(fanoutGraph("outline", "ygg.spec/v1", "", other))); err != nil {
@@ -125,7 +135,10 @@ func TestAFanoutMaySkipTheRenderedCheck(t *testing.T) {
 	}
 	agent := "name: fan\nversion: 1.0.0\nschema: 2\nnodes:\n  - { id: a, kind: agent, scratch: true, role: planner, prompt: p.md, render: skip, output: ygg.spec/v1 }\n"
 	const belongs = ": render belongs to a fanout that assembles ygg.ui/v1, whose items hold the prototypes Odin draws; "
+	const unseen = "graph.yaml: node design: render: skip draws no picture, and the review node review judges the pictures of the rendered check: set reviews: 0 or drop render: skip"
 	refused := []struct{ name, graph, want string }{
+		{"a review by default with nothing drawn", reviewedFanout("\n    render: skip", reviewedScreen, reviewBody), unseen},
+		{"a review asked for with nothing drawn", reviewedFanout("\n    reviews: 1\n    render: skip", reviewedScreen, reviewBody), unseen},
 		{"a fanout of another contract", fanoutGraph("outline", "ygg.spec/v1", "\n    render: skip", other), "graph.yaml: node design" + belongs + "this one assembles ygg.spec/v1"},
 		{"another value", fanoutGraph("outline", "ygg.ui/v1", "\n    render: draw", screenBody), "at '/nodes/2/render': value must be 'skip'"},
 		{"a boolean", fanoutGraph("outline", "ygg.ui/v1", "\n    render: false", screenBody), "at '/nodes/2/render': value must be 'skip'"},
