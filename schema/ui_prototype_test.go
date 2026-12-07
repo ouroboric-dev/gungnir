@@ -1,13 +1,14 @@
 package schema
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 )
 
 // protoCtx is what a design gives the check: the reference's classes, the parts of each recipe, the screen ids, the
-// product components the screen lists and the steps data-gap takes.
+// product components the screen lists, the steps data-gap takes and the button variant the company chose.
 func protoCtx() PrototypeContext {
 	return PrototypeContext{
 		Classes:           []string{"ds-nav", "ds-image", "ds-icon", "ds-btn", "ds-link", "ds-card", "ds-page", "ds-stack", "ds-row", "ds-grid"},
@@ -15,6 +16,7 @@ func protoCtx() PrototypeContext {
 		Screens:           []string{"home", "viewer"},
 		ProductComponents: []string{"photo-grid"},
 		GapSteps:          []string{"1", "2", "3", "4", "5", "6", "7"},
+		PrimaryButton:     "filled",
 	}
 }
 
@@ -379,5 +381,236 @@ func TestAShellHoldsTheNavigationAndNoMain(t *testing.T) {
 		if _, err := Decode[UIOutline](ContractUIOutline, []byte(doc)); err != nil {
 			t.Errorf("%s: Decode() = %v", name, err)
 		}
+	}
+}
+
+// words returns n words.
+func words(n int) string { return strings.TrimSuffix(strings.Repeat("word ", n), " ") }
+
+// notWellFormed is the one reason for markup that ends in <p>one<br></p>, on one line.
+const notWellFormed = "the markup is not well-formed XHTML (XML syntax error on line 1: element <br> closed by </p>): close every element, as <br/> and <img ... />, and quote every attribute"
+
+// A paragraph holds at most MaxParagraphWords words, and a prototype at most MaxPrototypeWords, with everything in
+// main counted (delta §4.2, the measured check). A word is a run of characters that are no space. A shell keeps the
+// rule of the paragraph and has no budget of its own.
+func TestThePrototypeKeepsToItsWordBudget(t *testing.T) {
+	if MaxParagraphWords != 30 || MaxPrototypeWords != 90 {
+		t.Errorf("the budgets are %d and %d words, want 30 and 90", MaxParagraphWords, MaxPrototypeWords)
+	}
+	paragraph := func(starts string, n int) string {
+		return fmt.Sprintf("the paragraph that starts %q has %d words, and a paragraph holds at most 30: say it in fewer words", starts, n)
+	}
+	prototype := func(n int) string {
+		return fmt.Sprintf("the prototype has %d words, and a prototype holds at most 90, with its headings, its labels and its buttons counted: show less, and say it in fewer words", n)
+	}
+	const lead = "Example Studio keeps every gallery safe" // 6 words
+	// full holds 90 words: 5 in headings, 58 in paragraphs, 3 in a label, 3 in a button, 6 in a list, 6 in a table,
+	// 4 in small print, and 5 in the last paragraph.
+	const table = `<table><thead><tr><th>Gallery</th><th>Photos</th></tr></thead><tbody><tr><td>Summer 2026</td><td>48 photos</td></tr></tbody></table>`
+	full := `<h1>Your galleries</h1><p>` + words(30) + `</p><section><h2>Share a gallery</h2><p>` + words(28) + `</p>` +
+		`<label for="who">Who gets it</label><input id="who" name="who" type="text"/>` +
+		`<button class="ds-btn" data-variant="filled" type="button">Send the link</button></section>` +
+		`<ul><li>Summer 2026</li><li>A wedding in May</li></ul>` + table +
+		`<small>Made by Example Studio.</small><p>` + words(5) + `</p>`
+	one := `<button class="ds-btn" data-variant="outlined" type="button">More</button>`
+
+	for name, c := range map[string]struct {
+		body string
+		want []string
+	}{
+		"a paragraph of 30 words": {framed(`<p>` + words(30) + `</p>`), nil},
+		"a prototype of 90 words": {framed(full), nil},
+		"options are not counted": {framed(full + `<select name="sort"><option value="new">The newest ones first</option><option value="old">The oldest ones first</option></select>`), nil},
+		"attributes are not counted": {framed(full + `<input name="q" type="text" placeholder="Search every gallery by its name" title="Type a name" aria-label="Search the galleries"/>` +
+			`<img class="ds-image" src="placeholder.svg" alt="A sample photo of a wedding"/>`), nil},
+		"a comment is not counted":             {framed(`<p>` + words(30) + `<!-- ` + words(5) + ` --></p>`), nil},
+		"white space of any kind":              {framed("<p>\n\t" + strings.Repeat("word\n\t  ", 30) + "</p>"), nil},
+		"a word in two pieces, in a paragraph": {framed(`<p>` + words(29) + ` Exam<em>ple</em></p>`), nil},
+
+		"a paragraph of 31 words":                 {framed(`<p>` + lead + ` ` + words(25) + `</p>`), []string{paragraph(lead, 31)}},
+		"words in the elements of a paragraph":    {framed(`<p>` + lead + ` <a href="#more">two more</a> ` + words(22) + ` <strong>last</strong></p>`), []string{paragraph(lead, 31)}},
+		"a line break parts two words":            {framed(`<p>` + lead + ` ` + words(24) + `<br/>more</p>`), []string{paragraph(lead, 31)}},
+		"a space that does not break parts words": {framed(`<p>` + lead + ` ` + words(23) + ` one&#160;two</p>`), []string{paragraph(lead, 31)}},
+		"a paragraph deep in the page":            {framed(`<section><div class="ds-stack"><p>` + lead + ` ` + words(25) + `</p></div></section>`), []string{paragraph(lead, 31)}},
+		"two long paragraphs": {framed(`<p>` + lead + ` ` + words(25) + `</p><p>A second one that says too much ` + words(30) + `</p>`),
+			[]string{paragraph(lead, 31), paragraph("A second one that says too", 37)}},
+		"a paragraph in a paragraph": {framed(`<p>` + words(2) + `<p>` + lead + ` ` + words(25) + `</p></p>`), []string{paragraph(lead, 31)}},
+		"a prototype of 91 words":    {framed(full + one), []string{prototype(91)}},
+		"a long paragraph in a long prototype": {framed(`<p>` + lead + ` ` + words(25) + `</p><p>` + words(30) + `</p><p>` + words(30) + `</p>`),
+			[]string{paragraph(lead, 31), prototype(91)}},
+		"a word in two pieces, in the prototype": {framed(`<ul>` + strings.Repeat(`<li>word</li>`, 89) + `<li>Exam<em>ple</em></li></ul>`), []string{prototype(91)}},
+		"markup that is not well formed":         {framed(`<p>` + lead + ` ` + words(95) + `</p><p>one<br></p>`), []string{notWellFormed}},
+	} {
+		problemsOf(t, name, CheckPrototype(c.body, protoCtx()).Problems, c.want...)
+	}
+
+	// A screen's prototype and each state's are counted alone: each is one call.
+	sixty := framed(`<p>` + words(30) + `</p><p>` + words(30) + `</p>`)
+	problemsOf(t, "a screen of 60 words", CheckPrototype(sixty, protoCtx()).Problems)
+	problemsOf(t, "its state of 60 words", CheckPrototype(sixty, protoCtx()).Problems)
+
+	// A shell keeps the rule of the paragraph and has no budget of its own.
+	problemsOf(t, "a shell with a long paragraph", CheckShell(`<footer><p>`+lead+` `+words(25)+`</p></footer>`, protoCtx()).Problems, paragraph(lead, 31))
+	problemsOf(t, "a shell of 120 words", CheckShell(`<footer><ul>`+strings.Repeat(`<li>word</li>`, 120)+`</ul></footer>`, protoCtx()).Problems)
+	doc := strings.Replace(outlineDoc, outlineHeader, `<header><p>`+lead+` `+words(25)+`</p></header>`, 1)
+	if _, err := Decode[UIOutline](ContractUIOutline, []byte(doc)); err == nil || !strings.Contains(err.Error(), "/shells/0/header: "+paragraph(lead, 31)) {
+		t.Errorf("an outline with a long paragraph in a shell: Decode() = %v, want the reason of the paragraph", err)
+	}
+}
+
+// A section holds at most one button of the variant the company chose, its primary button, and so do the buttons in
+// no section, taken together (delta §4.2, the measured check). A button is a button element or a link with the class
+// ds-btn. The secondary button is outlined whatever the primary variant (brand tools spec §5.5), so a company whose
+// button is outlined is not checked.
+func TestOneFilledButtonInASection(t *testing.T) {
+	btn := func(variant, says string) string {
+		return `<button class="ds-btn" data-variant="` + variant + `" type="button">` + says + `</button>`
+	}
+	many := func(where string, n int, variant, buttons string) string {
+		return fmt.Sprintf(`%s holds %d %s buttons (%s), and it holds at most one, the button of its main action: the secondary button is outlined, so give the others data-variant="outlined"`, where, n, variant, buttons)
+	}
+	row := func(content string) string { return `<div class="ds-row">` + content + `</div>` }
+	const icon = `<svg class="ds-icon" data-variant="filled" viewBox="0 0 22 22"><path d="M2 2h18v18H2z"/></svg>`
+	const share = `the section "Share a gallery"`
+	two := btn("filled", "Send the link") + btn("filled", "Copy the link")
+	const sendCopy = `"Send the link", "Copy the link"`
+
+	for name, c := range map[string]struct {
+		body string
+		want []string
+	}{
+		"a filled and an outlined button":     {framed(`<section><h2>Share a gallery</h2>` + row(btn("filled", "Send the link")+btn("outlined", "Cancel")) + `</section>`), nil},
+		"one in each section":                 {framed(`<section><h2>Share a gallery</h2>` + btn("filled", "Send the link") + `</section><section><h2>Delete it</h2>` + btn("filled", "Delete") + `</section>`), nil},
+		"one in a section and one outside":    {framed(btn("filled", "New gallery") + `<section><h2>Share a gallery</h2>` + btn("filled", "Send the link") + `</section>`), nil},
+		"one in a section and one inside it":  {framed(`<section><h2>Share a gallery</h2>` + btn("filled", "Send the link") + `<section><h3>Or print it</h3>` + btn("filled", "Print") + `</section></section>`), nil},
+		"a link drawn as an outlined button":  {framed(`<section>` + row(btn("filled", "Send the link")+`<a class="ds-btn" data-variant="outlined" href="viewer.html">Open the viewer</a>`) + `</section>`), nil},
+		"two soft buttons":                    {framed(`<section>` + row(btn("soft", "Sort")+btn("soft", "Filter")) + `</section>`), nil},
+		"filled icons beside a filled button": {framed(`<section>` + icon + icon + btn("filled", "Send the link") + `</section>`), nil},
+
+		"two in one section":   {framed(`<section><h2>Share a gallery</h2>` + row(two) + `</section>`), []string{many(share, 2, "filled", sendCopy)}},
+		"three in one section": {framed(`<section><h2>Share a gallery</h2>` + row(two+btn("filled", "Print")) + `</section>`), []string{many(share, 3, "filled", sendCopy+`, "Print"`)}},
+		"a button and a link drawn as one": {framed(`<section><h2>Share a gallery</h2>` + row(btn("filled", "Send the link")+`<a class="ds-btn" data-variant="filled" href="viewer.html">Open the viewer</a>`) + `</section>`),
+			[]string{many(share, 2, "filled", `"Send the link", "Open the viewer"`)}},
+		"a section with no heading":  {framed(`<section>` + row(two) + `</section>`), []string{many("a section with no heading", 2, "filled", sendCopy)}},
+		"outside any section":        {framed(`<h1>Your galleries</h1>` + row(two)), []string{many("the markup outside any section", 2, "filled", sendCopy)}},
+		"apart, outside any section": {framed(btn("filled", "Send the link") + `<section>` + btn("filled", "Print") + `</section><div>` + btn("filled", "Copy the link") + `</div>`), []string{many("the markup outside any section", 2, "filled", sendCopy)}},
+		"two in the section inside": {framed(`<section><h2>Share a gallery</h2>` + btn("filled", "Print") + `<section><h3>Or send it</h3>` + row(two) + `</section></section>`),
+			[]string{many(`the section "Or send it"`, 2, "filled", sendCopy)}},
+		"two sections, and outside": {framed(row(two) + `<section><h2>Share a gallery</h2>` + row(two) + `</section><section><h2>Delete it</h2>` + row(two) + `</section>`),
+			[]string{many(share, 2, "filled", sendCopy), many(`the section "Delete it"`, 2, "filled", sendCopy), many("the markup outside any section", 2, "filled", sendCopy)}},
+		"the heading after the buttons": {framed(`<section>` + row(two) + `<h2>Share a gallery</h2></section>`), []string{many(share, 2, "filled", sendCopy)}},
+		"a long heading": {framed(`<section><h2>Everything you can do with a gallery today</h2>` + row(two) + `</section>`),
+			[]string{many(`the section "Everything you can do with a"`, 2, "filled", sendCopy)}},
+		"buttons with no words": {framed(`<section><h2>Share a gallery</h2>` + row(`<button class="ds-btn" data-variant="filled" type="button" aria-label="Close the notice">`+icon+`</button><button class="ds-btn" data-variant="filled" type="button"></button>`) + `</section>`),
+			[]string{many(share, 2, "filled", `"Close the notice", one with no words`)}},
+		"markup that is not well formed": {framed(`<section><h2>Share a gallery</h2>` + row(two) + `</section><p>one<br></p>`), []string{notWellFormed}},
+	} {
+		problemsOf(t, name, CheckPrototype(c.body, protoCtx()).Problems, c.want...)
+	}
+
+	// The variant is the company's: a company whose button is soft has one soft button in a section.
+	ctx := protoCtx()
+	ctx.PrimaryButton = "soft"
+	problemsOf(t, "soft: two soft buttons", CheckPrototype(framed(`<section><h2>Share a gallery</h2>`+row(btn("soft", "Send the link")+btn("soft", "Copy the link"))+`</section>`), ctx).Problems,
+		many(share, 2, "soft", sendCopy))
+	problemsOf(t, "soft: two filled buttons", CheckPrototype(framed(`<section>`+row(two)+`</section>`), ctx).Problems)
+
+	// A company whose button is outlined: its primary and its secondary button are the same variant, so they are not
+	// counted. With no variant in the context, the buttons are not counted either.
+	ctx.PrimaryButton = "outlined"
+	problemsOf(t, "outlined: three outlined buttons", CheckPrototype(framed(`<section>`+row(btn("outlined", "Send")+btn("outlined", "Copy")+btn("outlined", "Print"))+`</section>`), ctx).Problems)
+	ctx.PrimaryButton = ""
+	problemsOf(t, "no variant: two filled buttons", CheckPrototype(framed(`<section>`+row(two)+`</section>`), ctx).Problems)
+
+	// The rule holds in a shell, where the header and the footer are each read alone. An outline is read with no
+	// design input, so it does not know the company's button.
+	problemsOf(t, "a shell with two", CheckShell(`<header class="ds-row">`+two+`</header>`, protoCtx()).Problems, many("the markup outside any section", 2, "filled", sendCopy))
+	problemsOf(t, "a shell with one", CheckShell(`<header class="ds-row">`+btn("filled", "Book a day")+btn("outlined", "Log in")+`</header>`, protoCtx()).Problems)
+	doc := strings.Replace(outlineDoc, outlineHeader, strings.ReplaceAll(`<header class="ds-row">`+two+`</header>`, `"`, `\"`), 1)
+	if _, err := Decode[UIOutline](ContractUIOutline, []byte(doc)); err != nil {
+		t.Errorf("an outline with two filled buttons in a shell: Decode() = %v, want it read", err)
+	}
+}
+
+// A link and a button that follow each other, with nothing but white space between them, stand in an element with the
+// class ds-row or ds-stack, which sets the space between them (delta §4.2, the measured check). A link in a sentence
+// is not this case. In a shell the navigation is a row of its own.
+func TestALinkBesideAButtonSitsInARowOrAStack(t *testing.T) {
+	const (
+		link     = `<a class="ds-link" href="viewer.html">Forgot your password?</a>`
+		button   = `<button class="ds-btn" data-variant="filled" type="submit">Log in</button>`
+		cancel   = `<button class="ds-btn" data-variant="outlined" type="button">Cancel</button>`
+		join     = `<a class="ds-link" href="#join">Join</a>`
+		theLink  = `the link "Forgot your password?"`
+		theLogIn = `the button "Log in"`
+		icon     = `<svg class="ds-icon" viewBox="0 0 22 22"><path d="M2 2h18v18H2z"/></svg>`
+	)
+	in := func(name string) string { return "in a <" + name + "> that is neither a row nor a stack" }
+	beside := func(first, second, where string) string {
+		return first + " and " + second + " follow each other " + where + ": put them in an element with the class ds-row or ds-stack, which sets the space between them"
+	}
+
+	for name, c := range map[string]struct {
+		body string
+		want []string
+	}{
+		"in a row":                        {framed(`<div class="ds-row">` + link + button + `</div>`), nil},
+		"in a stack":                      {framed(`<div class="ds-stack" data-gap="2">` + button + link + `</div>`), nil},
+		"in a card that is a stack":       {framed(`<div class="ds-card ds-stack">` + button + link + `</div>`), nil},
+		"in a page frame that is a stack": {`<main class="ds-page ds-stack">` + button + link + `</main>`, nil},
+		"a link in a sentence":            {framed(`<p>No account yet? ` + join + ` ` + button + `</p>`), nil},
+		"words between them":              {framed(`<div>` + link + ` or ` + button + `</div>`), nil},
+		"words after them":                {framed(`<p>` + join + ` ` + button + ` to see your galleries.</p>`), nil},
+		"an element between them":         {framed(`<div>` + link + `<br/>` + button + `</div>`), nil},
+		"two links":                       {framed(`<div>` + link + join + `</div>`), nil},
+		"two buttons":                     {framed(`<div>` + button + cancel + `</div>`), nil},
+		"a link drawn as a button":        {framed(`<div><a class="ds-btn" data-variant="outlined" href="viewer.html">Open the viewer</a>` + button + `</div>`), nil},
+		"each in its own element":         {framed(`<div><div>` + link + `</div><div>` + button + `</div></div>`), nil},
+
+		"a link then a button":                {framed(`<div>` + link + button + `</div>`), []string{beside(theLink, theLogIn, in("div"))}},
+		"a button then a link, on two lines":  {framed("<section>\n  " + button + "\n  <!-- or -->\n  " + link + "\n</section>"), []string{beside(theLogIn, theLink, in("section"))}},
+		"a link drawn as a button and a link": {framed(`<div><a class="ds-btn" data-variant="outlined" href="viewer.html">Open the viewer</a>` + link + `</div>`), []string{beside(`the button "Open the viewer"`, theLink, in("div"))}},
+		"in a grid":                           {framed(`<div class="ds-grid">` + link + button + `</div>`), []string{beside(theLink, theLogIn, in("div"))}},
+		"in a card":                           {framed(`<div class="ds-card">` + link + button + `</div>`), []string{beside(theLink, theLogIn, in("div"))}},
+		"in the page frame":                   {`<main class="ds-page">` + link + button + `</main>`, []string{beside(theLink, theLogIn, in("main"))}},
+		"three in a run":                      {framed(`<div>` + link + button + join + `</div>`), []string{beside(theLink, theLogIn, in("div"))}},
+		"two runs in one element": {framed(`<div>` + link + button + `<hr/>` + cancel + join + `</div>`),
+			[]string{beside(theLink, theLogIn, in("div")), beside(`the button "Cancel"`, `the link "Join"`, in("div"))}},
+		"two elements": {framed(`<div>` + link + button + `</div><section>` + cancel + join + `</section>`),
+			[]string{beside(theLink, theLogIn, in("div")), beside(`the button "Cancel"`, `the link "Join"`, in("section"))}},
+		"a button named by its label": {framed(`<div>` + link + `<button class="ds-btn" data-variant="outlined" type="button" aria-label="Close the notice">` + icon + `</button></div>`),
+			[]string{beside(theLink, `the button "Close the notice"`, in("div"))}},
+		"a link named by its picture": {framed(`<div><a href="home.html"><img class="ds-image" src="logo/logo.svg" alt="Example Studio"/></a>` + button + `</div>`),
+			[]string{beside(`the link "Example Studio"`, theLogIn, in("div"))}},
+		"a button with no words": {framed(`<div>` + link + `<button class="ds-btn" data-variant="outlined" type="button">` + icon + `</button></div>`),
+			[]string{beside(theLink, "a button with no words", in("div"))}},
+		"a link of many words": {framed(`<div><a class="ds-link" href="viewer.html">See every photo of the summer of 2026</a>` + button + `</div>`),
+			[]string{beside(`the link "See every photo of the summer"`, theLogIn, in("div"))}},
+		"a link of one long word": {framed(`<div><a class="ds-link" href="viewer.html">` + strings.Repeat("galleries", 7) + `</a>` + button + `</div>`),
+			[]string{beside(`the link "`+strings.Repeat("galleries", 7)[:48]+`"`, theLogIn, in("div"))}},
+		"markup that is not well formed": {framed(`<div>` + link + button + `</div><p>one<br></p>`), []string{notWellFormed}},
+	} {
+		problemsOf(t, name, CheckPrototype(c.body, protoCtx()).Problems, c.want...)
+	}
+
+	// In a shell the navigation lays its children out in a row with a gap, so it counts as one.
+	const (
+		galleries = `<a href="home.html">Galleries</a>`
+		menu      = `<button class="ds-btn" data-variant="outlined" type="button">Menu</button>`
+	)
+	menuBeside := func(where string) string { return beside(`the link "Galleries"`, `the button "Menu"`, where) }
+	problemsOf(t, "in the navigation", CheckShell(`<header><nav class="ds-nav">`+galleries+menu+`</nav></header>`, protoCtx()).Problems)
+	problemsOf(t, "in a header", CheckShell(`<header>`+galleries+menu+`</header>`, protoCtx()).Problems, menuBeside(in("header")))
+	problemsOf(t, "at the root of a shell", CheckShell(galleries+menu, protoCtx()).Problems, menuBeside("at the root of the markup, in neither a row nor a stack"))
+
+	// An outline is read with no design input and holds the same rule: the classes are in the markup.
+	escaped := func(markup string) string { return strings.ReplaceAll(markup, `"`, `\"`) }
+	doc := strings.Replace(outlineDoc, outlineHeader, escaped(`<header>`+galleries+menu+`</header>`), 1)
+	if _, err := Decode[UIOutline](ContractUIOutline, []byte(doc)); err == nil || !strings.Contains(err.Error(), "/shells/0/header: "+menuBeside(in("header"))) {
+		t.Errorf("an outline with a link beside a button in a shell: Decode() = %v, want the reason", err)
+	}
+	doc = strings.Replace(outlineDoc, outlineHeader, escaped(`<header><nav class="ds-nav">`+galleries+menu+`</nav></header>`), 1)
+	if _, err := Decode[UIOutline](ContractUIOutline, []byte(doc)); err != nil {
+		t.Errorf("an outline with a link beside a button in the navigation: Decode() = %v, want it read", err)
 	}
 }
