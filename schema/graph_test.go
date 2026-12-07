@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -290,6 +291,94 @@ func TestParseGraphRefusesLoops(t *testing.T) {
 		_, err := ParseGraph("graph.yaml", []byte(head+c.nodes))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: ParseGraph() = %v, want an error containing %q", name, err, c.want)
+		}
+	}
+}
+
+// reviewedScreen is the screen's node of a fanout that reviews: it takes the rejection, where a hold's findings go.
+var reviewedScreen = strings.Replace(screenBody, "input: [outline]", "input: [outline, rejection]", 1)
+
+// reviewBody is the review node of a fanout's body: a scratch agent of the role design-reviewer, after the screen's
+// node, that reads the screen's answer.
+const reviewBody = `{ id: review, kind: agent, scratch: true, role: design-reviewer, prompt: prompts/review.md, input: [outline, screen], output: ygg.ui-review/v1 }`
+
+// reviewedFanout is fanoutGraph with the screen's node and, after it, the given body nodes. fields are the fanout's own.
+func reviewedFanout(fields, screen string, more ...string) string {
+	g := fanoutGraph("outline", "ygg.ui/v1", fields, screen)
+	for _, n := range more {
+		g += "      - " + n + "\n"
+	}
+	return g
+}
+
+// A fanout may review each item (change ui-design-quality): its body holds a second node, the review, and reviews
+// says how many times one item is reviewed at most.
+func TestAFanoutMayReviewEachScreen(t *testing.T) {
+	g, err := ParseGraph("graph.yaml", []byte(reviewedFanout("", reviewedScreen, reviewBody)))
+	if err != nil {
+		t.Fatalf("ParseGraph() = %v", err)
+	}
+	n := g.Nodes[2]
+	rv, ok := n.ReviewNode()
+	if len(n.Body) != 2 || !ok || rv.ID != "review" || rv.Role != "design-reviewer" || rv.Output != string(ContractUIReview) {
+		t.Fatalf("the fanout node = %+v, its review node = %+v, %v", n, rv, ok)
+	}
+	if DefaultReviews != 2 || MaxReviews != 5 || n.ReviewRounds != DefaultReviews {
+		t.Errorf("reviews = %d, want %d when the body holds a review node and the graph sets none", n.ReviewRounds, DefaultReviews)
+	}
+	if n.Reviews != "" {
+		t.Errorf("Reviews = %q: a fanout's reviews is a number, kept in ReviewRounds; Reviews is an agent's", n.Reviews)
+	}
+	if n.Output != "ygg.ui/v1" || n.Parallel != 1 || n.Attempts != DefaultAttempts {
+		t.Errorf("the fanout node = %+v: a review changes no other field", n)
+	}
+	if !slices.ContainsFunc(g.All(), func(m Node) bool { return m.ID == "review" && m.Role == "design-reviewer" }) {
+		t.Errorf("All() does not hold the review node, so its role would not be asked of factory.yaml")
+	}
+	for v := 0; v <= MaxReviews; v++ {
+		g, err := ParseGraph("graph.yaml", []byte(reviewedFanout("\n    reviews: "+strconv.Itoa(v), reviewedScreen, reviewBody)))
+		if err != nil || g.Nodes[2].ReviewRounds != v || g.Nodes[2].Reviews != "" {
+			t.Errorf("reviews %d: %v, %+v", v, err, g)
+		}
+	}
+
+	// A fanout with one body node is as before: nothing reviews it, and reviews: 0 says the same.
+	for _, fields := range []string{"", "\n    reviews: 0"} {
+		g, err := ParseGraph("graph.yaml", []byte(fanoutGraph("outline", "ygg.ui/v1", fields, screenBody)))
+		if err != nil {
+			t.Fatalf("one body node, fields %q: %v", fields, err)
+		}
+		if _, ok := g.Nodes[2].ReviewNode(); ok || g.Nodes[2].ReviewRounds != 0 || len(g.Nodes[2].Body) != 1 {
+			t.Errorf("one body node, fields %q: the fanout node = %+v", fields, g.Nodes[2])
+		}
+	}
+
+	other := strings.Replace(reviewedScreen, "id: screen", "id: other", 1)
+	refused := []struct{ name, graph, want string }{
+		{"a review node that is no agent", reviewedFanout("", reviewedScreen, `{ id: review, kind: exec, run: [echo], repo: . }`), "the review node review of the body must be a scratch agent node"},
+		{"a review node that is not scratch", reviewedFanout("", reviewedScreen, strings.Replace(reviewBody, "scratch: true", "repo: .", 1)), "the review node review of the body must be a scratch agent node"},
+		{"a review node that is first", reviewedFanout("", strings.Replace(reviewBody, "[outline, screen]", "[outline]", 1), reviewedScreen), "is a review node: it must be the last of the two nodes of the body"},
+		{"a review node alone", reviewedFanout("", strings.Replace(reviewBody, "[outline, screen]", "[outline]", 1)), "is a review node: it must be the last of the two nodes of the body"},
+		{"a second node of another contract", reviewedFanout("", reviewedScreen, other), "the second node of the body, other, is the review node: its output must be ygg.ui-review/v1, not ygg.ui/v1"},
+		{"a second node with no output", reviewedFanout("", reviewedScreen, strings.Replace(reviewBody, ", output: ygg.ui-review/v1", "", 1)), "its output must be ygg.ui-review/v1, not nothing"},
+		{"three nodes", reviewedFanout("", reviewedScreen, other, reviewBody), "the body of a fanout holds one scratch agent node and, after it, at most one review node; it holds 3 nodes"},
+		{"two review nodes", reviewedFanout("", reviewedScreen, reviewBody, strings.Replace(reviewBody, "id: review", "id: again", 1)), "it holds 3 nodes"},
+		{"reviews above 5", reviewedFanout("\n    reviews: 6", reviewedScreen, reviewBody), "at '/nodes/2/reviews': maximum: got 6, want 5"},
+		{"reviews below 0", reviewedFanout("\n    reviews: -1", reviewedScreen, reviewBody), "at '/nodes/2/reviews': minimum: got -1, want 0"},
+		{"reviews in words", reviewedFanout("\n    reviews: two", reviewedScreen, reviewBody), "at '/nodes/2/reviews': got string, want integer"},
+		{"reviews and a half", reviewedFanout("\n    reviews: 1.5", reviewedScreen, reviewBody), "at '/nodes/2/reviews': got number, want integer"},
+		{"reviews written in base 16", reviewedFanout("\n    reviews: 0x2", reviewedScreen, reviewBody), `reviews "0x2" must be a whole number from 0 to 5`},
+		{"reviews with a point", reviewedFanout("\n    reviews: 2.0", reviewedScreen, reviewBody), `reviews "2.0" must be a whole number from 0 to 5`},
+		{"reviews in quotes", reviewedFanout("\n    reviews: \"2\"", reviewedScreen, reviewBody), "at '/nodes/2/reviews': got string, want integer"},
+		{"reviews with no review node", fanoutGraph("outline", "ygg.ui/v1", "\n    reviews: 2", screenBody), "reviews 2 needs a review node in the body: a scratch agent, after the item's node, whose output is ygg.ui-review/v1"},
+		{"a review node that names reviews", reviewedFanout("", reviewedScreen, strings.Replace(reviewBody, "scratch: true", "scratch: true, reviews: screen", 1)), "the review node review reads the answer of screen through its input; it sets no reviews"},
+		{"a review that does not read the answer", reviewedFanout("", reviewedScreen, strings.Replace(reviewBody, "[outline, screen]", "[outline]", 1)), "node review: it reviews the answer of screen; declare screen in its input"},
+		{"a reviewed screen with no rejection", reviewedFanout("", screenBody, reviewBody), "node screen: a hold of review asks it again with the findings; declare rejection in its input"},
+		{"a number as an agent's reviews", "name: fan\nversion: 1.0.0\nschema: 2\nnodes:\n  - { id: a, kind: agent, scratch: true, role: planner, prompt: p.md, reviews: 2, output: ygg.spec/v1 }\n", "at '/nodes/0/reviews': got number, want string"},
+	}
+	for _, c := range refused {
+		if _, err := ParseGraph("graph.yaml", []byte(c.graph)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: ParseGraph() = %v, want an error naming %q", c.name, err, c.want)
 		}
 	}
 }

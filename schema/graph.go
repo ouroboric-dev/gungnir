@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,7 +42,7 @@ const (
 	KindPublish NodeKind = "publish" // Odin copies a scratch agent's output into the project and commits it (spec §3.3 rule 1)
 	KindTasks   NodeKind = "tasks"   // Odin reads the plan's typed output, checks every task is ready, and writes features.json (spec §4.2)
 	KindInit    NodeKind = "init"    // Odin creates the leaves the spec names, each from its realm's template (spec §4.2, §4.1)
-	KindFanout  NodeKind = "fanout"  // runs its one scratch agent once for each item of an earlier agent's list, and Odin assembles the answers into one contract
+	KindFanout  NodeKind = "fanout"  // runs its one scratch agent once for each item of an earlier agent's list, a review node after it when the body holds one, and Odin assembles the answers into one contract
 	KindGrade   NodeKind = "grade"   // Odin stops every sandbox, exports the project's /app and grades it against the hidden suite; the last node of a graph (spec §11)
 )
 
@@ -63,6 +64,13 @@ const (
 
 // DefaultAttempts is how many times a loop runs its implementer when the node sets no attempts (spec §4.2).
 const DefaultAttempts = 3
+
+// DefaultReviews is how many times a fanout reviews one item at most when its body holds a review node and the
+// node sets no reviews, and MaxReviews the most it may set. 0 switches the review off.
+const (
+	DefaultReviews = 2
+	MaxReviews     = 5
+)
 
 // Node is one step of a graph. Which fields apply depends on Kind.
 type Node struct {
@@ -92,7 +100,7 @@ type Node struct {
 
 	Scratch bool   `yaml:"scratch"` // agent: runs in a scratch workspace, not a leaf, and writes its documents to out/ (spec §3.3 rule 1)
 	When    string `yaml:"when"`    // agent: a condition under which it runs, WhenUIRealm; Odin skips it, and what publishes it, when it does not hold
-	Reviews string `yaml:"reviews"` // agent (scratch): an earlier scratch agent whose out/ this one reads, as reviewed/ in its own workspace (spec §4.2, the design-conformance review)
+	Reviews string `yaml:"reviews"` // agent (scratch): an earlier scratch agent whose out/ this one reads, as reviewed/ in its own workspace (spec §4.2, the design-conformance review). On a fanout the key is a number, which ParseGraph moves to ReviewRounds
 	From    string `yaml:"from"`    // publish: the scratch agent whose output is published; tasks: the node whose output is the plan (ygg.plan/v1); init: the leaves file
 	To      string `yaml:"to"`      // publish: the folder of the project its files go to
 	Leaves  string `yaml:"leaves"`  // tasks: the leaves file of the spec stage; its leaves are the layers a task may name, beside the leaves the project has
@@ -101,10 +109,15 @@ type Node struct {
 	Returns int    `yaml:"returns"` // merge, pointer, tasks: how many times it may go back; DefaultReturns when back_to is set and this is not
 
 	Over      string `yaml:"over"`     // foreach: what it repeats for; only "tasks". fanout: the earlier agent node whose output holds the list
-	Body      []Node `yaml:"nodes"`    // foreach: the nodes that run for each task, in the task's leaf. fanout: one scratch agent, run once for each item
+	Body      []Node `yaml:"nodes"`    // foreach: the nodes that run for each task, in the task's leaf. fanout: one scratch agent, run once for each item, and after it at most one review node (ReviewNode)
 	Assemble  string `yaml:"assemble"` // fanout: the contract Odin joins the answers into; it is the node's output
 	Parallel  int    `yaml:"parallel"` // fanout: how many sessions run together; 1 when unset
 	RealmFrom string `yaml:"realm"`    // loop, merge, pointer in a foreach body: "leaf", the realm of the task's leaf supplies the prompt and the checks
+
+	// ReviewRounds is a fanout's reviews: how many times one item is reviewed at most. ParseGraph sets it from the
+	// key reviews (0 to MaxReviews); DefaultReviews when the body holds a review node and the key is unset; 0 is no
+	// review. The key is Reviews on an agent, a node id, so the number has a field of its own.
+	ReviewRounds int `yaml:"-"`
 
 	// Set by Odin when it expands a foreach for one task; never in a graph file.
 	Realm string `yaml:"-"` // the realm whose files this node's prompt and checks come from; empty is the graph pack
@@ -122,6 +135,15 @@ type Reviewer struct {
 	Timeout   Duration `yaml:"timeout"`
 	Input     []string `yaml:"input"`  // what its prompt is built from, as a node's Input
 	Output    string   `yaml:"output"` // the one contract its session returns
+}
+
+// ReviewNode returns the review node of a fanout's body, the second of its two nodes, and false when the body holds
+// none. Whether it runs is ReviewRounds.
+func (n Node) ReviewNode() (Node, bool) {
+	if n.Kind != KindFanout || len(n.Body) != 2 {
+		return Node{}, false
+	}
+	return n.Body[1], true
 }
 
 // SessionKey names the sessions of reviewer r of loop n in the ledger, the transcripts and a script.
@@ -178,8 +200,9 @@ func LoadGraph(path string) (*Graph, error) {
 // reviewers' ids are unique, and a reviewer's session key (the loop's id, a dash and the reviewer's id)
 // never equals a node's id. A grade node is the last node of the graph, because it runs after every
 // sandbox has stopped, except for read-only or scratch agents that return the retro (ygg.retro/v1). A foreach node's body is checked as a graph of its own, in which a node
-// names no repo: the task's leaf is its repo. Last, CheckTypes checks that every node's inputs and
-// outputs type-check.
+// names no repo: the task's leaf is its repo. A fanout's body is one scratch agent and, after it, at most one
+// review node, and its reviews (0 to MaxReviews) becomes ReviewRounds (checkFanoutBody). Last, CheckTypes checks
+// that every node's inputs and outputs type-check.
 func ParseGraph(file string, data []byte) (*Graph, error) {
 	var g Graph
 	if err := refuseNewerSchema(file, data); err != nil {
@@ -340,8 +363,8 @@ func (c *graphCheck) stage(n *Node, before []Node) error {
 		if !slices.Contains(Contracts(), Contract(n.Assemble)) {
 			return fmt.Errorf("%s: node %s: assemble %q is not a contract", file, n.ID, n.Assemble)
 		}
-		if len(n.Body) != 1 || n.Body[0].Kind != KindAgent || !n.Body[0].Scratch {
-			return fmt.Errorf("%s: node %s: the body of a fanout must be one scratch agent node", file, n.ID)
+		if err := checkFanoutBody(file, n); err != nil {
+			return err
 		}
 		if n.Parallel == 0 {
 			n.Parallel = 1
@@ -383,6 +406,50 @@ func (c *graphCheck) stage(n *Node, before []Node) error {
 			return fmt.Errorf("%s: node %s: leaves %q must be a path inside the project, outside .git and .factory", file, n.ID, n.Leaves)
 		}
 	}
+	return nil
+}
+
+// checkFanoutBody checks the body of a fanout and its reviews. The body is the item's node, one scratch agent, and
+// after it at most one review node: a scratch agent whose output is ygg.ui-review/v1. reviews is a whole number
+// from 0 to MaxReviews, and above 0 only when the body holds a review node. It moves the number to ReviewRounds.
+func checkFanoutBody(file string, n *Node) error {
+	fail := func(format string, args ...any) error {
+		return fmt.Errorf("%s: node %s: %s", file, n.ID, fmt.Sprintf(format, args...))
+	}
+	scratch := func(m Node) bool { return m.Kind == KindAgent && m.Scratch }
+	if len(n.Body) > 2 {
+		return fail("the body of a fanout holds one scratch agent node and, after it, at most one review node; it holds %d nodes", len(n.Body))
+	}
+	if len(n.Body) == 0 || !scratch(n.Body[0]) {
+		return fail("the body of a fanout must start with one scratch agent node, which runs for each item")
+	}
+	if item := n.Body[0]; item.Output == string(ContractUIReview) {
+		return fail("the body node %s outputs %s, so it is a review node: it must be the last of the two nodes of the body, after the node whose answer it reviews", item.ID, ContractUIReview)
+	}
+	review, reviewed := n.ReviewNode()
+	switch {
+	case !reviewed:
+	case !scratch(review):
+		return fail("the review node %s of the body must be a scratch agent node", review.ID)
+	case review.Output != string(ContractUIReview):
+		return fail("the second node of the body, %s, is the review node: its output must be %s, not %s", review.ID, ContractUIReview, outputName(review.Output))
+	case review.Reviews != "":
+		return fail("the review node %s reads the answer of %s through its input; it sets no reviews", review.ID, n.Body[0].ID)
+	}
+	rounds := 0
+	if n.Reviews != "" {
+		v, err := strconv.Atoi(n.Reviews)
+		if err != nil || v < 0 || v > MaxReviews {
+			return fail("reviews %q must be a whole number from 0 to %d", n.Reviews, MaxReviews)
+		}
+		rounds = v
+	} else if reviewed {
+		rounds = DefaultReviews
+	}
+	if rounds > 0 && !reviewed {
+		return fail("reviews %d needs a review node in the body: a scratch agent, after the item's node, whose output is %s", rounds, ContractUIReview)
+	}
+	n.Reviews, n.ReviewRounds = "", rounds
 	return nil
 }
 
