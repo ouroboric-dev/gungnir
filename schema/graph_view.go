@@ -77,12 +77,23 @@ func (v GraphVerdict) Check() error {
 // Check applies the rule of the verdict.
 func (v GraphView) Check() error { return v.Verdict.Check() }
 
-// GraphStore is what the operator can pick from (ygg.graph-store/v1).
+// GraphStore is what the operator can pick from (ygg.graph-store/v1), and the words that explain a graph.
 type GraphStore struct {
 	GraphsDir string            `json:"graphs_dir"`
 	Packs     []GraphStorePack  `json:"packs"`
 	Roles     []GraphStoreRole  `json:"roles"`
 	Realms    []GraphStoreRealm `json:"realms"`
+	About     GraphStoreAbout   `json:"about"` // the words of the graph contract; About() fills it
+}
+
+// GraphStoreAbout is the words of the graph contract, each a map from a name to its sentence: the node kinds (and
+// KindReviewer), the keys of a node or a reviewer, the built-in sources and the contracts. The schema requires the
+// four maps, so none is nil in a store that is written.
+type GraphStoreAbout struct {
+	Kinds     map[string]string `json:"kinds"`     // AboutKind
+	Fields    map[string]string `json:"fields"`    // AboutField
+	Sources   map[string]string `json:"sources"`   // AboutSource
+	Contracts map[string]string `json:"contracts"` // AboutContract, by contract id
 }
 
 // GraphStorePack is a pack that loads (Version and Dir) or a folder that does not (Error).
@@ -93,11 +104,15 @@ type GraphStorePack struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// GraphStoreRole is a role of factory.yaml.
+// GraphStoreRole is a role of factory.yaml. Reasoning, Images and Inactivity are what factory.yaml sets for the
+// role, and each is left out of the JSON when unset; images: false reads as unset.
 type GraphStoreRole struct {
-	Name  string `json:"name"`
-	Agent string `json:"agent"`
-	Model string `json:"model"`
+	Name       string `json:"name"`
+	Agent      string `json:"agent"`
+	Model      string `json:"model"`
+	Reasoning  string `json:"reasoning,omitempty"`
+	Images     bool   `json:"images,omitempty"`
+	Inactivity string `json:"inactivity,omitempty"`
 }
 
 // GraphStoreRealm is a realm of factory.yaml and the check ladder of its recipe, in order.
