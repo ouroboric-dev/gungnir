@@ -88,6 +88,12 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a
   run (`ygg.factory.version`, on `run_started` and `run_resumed`).
+- Defines the kinds of a failure in a check's result (`ygg.check/v1`, `CheckFailure.Kind`): `test`, `lint`, `type`,
+  `build`, `scan`, `policy`, `service` and `other`. `service` (`FailureService`, change review-loop) is a service
+  that the sandbox gives the check and that did not answer. `CheckResult.ServiceUnavailable()` says that a check
+  failed with only failures of that kind: such a check judged nothing, so the loop raises no finding from it and
+  uses no attempt (spec §9.5). The converter that writes the results, `ygg-check-result` in `gleipnir`, holds the
+  same list.
 - Defines the `routing` block of a graph pack's `pack.yaml` (`threshold`, and `bench`, the bench file from
   the project root): the share of bench questions an index must answer right first before it ships. The
   hard approval point `pointer-contract` is in the schema of the gates.
