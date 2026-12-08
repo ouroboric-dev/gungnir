@@ -68,3 +68,45 @@ func TestACheckResultTakesFiveHundredFailuresAndNoMore(t *testing.T) {
 		t.Error("501 failures are read")
 	}
 }
+
+// A check that could not reach a service the sandbox gives it says so with the kind service (spec §9.5): the
+// result is read, and ServiceUnavailable tells it from a failure of the work.
+func TestACheckResultTakesTheKindService(t *testing.T) {
+	doc := func(failures string) []byte {
+		return []byte(`{"check":"integration","passed":false,"exit_code":1,"timed_out":false,"duration_ms":1,"failures":[` + failures + `]}`)
+	}
+	service := `{"kind":"service","message":"postgres at postgres:5432 did not answer in 60s"}`
+	test := `{"kind":"test","test":"TestStore","message":"got 500"}`
+	for name, tc := range map[string]struct {
+		failures string
+		want     bool
+	}{
+		"one service failure":  {service, true},
+		"two service failures": {service + "," + service, true},
+		"a test failure too":   {service + "," + test, false},
+		"only a test failure":  {test, false},
+	} {
+		r, err := Decode[CheckResult](ContractCheck, doc(tc.failures))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got := r.ServiceUnavailable(); got != tc.want {
+			t.Errorf("%s: ServiceUnavailable() = %v, want %v", name, got, tc.want)
+		}
+	}
+	if FailureService != "service" {
+		t.Errorf("FailureService = %q", FailureService)
+	}
+	passed := CheckResult{Check: "integration", Passed: true}
+	if passed.ServiceUnavailable() {
+		t.Error("a check that passed says its service did not answer")
+	}
+	// A failed check with no failure listed (a crash, a timeout) is not a service that did not answer.
+	if (&CheckResult{Check: "integration", ExitCode: 1}).ServiceUnavailable() {
+		t.Error("a failed check with no failure says its service did not answer")
+	}
+	if _, err := Decode[CheckResult](ContractCheck, doc(`{"kind":"services","message":"m"}`)); err == nil {
+		t.Error("an unknown kind is read")
+	}
+}

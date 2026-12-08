@@ -40,8 +40,27 @@ type Counts struct {
 	Skipped int `json:"skipped"`
 }
 
-// CheckFailure is one thing a check found wrong. Kind is one of test, lint, type, build, scan, policy or other:
-// a fact about the tool, not a judgement.
+// FailureService is the kind of a failure that is not the work's: a service that the sandbox gives the check (a
+// database, a store) did not answer (spec §9.5). The other kinds have no constant: no code tells them apart.
+const FailureService = "service"
+
+// ServiceUnavailable reports whether the check failed only because a service did not answer: it did not pass, it
+// lists at least one failure, and every failure is of the kind service. Such a check judged nothing: it raises no
+// finding and uses no attempt, and Odin runs it once more (spec §9.5, §7.3).
+func (r *CheckResult) ServiceUnavailable() bool {
+	if r.Passed || len(r.Failures) == 0 {
+		return false
+	}
+	for _, f := range r.Failures {
+		if f.Kind != FailureService {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckFailure is one thing a check found wrong. Kind is one of test, lint, type, build, scan, policy, service or
+// other: a fact about the tool, not a judgement. service is a service of the sandbox that did not answer.
 type CheckFailure struct {
 	Kind     string `json:"kind"`
 	Test     string `json:"test,omitempty"`     // the test's id, where there is one
