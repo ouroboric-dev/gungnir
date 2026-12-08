@@ -127,7 +127,7 @@
       "description": "One thing a check found wrong.",
       "properties": {
         "kind": {
-          "description": "What sort of tool found it: a fact about the tool, not a judgement.",
+          "description": "What sort of tool found it: a fact about the tool, not a judgement. service: a service that the sandbox gives the check did not answer, so the check judged nothing.",
           "enum": [
             "test",
             "lint",
@@ -135,6 +135,7 @@
             "build",
             "scan",
             "policy",
+            "service",
             "other"
           ]
         },
