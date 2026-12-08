@@ -26,6 +26,7 @@ const (
 	SourceDesignInput  = "design_input"  // the run's design input (spec §4.1), which Odin copies into a scratch session's workspace
 	SourceScreens      = "screens"       // the captured pictures of the task's screens (spec §9.5), for a loop and its reviewers
 	SourceEarlierUI    = "earlier_ui"    // the screens and components of the project's earlier UI designs (spec §4.2), for a scratch agent
+	SourceRealmRules   = "realm_rules"   // the rules of the run's realms: each realm's name, version and its template's AGENTS.md (spec §4.2), for a scratch agent
 )
 
 // loopSources are the built-in sources a loop itself produces: its findings, its check results and its change; and
@@ -37,7 +38,8 @@ var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults,
 // BuiltinSources lists the built-in sources of input, in a fixed order.
 func BuiltinSources() []string {
 	return []string{SourceBrief, SourceDecisions, SourceTask, SourceChange, SourceOpenFindings, SourceCheckResults,
-		SourceRejection, SourceRefusal, SourceRecord, SourceDate, SourceDesignInput, SourceEarlierUI, SourceScreens}
+		SourceRejection, SourceRefusal, SourceRecord, SourceDate, SourceDesignInput, SourceEarlierUI, SourceScreens,
+		SourceRealmRules}
 }
 
 // CheckTypes checks that the graph's joins type-check: every agent node, every loop (its implementer) and every
@@ -45,7 +47,7 @@ func BuiltinSources() []string {
 // graph, or the nodes before a foreach and those before it in its body) that has an output, or a built-in
 // source, and is listed once; a loop returns the implementation (ygg.implement/v1) and its reviewers the review
 // (ygg.review/v1); change, open_findings and check_results are sources only for a loop and its reviewers, task only
-// inside a foreach body, and record only for a node after the grade; a reviews: node counts as an input; a publish node publishes a node with an
+// inside a foreach body, record only for a node after the grade, and realm_rules only for a scratch agent; a reviews: node counts as an input; a publish node publishes a node with an
 // output, a tasks node reads a plan (ygg.plan/v1), and a gate's deviation_from names a conformance
 // (ygg.conformance/v1). The node a gate re-runs declares rejection, and the node a back_to names declares
 // refusal, so the reason reaches the re-run. In a fanout whose body holds a review node, the review node declares
@@ -230,6 +232,8 @@ func (t *typeCheck) inputs(who string, input []string, n Node, visible map[strin
 			return fmt.Errorf("%s: input %s is a source only for a loop and its reviewers", who, in)
 		case !at.graded && in == SourceRecord:
 			return fmt.Errorf("%s: input %s is a source only for a node after the grade", who, in)
+		case in == SourceRealmRules && !(n.Kind == KindAgent && n.Scratch):
+			return fmt.Errorf("%s: input %s is a source only for a scratch agent", who, in)
 		}
 		if out, ok := visible[in]; ok {
 			if out == "" {
