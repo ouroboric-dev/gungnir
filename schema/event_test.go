@@ -125,3 +125,23 @@ func TestRetryPauseAndFindingEvents(t *testing.T) {
 		t.Error("a finding with severity critical: ValidateEvent() = nil")
 	}
 }
+
+// A given-up task that the operator takes up again (ygg retry, spec §7.3): the task, the reason as the note and
+// the tasks that became todo as the result.
+func TestTaskRetriedIsAnEvent(t *testing.T) {
+	if !slices.Contains(gungnir.Events(), gungnir.EventTaskRetried) || gungnir.EventTaskRetried != "task_retried" {
+		t.Error("task_retried isn't a ledger event")
+	}
+	e := event(gungnir.EventTaskRetried)
+	e.Task, e.Note, e.Result = "gallery-t001", "the realm's rule on the bucket wins", "gallery-t001 gallery-t002 gallery-t003"
+	line := mustJSON(t, e)
+	for _, key := range []string{`"event":"task_retried"`, `"ygg.task.id":"gallery-t001"`,
+		`"ygg.result":"gallery-t001 gallery-t002 gallery-t003"`} {
+		if !strings.Contains(line, key) {
+			t.Errorf("line lacks %s:\n%s", key, line)
+		}
+	}
+	if err := ValidateEvent([]byte(line)); err != nil {
+		t.Errorf("ValidateEvent() = %v", err)
+	}
+}
