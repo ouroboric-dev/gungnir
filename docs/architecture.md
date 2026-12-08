@@ -119,12 +119,12 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Every agent node, every loop (its implementer) and every reviewer of a graph declares `output`, one contract of
   `Contracts()`, and may declare `input`: node ids (that node's output) or the built-in sources (`brief`,
   `decisions`, `task`, `change`, `open_findings`, `check_results`, `rejection`, `refusal`, `record`, `date`,
-  `design_input`, `earlier_ui`, `screens`; `BuiltinSources()`). `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
+  `design_input`, `earlier_ui`, `screens`, `realm_rules`; `BuiltinSources()`). `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
   joins do not type-check and names the node and the field: an input with no source before it, a `reviews:` node
   or a `publish` source with no output, a `tasks` node whose `from` is not the plan (`ygg.plan/v1`), a gate's
   `deviation_from` that is not a conformance (`ygg.conformance/v1`), a node id equal to a built-in source, a loop whose output is not `ygg.implement/v1` or a reviewer's not
-  `ygg.review/v1`, `task` outside a foreach body, `change`, `open_findings`, `check_results` or `screens` for a node that is not a loop or its reviewer, or `record`
-  before the grade, and a node a gate re-runs without `rejection` in its input or a `back_to` target without
+  `ygg.review/v1`, `task` outside a foreach body, `change`, `open_findings`, `check_results` or `screens` for a node that is not a loop or its reviewer, `record`
+  before the grade, or `realm_rules` for a session that is not a scratch agent, and a node a gate re-runs without `rejection` in its input or a `back_to` target without
   `refusal` (`rejection` is a person's gate rejection; `refusal` the factory's: readiness, merge, pointer or the
   owner-decision check). `Graph.CheckPrompts(dir)` is the load rule for prompts (ruling R66): a prompt names an
   input when it holds, in backticks, a built-in source or the id of a node of the graph that declares an output
@@ -239,6 +239,10 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - The source `earlier_ui` stands for the screens and product components of the project's earlier UI designs (change
   screen-model). Only a scratch agent may declare it; as with `design_input`, `CheckTypes` accepts the name on any
   session, and refusing it elsewhere, like reading the designs, is Odin's.
+- The source `realm_rules` stands for the rules of the run's realms: each realm's name, its version and the
+  `AGENTS.md` of its template (change given-up-tasks). Only a scratch agent may declare it, and here `CheckTypes`
+  itself refuses it on a loop, a reviewer or an agent in a leaf, with the node's name: such a session has the
+  leaf's rules beside it. Which realms a session gets, and reading their files, is Odin's.
 - `Task.Output` names the contract a session returns, and `Result.Submitted` holds the output document of the last
   accepted `submit`; when that call named a draft file, the adapter reads the file from the workspace. An adapter that hands outputs back through `ygg-submit` implements `Submitter`.
 - `Task.Images` lists PNG files in the session's working folder (relative paths, no `..`; `Task.CheckImages` refuses the rest).
