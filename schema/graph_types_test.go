@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -105,6 +106,44 @@ func TestEarlierUIIsABuiltinSource(t *testing.T) {
 	}
 	if got := PromptInputs("Keep what `earlier_ui` shows.", nil); !slices.Equal(got, []string{"earlier_ui"}) {
 		t.Errorf("PromptInputs() = %v, want [earlier_ui]", got)
+	}
+}
+
+// The rules of the run's realms are an input of the sessions that write the spec and the plan (change
+// given-up-tasks, delta §4.2). Only a scratch agent declares it: a session in a leaf has the leaf's rules beside it.
+func TestRealmRulesIsASourceOnlyForAScratchAgent(t *testing.T) {
+	if !slices.Contains(BuiltinSources(), "realm_rules") {
+		t.Errorf("BuiltinSources() = %v, want realm_rules among them", BuiltinSources())
+	}
+	if got := PromptInputs("A task never says otherwise than `realm_rules`.", nil); !slices.Equal(got, []string{"realm_rules"}) {
+		t.Errorf("PromptInputs() = %v, want [realm_rules]", got)
+	}
+	g, err := ParseGraph("graph.yaml", typed(
+		"  - { id: spec, kind: agent, role: planner, prompt: s.md, scratch: true, input: [brief, realm_rules], output: ygg.spec/v1 }\n"+
+			"  - { id: plan, kind: agent, role: planner, prompt: p.md, scratch: true, input: [spec, realm_rules], output: ygg.plan/v1 }\n"))
+	if err != nil {
+		t.Fatalf("ParseGraph() = %v, want a scratch agent that declares realm_rules to load", err)
+	}
+	for _, n := range g.Nodes {
+		if !slices.Contains(n.Input, "realm_rules") {
+			t.Errorf("%s's input = %v, want realm_rules among them", n.ID, n.Input)
+		}
+	}
+	const loop = "  - id: implement\n    kind: loop\n    repo: repos/app\n    role: implementer\n    prompt: i.md\n    checks: [vet]\n" +
+		"    input: [%s]\n    output: ygg.implement/v1\n" +
+		"    reviewers:\n      - { id: quality, role: reviewer, prompt: q.md, input: [%s], output: ygg.review/v1 }\n"
+	for name, c := range map[string]struct{ nodes, want string }{
+		"a loop": {fmt.Sprintf(loop, "realm_rules", "change"),
+			"node implement: input realm_rules is a source only for a scratch agent"},
+		"a loop's reviewer": {fmt.Sprintf(loop, "open_findings", "change, realm_rules"),
+			"node implement: reviewer quality: input realm_rules is a source only for a scratch agent"},
+		"an agent in a leaf": {"  - { id: audit, kind: agent, repo: repos/app, role: reviewer, prompt: a.md, read_only: true, input: [realm_rules], output: ygg.review/v1 }\n",
+			"node audit: input realm_rules is a source only for a scratch agent"},
+	} {
+		_, err := ParseGraph("graph.yaml", typed(c.nodes))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: ParseGraph() = %v, want an error containing %q", name, err, c.want)
+		}
 	}
 }
 
