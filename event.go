@@ -47,6 +47,7 @@ const (
 	EventTaskStarted   EventName = "task_started"   // the first node of a task's shape began
 	EventTaskDone      EventName = "task_done"      // the last node of a task's shape finished
 	EventTaskBlocked   EventName = "task_blocked"   // an unattended run gave a task up and went on with the rest (spec §7.3)
+	EventTaskRetried   EventName = "task_retried"   // the operator took a given-up task up again (ygg retry); Note is the reason, Result the tasks now todo
 
 	EventConformanceChecked EventName = "conformance_checked" // the design-conformance reviewer's verdict on a spec was read (spec §4.2)
 
@@ -84,7 +85,7 @@ func Events() []EventName {
 		EventModeChanged, EventConfigChanged, EventRepoCreated, EventSandboxUp, EventSandboxDown,
 		EventRetry, EventRunPaused, EventFindingRaised, EventFindingClosed, EventFindingReopened, EventFindingOverruled,
 		EventRealmLoaded, EventDocsPublished, EventTasksReady, EventNodeReturned, EventTaskStarted, EventTaskDone,
-		EventTaskBlocked, EventConformanceChecked, EventGradeStarted, EventGradeFinished, EventGradeRefused,
+		EventTaskBlocked, EventTaskRetried, EventConformanceChecked, EventGradeStarted, EventGradeFinished, EventGradeRefused,
 		EventRoutingIndexBuilt, EventPointerContractChecked, EventDepsChecked, EventDepsBump, EventDisputeIgnored,
 		EventOutputRefused, EventOutputRepaired, EventJudged, EventRetroWritten}
 }
