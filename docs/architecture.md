@@ -121,7 +121,22 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `foreach`'s or `fanout`'s `body`), the refs (`back_to`, `reruns`, `reviews`, `from`, `deviation_from`, `over`,
   `input`) and the verdict. `GraphVerdict.Check` refuses a `machine` part after a `contract` part that refused.
   `ygg.graph-store/v1` (`GraphStore`) is what the operator can pick from: the graphs folder, the packs (or the
-  error of a folder that does not load), the roles and the realms with their check ladders.
+  error of a folder that does not load), the roles (each with its `reasoning`, `images` and `inactivity` where
+  `factory.yaml` sets them) and the realms with their check ladders. It also carries the words of the graph
+  contract as `about`, which is required.
+- The words of the graph contract (change graph-editor, GE-T15) are in `schema/about.go`, so the page that explains
+  a graph and the rules that check it have one source. `AboutKind(kind)` gives one sentence for each node kind and
+  for `reviewer` (`KindReviewer`), `AboutField(key)` one for each key that `graph.schema.json` allows on a node or
+  on a reviewer, and `AboutSource(name)` one for each name of `BuiltinSources()`. A key that several kinds take,
+  such as `from` or `reviews`, has one sentence, true for each of them. A sentence is one line of plain text of at
+  most 200 characters: it ends with a full stop, says what the thing does in a run and names no person.
+  `AboutContract(c)` gives the `description` of the contract's schema file, whole and unchanged, so it may be
+  longer. Each of the four gives `""` for a name it does not know. `About()` returns them whole as a
+  `GraphStoreAbout`: the maps `kinds`, `fields`, `sources` and `contracts` (by contract id), each from a name to
+  its sentence, which is what a store's `about` holds. The store's schema requires the four maps and refuses an
+  empty sentence. The tests walk the kinds and the keys of `graph.schema.json` from its `nodes` down,
+  `BuiltinSources()` and `Contracts()`, so a kind, a key, a source or a contract with a schema file that has no
+  sentence fails them, and so does a sentence for a key the schema no longer has.
 - Every agent node, every loop (its implementer) and every reviewer of a graph declares `output`, one contract of
   `Contracts()`, and may declare `input`: node ids (that node's output) or the built-in sources (`brief`,
   `decisions`, `task`, `change`, `open_findings`, `check_results`, `rejection`, `refusal`, `record`, `date`,

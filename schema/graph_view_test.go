@@ -2,6 +2,7 @@ package schema
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -70,12 +71,17 @@ func TestGraphViewSchema(t *testing.T) {
 	}
 }
 
+// storeWords is a small about of a store: one name of each of its four maps.
+const storeWords = `{"kinds": {"exec": "Runs a command."}, "fields": {"run": "The command."},` +
+	` "sources": {"brief": "The brief."}, "contracts": {"ygg.plan/v1": "The plan."}}`
+
 func TestGraphStoreSchema(t *testing.T) {
 	doc := `{
   "graphs_dir": "/graphs",
   "packs": [{"name": "ok", "version": "1.0.0", "dir": "/graphs/ok"}, {"name": "broken", "error": "pack.yaml: missing"}],
   "roles": [{"name": "builder", "agent": "claude", "model": "opus"}],
-  "realms": [{"name": "web", "version": "1.0.0", "checks": ["lint", "test"]}]
+  "realms": [{"name": "web", "version": "1.0.0", "checks": ["lint", "test"]}],
+  "about": ` + storeWords + `
 }`
 	got, err := Decode[GraphStore](ContractGraphStore, []byte(doc))
 	if err != nil {
@@ -85,12 +91,131 @@ func TestGraphStoreSchema(t *testing.T) {
 		t.Errorf("Decode = %+v", got)
 	}
 	for name, bad := range map[string]string{
-		"an unknown key":   `{"graphs_dir": "", "packs": [], "roles": [], "realms": [], "x": 1}`,
-		"no realms":        `{"graphs_dir": "", "packs": [], "roles": []}`,
-		"a pack with none": `{"graphs_dir": "", "packs": [{"dir": "/x"}], "roles": [], "realms": []}`,
+		"an unknown key":   `{"graphs_dir": "", "packs": [], "roles": [], "realms": [], "about": ` + storeWords + `, "x": 1}`,
+		"no realms":        `{"graphs_dir": "", "packs": [], "roles": [], "about": ` + storeWords + `}`,
+		"a pack with none": `{"graphs_dir": "", "packs": [{"dir": "/x"}], "roles": [], "realms": [], "about": ` + storeWords + `}`,
 	} {
 		if err := Validate(ContractGraphStore, []byte(bad)); err == nil {
 			t.Errorf("%s: Validate = nil; want an error", name)
+		}
+	}
+}
+
+func TestStoreCarriesTheWords(t *testing.T) {
+	store := GraphStore{
+		GraphsDir: "/graphs",
+		Packs:     []GraphStorePack{{Name: "software", Version: "0.1.0", Dir: "/graphs/software"}},
+		Roles: []GraphStoreRole{
+			{Name: "designer", Agent: "opencode", Model: "openrouter/a-model", Reasoning: "medium", Images: true, Inactivity: "10m"},
+			{Name: "planner", Agent: "claude-code", Model: "opus"},
+		},
+		Realms: []GraphStoreRealm{},
+		About:  About(),
+	}
+	raw, err := json.Marshal(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decode[GraphStore](ContractGraphStore, raw)
+	if err != nil {
+		t.Fatalf("Decode of a store with its words = %v; want nil", err)
+	}
+	if !reflect.DeepEqual(got, store) {
+		t.Errorf("the round trip changed the store:\n%+v\n%+v", store, got)
+	}
+
+	// The store's about holds the sentence of every name of the graph contract.
+	kinds, keys := graphNames(t)
+	for _, kind := range append(kinds, KindReviewer) {
+		if s := got.About.Kinds[kind]; s == "" || s != AboutKind(kind) {
+			t.Errorf("about.kinds[%q] = %q; want the sentence of AboutKind", kind, s)
+		}
+	}
+	for _, key := range keys {
+		if s := got.About.Fields[key]; s == "" || s != AboutField(key) {
+			t.Errorf("about.fields[%q] = %q; want the sentence of AboutField", key, s)
+		}
+	}
+	for _, name := range BuiltinSources() {
+		if s := got.About.Sources[name]; s == "" || s != AboutSource(name) {
+			t.Errorf("about.sources[%q] = %q; want the sentence of AboutSource", name, s)
+		}
+	}
+	for _, c := range Contracts() {
+		if _, ok := c.SchemaFile(); !ok {
+			continue
+		}
+		if s := got.About.Contracts[string(c)]; s == "" || s != AboutContract(c) {
+			t.Errorf("about.contracts[%q] = %q; want the description of AboutContract", c, s)
+		}
+	}
+
+	// A role says its reasoning, images and inactivity only where factory.yaml sets them.
+	var doc struct {
+		Roles []map[string]any `json:"roles"`
+		About map[string]any   `json:"about"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"reasoning", "images", "inactivity"} {
+		if _, has := doc.Roles[0][key]; !has {
+			t.Errorf("the role designer has no %s in the JSON: %v", key, doc.Roles[0])
+		}
+		if _, has := doc.Roles[1][key]; has {
+			t.Errorf("the role planner sets no %s, and the JSON has it: %v", key, doc.Roles[1])
+		}
+	}
+	for _, key := range []string{"kinds", "fields", "sources", "contracts"} {
+		if _, has := doc.About[key]; !has {
+			t.Errorf("the JSON of about has no %s", key)
+		}
+	}
+
+	// What the schema accepts and what it refuses.
+	role := `{"name": "designer", "agent": "opencode", "model": "m", "reasoning": "medium", "images": true, "inactivity": "10m"}`
+	with := func(roles, about string) string {
+		return `{"graphs_dir": "", "packs": [], "roles": [` + roles + `], "realms": []` + about + `}`
+	}
+	if err := Validate(ContractGraphStore, []byte(with(role, `, "about": `+storeWords))); err != nil {
+		t.Errorf("Validate of a store with about and a role's three new fields = %v; want nil", err)
+	}
+	if err := Validate(ContractGraphStore, []byte(with("", `, "about": `+storeWords))); err != nil {
+		t.Errorf("Validate of a store with about and no role = %v; want nil", err)
+	}
+	err = Validate(ContractGraphStore, []byte(with(role, "")))
+	if err == nil || !strings.Contains(err.Error(), "about") {
+		t.Errorf("Validate of a store with no about = %v; want an error that names about", err)
+	}
+	words := `, "about": ` + storeWords
+	// Each store is refused, and at the place it is wrong: at is the start of the one error.
+	for name, bad := range map[string]struct{ doc, at string }{
+		"an unknown key in a role":   {with(strings.Replace(role, `"images"`, `"effort": "high", "images"`, 1), words), "/roles/0 "},
+		"images that is no boolean":  {with(strings.Replace(role, `"images": true`, `"images": "yes"`, 1), words), "/roles/0/images "},
+		"a reasoning that is a list": {with(strings.Replace(role, `"reasoning": "medium"`, `"reasoning": ["medium"]`, 1), words), "/roles/0/reasoning "},
+		"an inactivity in seconds":   {with(strings.Replace(role, `"inactivity": "10m"`, `"inactivity": 600`, 1), words), "/roles/0/inactivity "},
+		"an unknown key in about":    {with(role, strings.Replace(words, `"kinds":`, `"gates": {}, "kinds":`, 1)), "/about "},
+		"an about with no kinds":     {with(role, strings.Replace(words, `"kinds": {"exec": "Runs a command."}, `, ``, 1)), "/about "},
+		"an about with no fields":    {with(role, strings.Replace(words, `"fields": {"run": "The command."},`, ``, 1)), "/about "},
+		"an about with no sources":   {with(role, strings.Replace(words, ` "sources": {"brief": "The brief."},`, ``, 1)), "/about "},
+		"an about with no contracts": {with(role, strings.Replace(words, `, "contracts": {"ygg.plan/v1": "The plan."}`, ``, 1)), "/about "},
+		"a sentence that is no text": {with(role, strings.Replace(words, `"Runs a command."`, `{"text": "Runs a command."}`, 1)), "/about/kinds/exec "},
+		"an empty sentence":          {with(role, strings.Replace(words, `"The brief."`, `""`, 1)), "/about/sources/brief "},
+		"an about that is a list":    {with(role, `, "about": []`), "/about "},
+		"an about that is null":      {with(role, `, "about": null`), "/about "},
+		"an unknown key of a store":  {with(role, words+`, "words": {}`), "(document) "},
+	} {
+		if !json.Valid([]byte(bad.doc)) || bad.doc == with(role, words) {
+			t.Fatalf("%s: the fixture is not JSON, or is the good store unchanged: %s", name, bad.doc)
+		}
+		err := Validate(ContractGraphStore, []byte(bad.doc))
+		var ve *ValidationError
+		if !errors.As(err, &ve) {
+			t.Errorf("%s: Validate = %v; want a validation error", name, err)
+			continue
+		}
+		if len(ve.Errors) != 1 || !strings.HasPrefix(ve.Errors[0], bad.at) {
+			t.Errorf("%s: Validate = %v; want one error, at %s", name, ve.Errors, bad.at)
 		}
 	}
 }

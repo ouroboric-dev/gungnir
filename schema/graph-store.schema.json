@@ -2,14 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ouroboric-dev/gungnir/schema/graph-store.schema.json",
   "title": "ygg.graph-store/v1",
-  "description": "What the graph editor's operator can pick from: the graphs folder, the packs in it, the roles and the realms of factory.yaml.",
+  "description": "What the graph editor's operator can pick from: the graphs folder, the packs in it, the roles and the realms of factory.yaml. It also carries the words of the graph contract: a sentence for each node kind, key, built-in source and contract.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "graphs_dir",
     "packs",
     "roles",
-    "realms"
+    "realms",
+    "about"
   ],
   "properties": {
     "graphs_dir": {
@@ -44,7 +45,7 @@
     "roles": {
       "type": "array",
       "items": {
-        "description": "A role of factory.yaml.",
+        "description": "A role of factory.yaml, with its reasoning, images and inactivity where factory.yaml sets them.",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -61,6 +62,15 @@
             "type": "string"
           },
           "model": {
+            "type": "string"
+          },
+          "reasoning": {
+            "type": "string"
+          },
+          "images": {
+            "type": "boolean"
+          },
+          "inactivity": {
             "type": "string"
           }
         }
@@ -92,6 +102,41 @@
             }
           }
         }
+      }
+    },
+    "about": {
+      "description": "The words of the graph contract. Each map holds one sentence for each name: the node kinds (and reviewer), the keys of a node or a reviewer, the built-in sources of input, and the contracts by id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kinds",
+        "fields",
+        "sources",
+        "contracts"
+      ],
+      "properties": {
+        "kinds": {
+          "$ref": "#/$defs/words"
+        },
+        "fields": {
+          "$ref": "#/$defs/words"
+        },
+        "sources": {
+          "$ref": "#/$defs/words"
+        },
+        "contracts": {
+          "$ref": "#/$defs/words"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "words": {
+      "description": "A map from a name to its sentence, as plain text.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
       }
     }
   }
