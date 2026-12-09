@@ -160,16 +160,17 @@ func TestAnIncludeWithoutAnIDKeepsItsIDs(t *testing.T) {
 	// Two includes with no id give two nodes of one id: refused, naming both sources.
 	twice := graphOf("product", "", docNodes+"  - graph: voluspa/ui-design\n  - graph: voluspa/ui-design\n")
 	_, err := Resolve(request("voluspa/product", map[string]tree{"jormungandr": uiSteps, "voluspa": voluspaOf(twice, uiDesign)}))
+	const outlineSrc = "step jormungandr/ui-outline, used as node ui-outline of graph voluspa/ui-design, included by graph voluspa/product (voluspa/product > voluspa/ui-design > jormungandr/ui-outline)"
 	wantErr(t, "two includes with no id", err, "graph voluspa/product", "two nodes resolve to the id ui-outline",
-		"step jormungandr/ui-outline, used as node ui-outline of graph voluspa/ui-design, included by graph voluspa/product",
-		"voluspa/product > voluspa/ui-design > jormungandr/ui-outline", "give each use an id")
+		"one comes from "+outlineSrc+", the other from "+outlineSrc+";", "give each use an id")
 
 	// An inline node of the including graph with the id of an included node: refused, naming both.
 	clash := graphOf("product", "", docNodes+"  - graph: voluspa/ui-design\n"+
 		"  - { id: ui-gate, kind: gate, gate: plan, reruns: spec }\n")
 	_, err = Resolve(request("voluspa/product", map[string]tree{"jormungandr": uiSteps, "voluspa": voluspaOf(clash, uiDesign)}))
 	wantErr(t, "an inline node with an included node's id", err, "two nodes resolve to the id ui-gate",
-		"graph voluspa/ui-design, included by graph voluspa/product", "voluspa/product > voluspa/ui-design", "graph voluspa/product")
+		"one comes from graph voluspa/ui-design, included by graph voluspa/product (voluspa/product > voluspa/ui-design)",
+		"the other from graph voluspa/product (voluspa/product)")
 }
 
 func TestAnIncludeWithAnIDPrefixesItsNodesAndKeepsTheirPrompts(t *testing.T) {
@@ -535,6 +536,15 @@ func TestEveryNodeNamesItsSource(t *testing.T) {
 	wantErr(t, "a gate re-running a later node", err, "graph voluspa/outer, resolved", "gate x--ui-gate re-runs",
 		"node x--ui-gate comes from graph voluspa/ui-design, included by graph voluspa/inner, included as x by graph voluspa/outer",
 		"node x--ui-docs comes from graph voluspa/ui-design, included by graph voluspa/inner, included as x by graph voluspa/outer")
+	// A refusal that names a reviewer's session key in quotes names the session's source: loop a's reviewer x-spec
+	// and loop a-x's reviewer spec share the key a-x-spec.
+	twin := uiSteps.with(tree{"loops/twin/loop.yaml": "name: twin\nversion: 1.0.0\nimplementer: leaf\nrole: implementer\n" +
+		"input: [task]\noutput: ygg.implement/v1\nreviewers:\n  - { id: x-spec, step: jormungandr/spec-compliance }\n"})
+	shared := graphOf("shared", "", docNodes+"  - id: plan\n    step: jormungandr/plan\n  - { id: ready, kind: tasks, from: plan, leaves: docs/leaves.yaml }\n"+
+		"  - id: tasks\n    kind: foreach\n    over: tasks\n    nodes:\n      - id: a-x\n        loop: jormungandr/implement\n      - id: a\n        loop: jormungandr/twin\n")
+	_, err = Resolve(request("voluspa/shared", map[string]tree{"jormungandr": twin, "voluspa": voluspaOf(shared)}))
+	wantErr(t, "two reviewers of one session key", err, "graph voluspa/shared, resolved", "session key \"a-x-spec\"",
+		"session a-x-spec comes from loop jormungandr/twin, used as node a of graph voluspa/shared")
 	// A refusal that names a node bare, after "and", names its source too.
 	recipes := uiDesign.with(tree{"graphs/ui-design/graph.yaml": strings.Replace(uiDesign["graphs/ui-design/graph.yaml"], "reruns: ui-outline", "reruns: ui-recipes", 1)})
 	_, err = Resolve(request("voluspa/outer", map[string]tree{"jormungandr": uiSteps, "voluspa": voluspaOf(outer, inner, recipes)}))

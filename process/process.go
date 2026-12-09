@@ -105,7 +105,7 @@ const flatFile = "graph.yaml"
 // namedNode finds the nodes a refusal of ParseGraph or CheckPrompts names: an id after node, loop, gate, from,
 // input, of, and, key or deviation_from ("node <id>", "gate <id> re-runs", "a hold of <id>", "and <id> outputs"),
 // the id after "node <id>: " that re-runs it or goes back to it, and an id in double quotes (a session key, a
-// reviews). A word that is no node's id is dropped.
+// reviews). A word that is no node's id or reviewer's session key is dropped.
 var namedNode = regexp.MustCompile(`\b(?:node|loop|gate|from|input|of|and|key|deviation_from) "?([a-z][a-z0-9-]*)"?(?:: ([a-z][a-z0-9-]*) (?:re-runs|goes back))?|"([a-z][a-z0-9-]*)"`)
 
 // refused returns a refusal of the flat graph with the source of each node it names.
@@ -117,6 +117,9 @@ func (x *expander) refused(top *part, err error) error {
 			if src, ok := x.nodes[id]; ok && !seen[id] {
 				seen[id] = true
 				from = append(from, fmt.Sprintf("node %s comes from %s", id, src.what))
+			} else if src, ok := x.keys[id]; ok && !seen[id] {
+				seen[id] = true
+				from = append(from, fmt.Sprintf("session %s comes from %s", id, src.what))
 			}
 		}
 	}
