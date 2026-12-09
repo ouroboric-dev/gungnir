@@ -124,6 +124,18 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   error of a folder that does not load), the roles (each with its `reasoning`, `images` and `inactivity` where
   `factory.yaml` sets them) and the realms with their check ladders. It also carries the words of the graph
   contract as `about`, which is required.
+- The graph editor's two documents of a run (change graph-editor-watch, GW-T01), which no session returns.
+  `ygg.run-view/v1` (`RunView`) is one run as the page shows it: the top line (`run`: status, state, lock, times,
+  usage, the pause, the step at `position`), the pack the run pinned and whether it is still the same (`pack.state`:
+  `same`, `changed`, `missing`, `refused`), the state, time, runs, loop, items and shells of each node, the tasks
+  with their copies of the body nodes, the sessions that run now, the gate the run waits at (`waiting`), the names
+  with no place (`unplaced`) and what was read of the ledger. A time is `{ms, since}`: `since` is there while it
+  still runs, and the page adds the time from `since` to now. `RunView.Check` refuses a `stopped` run with no
+  `waiting` gate, a `waiting` gate in another state, nodes under a `missing` or `refused` pack, and a `running`
+  node in a run whose state is neither `running` nor `unknown`; `Decode` calls it. `ygg.run-list/v1` (`RunList`)
+  is the runs of one project: each entry is a run (`graph`, `graph_version`, `status`, `state`, `created`,
+  `updated`, `live`) or an `error` for a folder the list cannot read, never both (`oneOf`). Both schemas hold no
+  pixel and no word of the page. A date-time is checked by a `pattern`.
 - The words of the graph contract (change graph-editor, GE-T15) are in `schema/about.go`, so the page that explains
   a graph and the rules that check it have one source. `AboutKind(kind)` gives one sentence for each node kind and
   for `reviewer` (`KindReviewer`), `AboutField(key)` one for each key that `graph.schema.json` allows on a node or

@@ -1,0 +1,778 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/run-view.schema.json",
+  "title": "ygg.run-view/v1",
+  "description": "One run as the graph editor's page shows it: the pinned pack, the state and time of each node and task, what runs now, the gate the run waits at and the names with no place. Holds no pixel and no word of the page. A stopped run has a waiting gate and no other state has one; a missing or refused pack has no nodes; a node runs only in a run that runs (checked in code).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run",
+    "pack",
+    "nodes",
+    "tasks",
+    "task_counts",
+    "sessions",
+    "unplaced",
+    "ledger"
+  ],
+  "properties": {
+    "run": {
+      "$ref": "#/$defs/head"
+    },
+    "pack": {
+      "$ref": "#/$defs/pack"
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/task"
+      }
+    },
+    "task_counts": {
+      "$ref": "#/$defs/counts"
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/session"
+      }
+    },
+    "unplaced": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/unplaced"
+      }
+    },
+    "ledger": {
+      "$ref": "#/$defs/ledger"
+    },
+    "waiting": {
+      "$ref": "#/$defs/waiting"
+    }
+  },
+  "$defs": {
+    "time": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ms"
+      ],
+      "properties": {
+        "ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "since": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        }
+      },
+      "description": "A time the run counted: ms up to the run's last line, and since when it still runs."
+    },
+    "pause": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node",
+        "reason",
+        "since"
+      ],
+      "properties": {
+        "node": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "since": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "top"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "top": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        }
+      },
+      "description": "A step of the walk of the pinned graph."
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "in_tok",
+        "out_tok",
+        "cache_tok",
+        "turns",
+        "cost_usd",
+        "cost_estimated"
+      ],
+      "properties": {
+        "in_tok": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "out_tok": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cache_tok": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "turns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cost_estimated": {
+          "type": "boolean"
+        },
+        "billed_usd": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "head": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "graph",
+        "graph_version",
+        "mode",
+        "status",
+        "state",
+        "lock",
+        "created",
+        "updated",
+        "time",
+        "waiting_for_person",
+        "stopped_time",
+        "usage",
+        "position"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "graph": {
+          "type": "string"
+        },
+        "graph_version": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "running",
+            "stopped",
+            "failed",
+            "paused",
+            "done"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "interrupted",
+            "unknown",
+            "stopped",
+            "failed",
+            "paused",
+            "done"
+          ]
+        },
+        "lock": {
+          "type": "string",
+          "enum": [
+            "held",
+            "free",
+            "unknown"
+          ]
+        },
+        "created": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "updated": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "time": {
+          "$ref": "#/$defs/time"
+        },
+        "waiting_for_person": {
+          "$ref": "#/$defs/time"
+        },
+        "stopped_time": {
+          "$ref": "#/$defs/time"
+        },
+        "usage": {
+          "$ref": "#/$defs/usage"
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "started": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "last_event": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "paused": {
+          "$ref": "#/$defs/pause"
+        },
+        "error": {
+          "type": "string"
+        },
+        "current": {
+          "$ref": "#/$defs/step"
+        }
+      },
+      "description": "The top line of the run."
+    },
+    "pack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "dir",
+        "state"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "same",
+            "changed",
+            "missing",
+            "refused"
+          ]
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "description": "The pack the run pinned, and whether it is still the same."
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attempt",
+        "start",
+        "time",
+        "result"
+      ],
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "start": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "time": {
+          "$ref": "#/$defs/time"
+        },
+        "result": {
+          "type": "string",
+          "enum": [
+            "finished",
+            "failed",
+            "retried",
+            "stopped",
+            "interrupted",
+            "running",
+            "skipped",
+            "approved",
+            "rejected",
+            "passed",
+            "waiting",
+            "gave-up",
+            "sent-back"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "description": "One run of a name."
+    },
+    "loop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attempt",
+        "limit",
+        "phase",
+        "open",
+        "passed"
+      ],
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "implement",
+            "ladder"
+          ]
+        },
+        "open": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "gave_up": {
+          "type": "string"
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "state",
+        "attempt",
+        "time",
+        "runs"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "todo",
+            "running",
+            "done",
+            "failed",
+            "paused",
+            "waiting",
+            "skipped",
+            "interrupted"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "$ref": "#/$defs/time"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/run"
+          }
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "description": "An item of a fanout."
+    },
+    "shell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "note"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "state",
+        "time",
+        "runs",
+        "rejections",
+        "returns"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "todo",
+            "running",
+            "done",
+            "failed",
+            "paused",
+            "waiting",
+            "skipped",
+            "interrupted"
+          ]
+        },
+        "time": {
+          "$ref": "#/$defs/time"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/run"
+          }
+        },
+        "rejections": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "returns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "first": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "last": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "loop": {
+          "$ref": "#/$defs/loop"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/item"
+          }
+        },
+        "shells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/shell"
+          }
+        }
+      },
+      "description": "A node of the graph, or a reviewer of a loop, and what the run did at it."
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "slug",
+        "title",
+        "leaf",
+        "status",
+        "time",
+        "nodes"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "leaf": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "todo",
+            "doing",
+            "done",
+            "blocked"
+          ]
+        },
+        "time": {
+          "$ref": "#/$defs/time"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        },
+        "why": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        }
+      },
+      "description": "A task of the run and its copies of the body nodes."
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "todo",
+        "doing",
+        "done",
+        "blocked"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "todo": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "doing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "blocked": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "session_loop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attempt",
+        "limit",
+        "since"
+      ],
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "since": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        }
+      }
+    },
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "box",
+        "role",
+        "attempt",
+        "since"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "box": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "since": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "task": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "loop": {
+          "$ref": "#/$defs/session_loop"
+        }
+      },
+      "description": "A session that runs now."
+    },
+    "waiting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node",
+        "box",
+        "gate",
+        "since",
+        "file"
+      ],
+      "properties": {
+        "node": {
+          "type": "string"
+        },
+        "box": {
+          "type": "string"
+        },
+        "gate": {
+          "type": "string"
+        },
+        "since": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "file": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "description": "The gate the run waits at."
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "event",
+        "time"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "event": {
+          "type": "string"
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        }
+      }
+    },
+    "unplaced": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "count",
+        "lines"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lines": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        }
+      },
+      "description": "A name of the ledger that the graph places nowhere."
+    },
+    "ledger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lines",
+        "unreadable"
+      ],
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unreadable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "first_unreadable": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "description": "What the model read of the ledger."
+    }
+  }
+}
