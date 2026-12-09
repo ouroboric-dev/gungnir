@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/process.schema.json",
+  "title": "ygg.process/v1",
+  "description": "The process of a run built from library parts: the graph and its version, every part the resolution read with its level, commit and folder hash, every parameter with the value used and the layer it came from, the chain of parts that wrote each node, the hash of the flat graph and of the skills, and the fingerprint that names the process by its content, not by commit or version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "graph", "version", "local", "parts", "params", "sources", "flat_sha256", "skills_sha256", "fingerprint"],
+  "properties": {
+    "schema": { "const": "ygg.process/v1" },
+    "graph": { "type": "string", "minLength": 1, "description": "the reference of the top graph, library/name" },
+    "version": { "type": "string", "description": "the version of the top graph" },
+    "local": { "type": "boolean", "description": "true when any library was read from its working folder" },
+    "parts": {
+      "type": "array",
+      "description": "every part the resolution read, sorted by ref",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref", "level", "version", "commit", "sha256"],
+        "properties": {
+          "ref": { "type": "string", "minLength": 1 },
+          "level": { "enum": ["steps", "loops", "graphs"] },
+          "version": { "type": "string" },
+          "commit": { "type": "string", "pattern": "^([0-9a-f]{40})?$", "description": "the commit the library was read at; empty for a library read from its working folder" },
+          "sha256": { "$ref": "#/$defs/sha256", "description": "the hash of the part's folder" }
+        }
+      }
+    },
+    "params": {
+      "type": "array",
+      "description": "every parameter of every use, by full path, sorted by path",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "value", "layer"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "value": {
+            "description": "the value used: an integer, a string (a duration included), a boolean or a list of strings",
+            "oneOf": [
+              { "type": "integer" },
+              { "type": "string" },
+              { "type": "boolean" },
+              { "type": "array", "items": { "type": "string" } }
+            ]
+          },
+          "layer": { "enum": ["run", "factory", "graph", "part"] }
+        }
+      }
+    },
+    "sources": {
+      "type": "object",
+      "description": "for each resolved node id, the chain of parts from the top graph to the part that wrote it",
+      "additionalProperties": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+    },
+    "flat_sha256": { "$ref": "#/$defs/sha256" },
+    "skills_sha256": { "$ref": "#/$defs/sha256" },
+    "fingerprint": { "$ref": "#/$defs/sha256", "description": "the SHA-256 of the parts, parameters, flat graph and skills, with no commit, version or layer" }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}
