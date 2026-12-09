@@ -18,7 +18,7 @@ import (
 
 // otherReaders are the embedded schemas that no contract names: each has its own parser.
 var otherReaders = map[string]bool{
-	"factory": true, "graph": true, "pack": true, "leaves": true, "umbrella": true, "ledger-event": true,
+	"factory": true, "graph": true, "graph-part": true, "pack": true, "leaves": true, "umbrella": true, "ledger-event": true,
 	"finding": true, "suite": true, "score": true, "models": true,
 	"library": true, "step": true, "loop": true, "params": true,
 }

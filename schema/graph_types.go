@@ -148,11 +148,8 @@ type place struct {
 func (t *typeCheck) node(n Node, visible map[string]string, at place) error {
 	switch n.Kind {
 	case KindAgent, KindLoop:
-		if err := checkOutput("node "+n.ID, n.Output); err != nil {
+		if err := checkNodeOutput(n); err != nil {
 			return err
-		}
-		if n.Kind == KindLoop && n.Output != string(ContractImplement) {
-			return fmt.Errorf("node %s: output %s must be %s: a loop returns the implementation", n.ID, n.Output, ContractImplement)
 		}
 		input := n.Input
 		if n.Reviews != "" && !slices.Contains(input, n.Reviews) {
@@ -166,11 +163,8 @@ func (t *typeCheck) node(n Node, visible map[string]string, at place) error {
 		}
 		for _, r := range n.Reviewers {
 			who := fmt.Sprintf("node %s: reviewer %s", n.ID, r.ID)
-			if err := checkOutput(who, r.Output); err != nil {
+			if err := checkReviewerOutput(who, r); err != nil {
 				return err
-			}
-			if r.Output != string(ContractReview) {
-				return fmt.Errorf("%s: output %s must be %s: a reviewer returns the review", who, r.Output, ContractReview)
 			}
 			if err := t.inputs(who, r.Input, n, visible, at); err != nil {
 				return err
@@ -196,6 +190,30 @@ func (t *typeCheck) node(n Node, visible map[string]string, at place) error {
 		if out := visible[n.DeviationFrom]; out != string(ContractConformance) {
 			return fmt.Errorf("node %s: deviation_from %s outputs %s, not %s", n.ID, n.DeviationFrom, outputName(out), ContractConformance)
 		}
+	}
+	return nil
+}
+
+// checkNodeOutput checks the output of an agent or a loop: a contract, and for a loop the implementation. A graph
+// part runs it on each inline node too (ParseGraphPart).
+func checkNodeOutput(n Node) error {
+	if err := checkOutput("node "+n.ID, n.Output); err != nil {
+		return err
+	}
+	if n.Kind == KindLoop && n.Output != string(ContractImplement) {
+		return fmt.Errorf("node %s: output %s must be %s: a loop returns the implementation", n.ID, n.Output, ContractImplement)
+	}
+	return nil
+}
+
+// checkReviewerOutput checks the output of a loop's reviewer: a contract, the review. who names the node and the
+// reviewer.
+func checkReviewerOutput(who string, r Reviewer) error {
+	if err := checkOutput(who, r.Output); err != nil {
+		return err
+	}
+	if r.Output != string(ContractReview) {
+		return fmt.Errorf("%s: output %s must be %s: a reviewer returns the review", who, r.Output, ContractReview)
 	}
 	return nil
 }

@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/graph-part.schema.json",
+  "title": "graph.yaml (a graph part)",
+  "description": "A graph part of a process library (schema 3): a graph whose nodes are inline nodes, each exactly a node of graph.schema.json for its kind and place, or uses of a part (step, loop or graph) with an id, with and bind. A foreach or fanout node is graph.schema.json's, except that its body may hold uses. ParseGraphPart checks what the schema can't say: the references, the realms served, the parameters' paths and the reserved --.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "version", "schema", "serves", "nodes"],
+  "properties": {
+    "name": { "$ref": "graph.schema.json#/$defs/id" },
+    "version": { "$ref": "graph.schema.json#/$defs/version" },
+    "schema": { "const": 3 },
+    "serves": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "the realms the graph serves, each a realm name; ParseGraphPart checks them" },
+    "design_input": { "type": "boolean", "description": "the run needs a design input, as a graph pack's pack.yaml says today" },
+    "inputs": { "type": "array", "uniqueItems": true, "items": { "$ref": "graph.schema.json#/$defs/id" }, "description": "the names an including graph binds at its use; an included graph only" },
+    "outputs": { "type": "array", "uniqueItems": true, "items": { "$ref": "graph.schema.json#/$defs/id" }, "description": "the node ids an including graph may read; an included graph only" },
+    "params": { "$ref": "params.schema.json#/$defs/params" },
+    "nodes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/node" } }
+  },
+  "$defs": {
+    "with": { "type": "object", "propertyNames": { "$ref": "graph.schema.json#/$defs/id" }, "additionalProperties": {}, "description": "values of the used part's parameters, by name" },
+    "bind": { "type": "object", "propertyNames": { "$ref": "graph.schema.json#/$defs/id" }, "additionalProperties": { "$ref": "graph.schema.json#/$defs/id" }, "description": "an input name of the used part: the node of this graph it reads" },
+    "reference": { "type": "string", "minLength": 1, "description": "<library>/<part>; ParseGraphPart checks it" },
+    "stepUse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "step"],
+      "properties": {
+        "id": { "$ref": "graph.schema.json#/$defs/id" },
+        "step": { "$ref": "#/$defs/reference" },
+        "with": { "$ref": "#/$defs/with" },
+        "bind": { "$ref": "#/$defs/bind" },
+        "reviews": { "$ref": "graph.schema.json#/$defs/id" },
+        "repo": { "$ref": "graph.schema.json#/$defs/repo" }
+      }
+    },
+    "loopUse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "loop"],
+      "properties": {
+        "id": { "$ref": "graph.schema.json#/$defs/id" },
+        "loop": { "$ref": "#/$defs/reference" },
+        "with": { "$ref": "#/$defs/with" },
+        "bind": { "$ref": "#/$defs/bind" },
+        "repo": { "$ref": "graph.schema.json#/$defs/repo" }
+      }
+    },
+    "graphUse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["graph"],
+      "properties": {
+        "id": { "$ref": "graph.schema.json#/$defs/id" },
+        "graph": { "$ref": "#/$defs/reference" },
+        "with": { "$ref": "#/$defs/with" },
+        "bind": { "$ref": "#/$defs/bind" }
+      }
+    },
+    "use": {
+      "if": { "required": ["step"] },
+      "then": { "$ref": "#/$defs/stepUse" },
+      "else": {
+        "if": { "required": ["loop"] },
+        "then": { "$ref": "#/$defs/loopUse" },
+        "else": { "$ref": "#/$defs/graphUse" }
+      }
+    },
+    "isUse": {
+      "type": "object",
+      "oneOf": [ { "required": ["step"] }, { "required": ["loop"] }, { "required": ["graph"] } ]
+    },
+    "node": {
+      "if": { "$ref": "#/$defs/isUse" },
+      "then": { "$ref": "#/$defs/use" },
+      "else": {
+        "if": { "required": ["kind"], "properties": { "kind": { "const": "foreach" } } },
+        "then": { "$ref": "#/$defs/foreach" },
+        "else": {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "fanout" } } },
+          "then": { "$ref": "#/$defs/fanout" },
+          "else": { "$ref": "graph.schema.json#/$defs/node" }
+        }
+      }
+    },
+    "bodyNode": {
+      "if": { "$ref": "#/$defs/isUse" },
+      "then": { "$ref": "#/$defs/use", "not": { "required": ["repo"] } },
+      "else": { "$ref": "graph.schema.json#/$defs/bodyNode" }
+    },
+    "foreach": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "over", "nodes"],
+      "properties": {
+        "id": { "$ref": "graph.schema.json#/$defs/id" },
+        "kind": { "const": "foreach" },
+        "over": { "const": "tasks" },
+        "nodes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/bodyNode" } }
+      }
+    },
+    "fanout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "over", "assemble", "nodes"],
+      "properties": {
+        "id": { "$ref": "graph.schema.json#/$defs/id" },
+        "kind": { "const": "fanout" },
+        "over": { "$ref": "graph.schema.json#/$defs/id" },
+        "assemble": { "$ref": "graph.schema.json#/$defs/output" },
+        "parallel": { "type": "integer", "minimum": 1 },
+        "attempts": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "reviews": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "render": { "const": "skip" },
+        "nodes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/node" } }
+      }
+    }
+  }
+}

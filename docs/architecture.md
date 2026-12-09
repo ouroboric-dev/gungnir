@@ -39,6 +39,13 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `realm`, `input`, `output`, `prompt`, `scratch`, `read_only`, `when`, and the rest of spec §3.5's list) is refused at parse, and
   so is a field both written and set by a parameter. `HashTree(fsys, dir)` hashes a part's folder in the format of Odin's realm
   hash.
+- Defines a graph part (change process-library, spec §3.4): `graphs/<name>/graph.yaml` with `schema: 3` (`ParseGraphPart`,
+  `graph-part.schema.json`), which states the realms it `serves`, its `design_input`, the `inputs` and `outputs` of an included
+  graph and its `params`. A node is an inline node, exactly a schema-2 node of its kind and place, or a use (`step:`, `loop:` or
+  `graph:` with a reference, an `id`, `with` and `bind`, and a step's `reviews` and `repo`, a loop's `repo`); any other key on a
+  use is refused, naming it. A foreach or fanout body may hold uses. No id or part name holds `--`, which is reserved for
+  includes. A graph parameter `sets` a path of node ids, then a field of spec §3.5's graph list, a use's `step`, `loop` or
+  `graph`, or a parameter of the used part; the never-list is refused at parse. What needs the used parts is the resolver's.
 - Says which runs need a design input (change product-ui-from-design-system): a graph pack's `design_input: true`
   (refused on a pack with no graph), and a build realm's `leaf.ui: true` for a leaf with a user interface.
 - Gives a graph a schema version: `graph.yaml` states `schema: 2` (required, an integer; 2 is what
