@@ -18,6 +18,7 @@
     "duration": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$" },
     "repo": { "type": "string", "pattern": "^(\\.|[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*)$" },
     "input": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "what a session's prompt is built from: each entry is a node id (that node's output) or a built-in source; ParseGraph checks them" },
+    "inputNames": { "type": "object", "propertyNames": { "$ref": "#/$defs/id" }, "additionalProperties": { "$ref": "#/$defs/id" }, "description": "for an input id, the name the session's prompt uses for it; ParseGraph checks that each key is an input" },
     "output": { "type": "string", "minLength": 1, "description": "the one contract the session returns, one of the contract ids; ParseGraph checks it" },
     "names": { "type": "array", "items": { "$ref": "#/$defs/id" } },
     "gate": {
@@ -39,6 +40,7 @@
         "max_tokens": { "type": "integer", "minimum": 0 },
         "timeout": { "$ref": "#/$defs/duration" },
         "input": { "$ref": "#/$defs/input" },
+        "input_names": { "$ref": "#/$defs/inputNames" },
         "output": { "$ref": "#/$defs/output" }
       }
     },
@@ -76,6 +78,7 @@
             "when": { "const": "ui-realm", "description": "the node runs only when the spec among its inputs names a leaf of a UI realm" },
             "reviews": { "$ref": "#/$defs/id" },
             "input": { "$ref": "#/$defs/input" },
+            "input_names": { "$ref": "#/$defs/inputNames" },
             "output": { "$ref": "#/$defs/output" }
           }
         },
@@ -136,6 +139,7 @@
             "timeout": { "$ref": "#/$defs/duration" },
             "attempts": { "type": "integer", "minimum": 1, "maximum": 10 },
             "input": { "$ref": "#/$defs/input" },
+            "input_names": { "$ref": "#/$defs/inputNames" },
             "output": { "$ref": "#/$defs/output" },
             "checks": { "$ref": "#/$defs/names", "minItems": 1, "uniqueItems": true },
             "reviewers": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "$ref": "#/$defs/reviewer" } }
@@ -236,6 +240,7 @@
             "skills": { "$ref": "#/$defs/names", "uniqueItems": true },
             "timeout": { "$ref": "#/$defs/duration" },
             "input": { "$ref": "#/$defs/input" },
+            "input_names": { "$ref": "#/$defs/inputNames" },
             "output": { "$ref": "#/$defs/output" }
           }
         },
@@ -291,6 +296,7 @@
             "timeout": { "$ref": "#/$defs/duration" },
             "attempts": { "type": "integer", "minimum": 1, "maximum": 10 },
             "input": { "$ref": "#/$defs/input" },
+            "input_names": { "$ref": "#/$defs/inputNames" },
             "output": { "$ref": "#/$defs/output" },
             "reviewers": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "$ref": "#/$defs/reviewer" } }
           }

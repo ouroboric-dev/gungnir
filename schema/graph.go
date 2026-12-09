@@ -3,6 +3,7 @@ package schema
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -82,20 +83,25 @@ const renderBelongs = "render belongs to a fanout that assembles " + string(Cont
 
 // Node is one step of a graph. Which fields apply depends on Kind.
 type Node struct {
-	ID        string       `yaml:"id"`
-	Kind      NodeKind     `yaml:"kind"`
-	Run       []string     `yaml:"run"`        // exec: the command, without a shell
-	Role      string       `yaml:"role"`       // agent, loop: the factory.yaml role (a loop's implementer)
-	Prompt    string       `yaml:"prompt"`     // agent, loop: the prompt file, relative to the graph
-	ReadOnly  bool         `yaml:"read_only"`  // agent
-	MaxTurns  int          `yaml:"max_turns"`  // agent, loop (the implementer)
-	MaxTokens int          `yaml:"max_tokens"` // agent, loop (each session): input plus output tokens, not cache reads; 0 is no limit
-	Skills    []string     `yaml:"skills"`     // agent, loop: the skills loaded into its prompt, by name (spec §5.1)
-	Input     []string     `yaml:"input"`      // agent, loop (the implementer): what its prompt is built from, each a node id (that node's output) or a built-in source (change typed-boundaries)
-	Output    string       `yaml:"output"`     // agent, loop (the implementer): the one contract its session returns, a Contracts() id
-	Timeout   Duration     `yaml:"timeout"`    // exec, agent, loop (each session), merge and pointer
-	Gate      gungnir.Gate `yaml:"gate"`       // gate: the approval point
-	Reruns    string       `yaml:"reruns"`     // gate: the agent node a rejection re-runs; set by ParseGraph
+	ID        string   `yaml:"id"`
+	Kind      NodeKind `yaml:"kind"`
+	Run       []string `yaml:"run"`        // exec: the command, without a shell
+	Role      string   `yaml:"role"`       // agent, loop: the factory.yaml role (a loop's implementer)
+	Prompt    string   `yaml:"prompt"`     // agent, loop: the prompt file, relative to the graph
+	ReadOnly  bool     `yaml:"read_only"`  // agent
+	MaxTurns  int      `yaml:"max_turns"`  // agent, loop (the implementer)
+	MaxTokens int      `yaml:"max_tokens"` // agent, loop (each session): input plus output tokens, not cache reads; 0 is no limit
+	Skills    []string `yaml:"skills"`     // agent, loop: the skills loaded into its prompt, by name (spec §5.1)
+	Input     []string `yaml:"input"`      // agent, loop (the implementer): what its prompt is built from, each a node id (that node's output) or a built-in source (change typed-boundaries)
+	Output    string   `yaml:"output"`     // agent, loop (the implementer): the one contract its session returns, a Contracts() id
+
+	// InputNames records, for an entry of Input (or Reviews), the name the prompt uses for it, when that differs from
+	// the id: the resolver prefixes the ids of an included graph, and its prompts keep the short names (spec §3.6).
+	InputNames map[string]string `yaml:"input_names,omitempty"`
+
+	Timeout Duration     `yaml:"timeout"` // exec, agent, loop (each session), merge and pointer
+	Gate    gungnir.Gate `yaml:"gate"`    // gate: the approval point
+	Reruns  string       `yaml:"reruns"`  // gate: the agent node a rejection re-runs; set by ParseGraph
 
 	DeviationFrom string `yaml:"deviation_from"` // gate (spec): the scratch reviewer whose output (ygg.conformance/v1) says whether the spec deviates from the design; a deviation stops the gate (spec §7.1)
 
@@ -144,6 +150,31 @@ type Reviewer struct {
 	Timeout   Duration `yaml:"timeout"`
 	Input     []string `yaml:"input"`  // what its prompt is built from, as a node's Input
 	Output    string   `yaml:"output"` // the one contract its session returns
+
+	InputNames map[string]string `yaml:"input_names,omitempty"` // as a node's InputNames, for an entry of Input
+}
+
+// InputName returns the name the node's prompt uses for the input id: its InputNames entry, or id.
+func (n Node) InputName(id string) string { return inputName(n.InputNames, id) }
+
+// InputName returns the name the reviewer's prompt uses for the input id: its InputNames entry, or id.
+func (r Reviewer) InputName(id string) string { return inputName(r.InputNames, id) }
+
+func inputName(names map[string]string, id string) string {
+	if name, ok := names[id]; ok {
+		return name
+	}
+	return id
+}
+
+// checkInputNames refuses an input_names key that is not an entry of input. who names the node, and the reviewer.
+func checkInputNames(file, who string, names map[string]string, input []string) error {
+	for _, key := range slices.Sorted(maps.Keys(names)) {
+		if !slices.Contains(input, key) {
+			return fmt.Errorf("%s: %s: input_names key %s is not an entry of its input", file, who, key)
+		}
+	}
+	return nil
 }
 
 // ReviewNode returns the review node of a fanout's body, the second of its two nodes, and false when the body holds
@@ -323,6 +354,13 @@ func (c *graphCheck) scope(nodes []Node, body bool) error {
 		leafLoop := n.Kind == KindLoop && n.RealmFrom == RealmLeaf
 		if (n.Kind == KindAgent || n.Kind == KindLoop) && !leafLoop && !filepath.IsLocal(n.Prompt) {
 			return fmt.Errorf("%s: node %s: prompt %q must be a path inside the realm", file, n.ID, n.Prompt)
+		}
+		input := n.Input
+		if n.Reviews != "" {
+			input = append(slices.Clone(input), n.Reviews)
+		}
+		if err := checkInputNames(file, "node "+n.ID, n.InputNames, input); err != nil {
+			return err
 		}
 		if n.Kind == KindLoop {
 			if err := checkLoop(file, n, c.keys); err != nil {
@@ -525,6 +563,9 @@ func checkLoop(file string, n *Node, keys map[string]string) error {
 		}
 		if !filepath.IsLocal(r.Prompt) {
 			return fmt.Errorf("%s: loop %s: reviewer %s: prompt %q must be a path inside the realm", file, n.ID, r.ID, r.Prompt)
+		}
+		if err := checkInputNames(file, fmt.Sprintf("node %s, reviewer %s", n.ID, r.ID), r.InputNames, r.Input); err != nil {
+			return err
 		}
 		key := n.SessionKey(r)
 		if other, dup := keys[key]; dup {
