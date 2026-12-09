@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/loop.schema.json",
+  "title": "loop.yaml",
+  "description": "A loop: an implementer run against the check ladder and reviewers, with a bounded number of attempts. The check ladder is never a field: with implementer leaf it is the realm's.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "version", "input", "output"],
+  "properties": {
+    "name": { "$ref": "#/$defs/id" },
+    "version": { "$ref": "#/$defs/version" },
+    "implementer": { "type": "string", "minLength": 1, "description": "leaf, or a step reference <library>/<step>; ParseLoop checks it" },
+    "role": { "$ref": "#/$defs/id" },
+    "input": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "output": { "type": "string", "minLength": 1 },
+    "attempts": { "type": "integer", "minimum": 1 },
+    "max_turns": { "type": "integer", "minimum": 1 },
+    "max_tokens": { "type": "integer", "minimum": 0 },
+    "timeout": { "$ref": "#/$defs/duration" },
+    "reviewers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "step"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "step": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "switches": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "type": "boolean" }
+    },
+    "params": { "$ref": "params.schema.json#/$defs/params" }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "duration": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$" }
+  }
+}

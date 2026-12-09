@@ -1,0 +1,128 @@
+package schema
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// LoopReviewer is one reviewer of a loop: the id is the second half of its session key, the step a reference.
+type LoopReviewer struct {
+	ID   string `yaml:"id"`
+	Step string `yaml:"step"`
+}
+
+// Loop is a loop.yaml (spec §3.3): an implementer run against the check ladder and reviewers. The check ladder is
+// never a field; with Implementer "leaf" it is the realm's.
+type Loop struct {
+	Name        string           `yaml:"name"`
+	Version     string           `yaml:"version"`
+	Implementer string           `yaml:"implementer"` // "leaf", or a step reference
+	Role        string           `yaml:"role"`
+	Input       []string         `yaml:"input"`
+	Output      string           `yaml:"output"`
+	Attempts    int              `yaml:"attempts"`
+	MaxTurns    int              `yaml:"max_turns"`
+	MaxTokens   int              `yaml:"max_tokens"`
+	Timeout     Duration         `yaml:"timeout"`
+	Reviewers   []LoopReviewer   `yaml:"reviewers"`
+	Switches    map[string]bool  `yaml:"switches"`
+	Params      map[string]Param `yaml:"params"`
+}
+
+// LoopImplementerLeaf is the implementer whose prompt and checks the task leaf's realm gives.
+const LoopImplementerLeaf = "leaf"
+
+// loopFits is what a loop's parameters may set, and the kinds that fit (spec §3.5). Its implementer: leaf is
+// never a parameter: a step parameter holds a reference, and "leaf" is none.
+var loopFits = map[string][]ParamKind{
+	"attempts":        {ParamCount},
+	"max_turns":       {ParamCount},
+	"max_tokens":      {ParamTokens},
+	"timeout":         {ParamDuration},
+	"role":            {ParamRole},
+	"reviewers":       {ParamSteps},
+	"implementer":     {ParamStep},
+	"switches.<name>": {ParamSwitch},
+}
+
+// ParseLoop parses loop.yaml strictly against loop.schema.json, then checks what the schema can't say: the
+// parameters of spec §3.5, the implementer, and the reviewers' ids. The names of switches the engine offers
+// are the resolver's to check.
+func ParseLoop(file string, data []byte) (*Loop, error) {
+	var l Loop
+	if err := parseYAML(file, "loop.schema.json", data, &l); err != nil {
+		return nil, err
+	}
+	keys, err := writtenKeys(file, data)
+	if err != nil {
+		return nil, err
+	}
+	part := "loop " + l.Name
+	fail := func(format string, a ...any) (*Loop, error) {
+		return nil, fmt.Errorf("%s: %s: %s", file, part, fmt.Sprintf(format, a...))
+	}
+	if !isContract(l.Output) {
+		return fail("output %q is not a contract", l.Output)
+	}
+	if err := checkParams(part, l.Params, loopFits, func(f string) bool { return keys[f] }); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if !keys["role"] && !setsField(l.Params, "role") {
+		return fail("role is missing")
+	}
+	if keys["implementer"] {
+		if l.Implementer != LoopImplementerLeaf {
+			if _, err := ParseRef(l.Implementer); err != nil {
+				return fail("implementer must be %q or a step reference: %v", LoopImplementerLeaf, err)
+			}
+		}
+	} else if !setsField(l.Params, "implementer") {
+		return fail("implementer is missing: write %q or a step reference, or set it by a parameter", LoopImplementerLeaf)
+	}
+	if keys["reviewers"] {
+		seen := map[string]bool{}
+		for _, r := range l.Reviewers {
+			if _, err := ParseRef(r.Step); err != nil {
+				return fail("reviewer %s: %v", r.ID, err)
+			}
+			if seen[r.ID] {
+				return fail("the reviewer id %s is used twice", r.ID)
+			}
+			seen[r.ID] = true
+		}
+	} else if !setsField(l.Params, "reviewers") {
+		return fail("reviewers is missing: write them, or set them by a parameter")
+	}
+	// A parameter's reviewers take their step's part name as id, so a default list must keep them unique.
+	for _, n := range sortedParamNames(l.Params) {
+		p := l.Params[n]
+		if p.Sets != "reviewers" {
+			continue
+		}
+		v, _ := p.Value(p.Default)
+		seen := map[string]bool{}
+		for _, s := range v.([]string) {
+			ref, _ := ParseRef(s)
+			if seen[ref.Part] {
+				return fail("parameter %s: the default reviewers hold the part %s twice, so their ids would collide", n, ref.Part)
+			}
+			seen[ref.Part] = true
+		}
+	}
+	for n := range l.Switches {
+		if strings.TrimSpace(n) == "" {
+			return fail("a switch has no name")
+		}
+	}
+	return &l, nil
+}
+
+func sortedParamNames(m map[string]Param) []string {
+	out := make([]string, 0, len(m))
+	for n := range m {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}

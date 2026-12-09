@@ -31,6 +31,14 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `services` of the same name (`Pack.Provider(need)`). A pack with a `leaf` and `provides` or `product` is refused: a
   runtime realm provides no leaf (and, with a `sandbox`, no stack). A runtime realm's `product.start` is a regular file of the
   pack that Odin's init copies to the project root as `start.sh`.
+- Defines the parts of a process library (change process-library, slice 1): `library.yaml` (`ParseLibrary`: a `name` and the
+  `levels` it holds, of `steps`, `loops`, `graphs`, each once), a reference `<library>/<part>` (`ParseRef`; a part name holds no
+  `--`), a step (`step.yaml`, `ParseStep`: an agent node without its id and repo) and a loop (`loop.yaml`, `ParseLoop`: an
+  implementer, `leaf` or a step, run against reviewers, with no field for the check ladder). Their `params` (`Param`, with
+  `Value` to normalise a value) name the few fields a use may set; a parameter that sets a guardrail (`gate`, `checks`,
+  `realm`, `input`, `output`, `prompt`, `scratch`, `read_only`, `when`, and the rest of spec §3.5's list) is refused at parse, and
+  so is a field both written and set by a parameter. `HashTree(fsys, dir)` hashes a part's folder in the format of Odin's realm
+  hash.
 - Says which runs need a design input (change product-ui-from-design-system): a graph pack's `design_input: true`
   (refused on a pack with no graph), and a build realm's `leaf.ui: true` for a leaf with a user interface.
 - Gives a graph a schema version: `graph.yaml` states `schema: 2` (required, an integer; 2 is what
