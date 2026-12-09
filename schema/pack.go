@@ -97,6 +97,20 @@ type PackRecipe struct {
 	Captures    string   `yaml:"captures"`     // the check of Checks that photographs screens, when the leaf has a user interface (spec §9.4)
 	Renders     string   `yaml:"renders"`      // the check of the pack's checks that draws prototype pages, for the rendered check of a UI design; no rung of Checks, and only with UI; empty, the realm draws nothing
 	UI          bool     `yaml:"ui"`           // the leaf has a user interface: it gets the design input's copy (spec §9.4)
+	// Contract is the contract file the leaf owns, relative to the leaf and a file of its template, such as
+	// openapi.yaml: the file a leaf that consumes this one copies (change contract-input). Empty, it owns none.
+	Contract string `yaml:"contract"`
+	// ContractCopy says where the leaf keeps its copy of the contract of a leaf it consumes, and which check of its
+	// ladder compares the two. Nil, it keeps none.
+	ContractCopy *PackContractCopy `yaml:"contract_copy"`
+}
+
+// PackContractCopy is the copy a leaf keeps of the contract of a leaf it consumes (change contract-input). Odin gives
+// the session the consumed leaf's contract as the input api_contract, and writes it into the leaf for the length of
+// Check alone, naming it in YGG_API_CONTRACT, so the check compares the copy with it.
+type PackContractCopy struct {
+	Path  string `yaml:"path"`  // the copy, relative to the leaf and a file of its template
+	Check string `yaml:"check"` // the check of leaf.checks that compares the copy with the consumed leaf's contract
 }
 
 // PackService is a container a sandbox starts beside the work container.
@@ -194,6 +208,9 @@ func (p *Pack) checkRecipe(file, dir string) error {
 				return fmt.Errorf("%s: leaf.first_commit file %s/%s must be a regular file", file, r.Template, f)
 			}
 		}
+		if err := r.checkContracts(file, dir); err != nil {
+			return err
+		}
 		if r.Captures != "" && !slices.Contains(r.Checks, r.Captures) {
 			return fmt.Errorf("%s: leaf.captures names %q, which is not in leaf.checks", file, r.Captures)
 		}
@@ -221,6 +238,35 @@ func (p *Pack) checkRecipe(file, dir string) error {
 	}
 	if err := gungnir.ValidateServices(p.ServiceList()); err != nil {
 		return fmt.Errorf("%s: services: %w", file, err)
+	}
+	return nil
+}
+
+// checkContracts checks the contract a leaf owns and the copy it keeps (change contract-input): each is a path inside
+// the leaf and a regular file of the template, so a leaf made from it has the file; the copy's check is a rung of the
+// ladder.
+func (r *PackRecipe) checkContracts(file, dir string) error {
+	inTemplate := func(what, f string) error {
+		if !filepath.IsLocal(f) || filepath.ToSlash(f) != f {
+			return fmt.Errorf("%s: leaf.%s %q must be a path inside the leaf", file, what, f)
+		}
+		if st, err := os.Lstat(filepath.Join(dir, r.Template, f)); err != nil || !st.Mode().IsRegular() {
+			return fmt.Errorf("%s: leaf.%s %q must be a regular file of the template %s", file, what, f, r.Template)
+		}
+		return nil
+	}
+	if r.Contract != "" {
+		if err := inTemplate("contract", r.Contract); err != nil {
+			return err
+		}
+	}
+	if c := r.ContractCopy; c != nil {
+		if err := inTemplate("contract_copy.path", c.Path); err != nil {
+			return err
+		}
+		if !slices.Contains(r.Checks, c.Check) {
+			return fmt.Errorf("%s: leaf.contract_copy.check names %q, which is not in leaf.checks", file, c.Check)
+		}
 	}
 	return nil
 }

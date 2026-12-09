@@ -84,6 +84,7 @@ var aboutSources = map[string]string{
 	SourceScreens:      "The captured pictures of the screens of the task, for a loop and its reviewers.",
 	SourceEarlierUI:    "The screens and the components of the earlier UI designs of the project, for a scratch agent.",
 	SourceRealmRules:   "The rules of the realms of the run: for each realm its name, its version and the AGENTS.md of its template, for a scratch agent.",
+	SourceAPIContract:  "The contract of the leaf that the task's leaf consumes, as the project records it, which Odin copies into the leaf for a loop and its reviewers.",
 }
 
 // About returns the words whole, as a store carries them (GraphStore.About): the sentence of every node kind and of

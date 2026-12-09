@@ -284,3 +284,27 @@ func TestAUIGateStillCannotRerunAnUnrelatedAgent(t *testing.T) {
 		t.Errorf("ParseGraph() = %v, want a refusal that names ygg.ui/v1", err)
 	}
 }
+
+// A loop and its reviewers may read the contract of the leaf that their leaf consumes (change contract-input); no other
+// node does: the input is a file Odin writes into the leaf.
+func TestOnlyALoopAndItsReviewersReadTheAPIContract(t *testing.T) {
+	loop := func(impl, rev string) string {
+		return "  - { id: implement, kind: loop, repo: repos/web, role: implementer, prompt: i.md, checks: [vet], input: [" + impl +
+			"], output: ygg.implement/v1, reviewers: [{ id: r, role: reviewer, prompt: r.md, input: [" + rev + "], output: ygg.review/v1 }] }\n"
+	}
+	for name, nodes := range map[string]string{"the implementer": loop("api_contract", "change"), "the loop and the reviewers": loop("api_contract", "api_contract")} {
+		if _, err := ParseGraph("graph.yaml", typed(nodes)); err != nil {
+			t.Errorf("%s: ParseGraph() = %v", name, err)
+		}
+	}
+	other := "  - { id: x, kind: agent, role: planner, prompt: x.md, scratch: true, input: [api_contract], output: ygg.spec/v1 }\n"
+	if _, err := ParseGraph("graph.yaml", typed(other)); err == nil || !strings.Contains(err.Error(), "node x: input api_contract is a source only for a loop and its reviewers") {
+		t.Errorf("an agent reading api_contract: ParseGraph() = %v", err)
+	}
+	if !slices.Contains(BuiltinSources(), SourceAPIContract) || SourceAPIContract != "api_contract" {
+		t.Errorf("BuiltinSources() = %v", BuiltinSources())
+	}
+	if got := PromptInputs("Copy the file your input `api_contract` names.", nil); !slices.Equal(got, []string{"api_contract"}) {
+		t.Errorf("PromptInputs() = %v, want [api_contract]", got)
+	}
+}

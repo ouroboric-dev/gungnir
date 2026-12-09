@@ -1,6 +1,8 @@
 package schema
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -65,6 +67,57 @@ func TestARealmNamesTheCheckThatDrawsPrototypes(t *testing.T) {
 	}
 	for name, c := range refused {
 		if _, err := LoadPack(recipeRealm(t, c.pack)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: LoadPack() = %v, want an error naming %q", name, err, c.want)
+		}
+	}
+}
+
+// leaf.contract names the contract file a leaf owns, a file of its template; leaf.contract_copy names where a leaf keeps
+// its copy of the contract of a leaf it consumes, a file of its template too, and the check of the ladder that compares
+// the copy with that contract (change contract-input).
+func TestARealmNamesTheContractItOwnsAndTheCopyItKeeps(t *testing.T) {
+	withFile := func(t *testing.T, pack, file string) string {
+		dir := recipeRealm(t, pack)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, "templates/api", file)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "templates/api", file), []byte("openapi: 3.1.0\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	owns := strings.Replace(recipe, "  checks: [lint, unit]\n", "  checks: [lint, unit]\n  contract: openapi.yaml\n", 1)
+	p, err := LoadPack(withFile(t, owns, "openapi.yaml"))
+	if err != nil {
+		t.Fatalf("LoadPack() = %v", err)
+	}
+	if p.Leaf.Contract != "openapi.yaml" || p.Leaf.ContractCopy != nil {
+		t.Errorf("Contract = %q, ContractCopy = %+v; want openapi.yaml and none", p.Leaf.Contract, p.Leaf.ContractCopy)
+	}
+	copies := strings.Replace(recipe, "  checks: [lint, unit]\n", "  checks: [lint, unit]\n  contract_copy: { path: contracts/api.openapi.yaml, check: unit }\n", 1)
+	if p, err = LoadPack(withFile(t, copies, "contracts/api.openapi.yaml")); err != nil || p.Leaf.ContractCopy == nil ||
+		p.Leaf.ContractCopy.Path != "contracts/api.openapi.yaml" || p.Leaf.ContractCopy.Check != "unit" || p.Leaf.Contract != "" {
+		t.Errorf("a leaf that keeps a copy: %v, %+v", err, p)
+	}
+	if p, err = LoadPack(recipeRealm(t, recipe)); err != nil || p.Leaf.Contract != "" || p.Leaf.ContractCopy != nil {
+		t.Errorf("a leaf with neither: %v, %+v", err, p)
+	}
+	extra := strings.Replace(recipe, "checks:\n  lint:", "checks:\n  diff: [oasdiff]\n  lint:", 1)
+	refused := map[string]struct{ pack, file, want string }{
+		"a contract the template lacks": {owns, "other.yaml", "leaf.contract \"openapi.yaml\" must be a regular file of the template templates/api"},
+		"a contract outside the leaf": {strings.Replace(owns, "contract: openapi.yaml", "contract: ../openapi.yaml", 1), "openapi.yaml",
+			"leaf.contract \"../openapi.yaml\" must be a path inside the leaf"},
+		"a copy the template lacks": {copies, "other.yaml", "leaf.contract_copy.path \"contracts/api.openapi.yaml\" must be a regular file of the template templates/api"},
+		"a copy outside the leaf": {strings.Replace(copies, "path: contracts/api.openapi.yaml", "path: /contracts/api.openapi.yaml", 1), "contracts/api.openapi.yaml",
+			"leaf.contract_copy.path \"/contracts/api.openapi.yaml\" must be a path inside the leaf"},
+		"a check the leaf does not run": {strings.Replace(extra, "  checks: [lint, unit]\n", "  checks: [lint, unit]\n  contract_copy: { path: contracts/api.openapi.yaml, check: diff }\n", 1),
+			"contracts/api.openapi.yaml", "leaf.contract_copy.check names \"diff\", which is not in leaf.checks"},
+		"a copy with no check":  {strings.Replace(copies, ", check: unit", "", 1), "contracts/api.openapi.yaml", "check"},
+		"a copy with no path":   {strings.Replace(copies, "path: contracts/api.openapi.yaml, ", "", 1), "contracts/api.openapi.yaml", "path"},
+		"contract with no leaf": {"name: x\nversion: 0.1.0\ncontract: openapi.yaml\n", "openapi.yaml", "contract"},
+	}
+	for name, c := range refused {
+		if _, err := LoadPack(withFile(t, c.pack, c.file)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: LoadPack() = %v, want an error naming %q", name, err, c.want)
 		}
 	}

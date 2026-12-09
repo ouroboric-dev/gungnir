@@ -67,7 +67,18 @@
         "checks": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } },
         "ui": { "type": "boolean", "description": "the leaf has a user interface: it gets a copy of the run's design input" },
         "captures": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "the check of leaf.checks that photographs screens; the loader checks it is one of them" },
-        "renders": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "the check of the pack's checks that draws prototype pages, for the rendered check of a UI design; the loader checks that the pack defines it, that it is not in leaf.checks and that ui is true" }
+        "renders": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "the check of the pack's checks that draws prototype pages, for the rendered check of a UI design; the loader checks that the pack defines it, that it is not in leaf.checks and that ui is true" },
+        "contract": { "type": "string", "minLength": 1, "description": "the contract file the leaf owns, relative to the leaf, such as openapi.yaml: what a leaf that consumes it copies; the loader checks it is a regular file of the template" },
+        "contract_copy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "check"],
+          "description": "the copy the leaf keeps of the contract of a leaf it consumes: Odin writes that contract into the leaf for the check, which compares the two",
+          "properties": {
+            "path": { "type": "string", "minLength": 1, "description": "the copy, relative to the leaf; the loader checks it is a regular file of the template" },
+            "check": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "the check of leaf.checks that compares the copy with the consumed leaf's contract; the loader checks it is one of them" }
+          }
+        }
       }
     },
     "product": {
