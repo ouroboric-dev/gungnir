@@ -351,29 +351,8 @@ func (c *graphCheck) scope(nodes []Node, body bool) error {
 		}
 		c.seen[n.ID] = true
 		at[n.ID] = i
-		leafLoop := n.Kind == KindLoop && n.RealmFrom == RealmLeaf
-		if (n.Kind == KindAgent || n.Kind == KindLoop) && !leafLoop && !filepath.IsLocal(n.Prompt) {
-			return fmt.Errorf("%s: node %s: prompt %q must be a path inside the realm", file, n.ID, n.Prompt)
-		}
-		input := n.Input
-		if n.Reviews != "" {
-			input = append(slices.Clone(input), n.Reviews)
-		}
-		if err := checkInputNames(file, "node "+n.ID, n.InputNames, input); err != nil {
+		if err := checkNodeAlone(file, n, c.keys); err != nil {
 			return err
-		}
-		if n.Kind == KindLoop {
-			if err := checkLoop(file, n, c.keys); err != nil {
-				return err
-			}
-		}
-		if (n.Kind == KindMerge || n.Kind == KindPointer) && n.Repo == "." {
-			return fmt.Errorf("%s: node %s: repo must be a child of the project, not the project itself", file, n.ID)
-		}
-		for _, f := range n.Generated {
-			if !filepath.IsLocal(f) {
-				return fmt.Errorf("%s: node %s: generated file %q must be a path inside the umbrella", file, n.ID, f)
-			}
 		}
 		if err := c.stage(n, nodes[:i]); err != nil {
 			return err
@@ -418,10 +397,89 @@ func (c *graphCheck) scope(nodes []Node, body bool) error {
 	return nil
 }
 
+// checkNodeAlone checks what one node holds on its own, before stage: its prompt paths, its input_names, a loop's
+// reviewers (checkLoop, which records their session keys in keys), the repo of a merge or a pointer and the
+// generated files. A graph part runs it on each inline node too (ParseGraphPart).
+func checkNodeAlone(file string, n *Node, keys map[string]string) error {
+	leafLoop := n.Kind == KindLoop && n.RealmFrom == RealmLeaf
+	if (n.Kind == KindAgent || n.Kind == KindLoop) && !leafLoop && !filepath.IsLocal(n.Prompt) {
+		return fmt.Errorf("%s: node %s: prompt %q must be a path inside the realm", file, n.ID, n.Prompt)
+	}
+	input := n.Input
+	if n.Reviews != "" {
+		input = append(slices.Clone(input), n.Reviews)
+	}
+	if err := checkInputNames(file, "node "+n.ID, n.InputNames, input); err != nil {
+		return err
+	}
+	if n.Kind == KindLoop {
+		if err := checkLoop(file, n, keys); err != nil {
+			return err
+		}
+	}
+	if (n.Kind == KindMerge || n.Kind == KindPointer) && n.Repo == "." {
+		return fmt.Errorf("%s: node %s: repo must be a child of the project, not the project itself", file, n.ID)
+	}
+	for _, f := range n.Generated {
+		if !filepath.IsLocal(f) {
+			return fmt.Errorf("%s: node %s: generated file %q must be a path inside the umbrella", file, n.ID, f)
+		}
+	}
+	return nil
+}
+
 // stage checks the nodes that work on documents and the project, not on a leaf: a scratch agent, and
-// publish, tasks and init. before holds the nodes of the scope ahead of n.
+// publish, tasks and init. before holds the nodes of the scope ahead of n. What needs no other node is
+// stageAlone's; stage runs it at the point of each kind's checks where it always has.
 func (c *graphCheck) stage(n *Node, before []Node) error {
 	file := c.file
+	switch n.Kind {
+	case KindAgent:
+		if err := stageAlone(file, n, true); err != nil {
+			return err
+		}
+		if n.Reviews != "" && !slices.ContainsFunc(before, func(m Node) bool { return m.ID == n.Reviews && m.Kind == KindAgent && m.Scratch }) {
+			return fmt.Errorf("%s: node %s reviews %q, which must be a scratch agent node before it", file, n.ID, n.Reviews)
+		}
+	case KindFanout:
+		if !slices.ContainsFunc(before, func(m Node) bool { return m.ID == n.Over && m.Kind == KindAgent }) {
+			return fmt.Errorf("%s: node %s: over %q must be an agent node before it, whose output holds the list", file, n.ID, n.Over)
+		}
+		return stageAlone(file, n, true)
+	case KindPublish:
+		src := slices.IndexFunc(before, func(m Node) bool {
+			return m.ID == n.From && ((m.Kind == KindAgent && m.Scratch) || m.Kind == KindFanout)
+		})
+		if src < 0 {
+			return fmt.Errorf("%s: node %s publishes the output of %q, which must be a scratch agent node before it (or a fanout)", file, n.ID, n.From)
+		}
+		if m := before[src]; m.Kind == KindFanout && m.Assemble != string(ContractUI) {
+			return fmt.Errorf("%s: node %s publishes the fanout %q, which assembles %s: only a fanout that assembles %s can be published", file, n.ID, n.From, m.Assemble, ContractUI)
+		}
+		return stageAlone(file, n, true)
+	case KindGate:
+		if n.DeviationFrom == "" {
+			break
+		}
+		if err := stageAlone(file, n, true); err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(before, func(m Node) bool {
+			return m.ID == n.DeviationFrom && m.Kind == KindAgent && m.Scratch && m.Reviews != ""
+		}) {
+			return fmt.Errorf("%s: node %s: deviation_from %q must be a scratch reviewer (an agent with reviews) before it", file, n.ID, n.DeviationFrom)
+		}
+	case KindTasks, KindInit:
+		return stageAlone(file, n, true)
+	}
+	return nil
+}
+
+// stageAlone holds the checks of stage that need no other node: a scratch agent's repo, read_only and reviews; a
+// fanout's assemble, render and, when body is true, its body (checkFanoutBody), with its defaults; a publish
+// node's to; a gate's deviation_from on the spec gate only; the paths of tasks and init. A graph part runs it on
+// each inline node, with body false when a fanout's body holds a use, which only the resolver can check.
+func stageAlone(file string, n *Node, body bool) error {
 	switch n.Kind {
 	case KindAgent:
 		switch {
@@ -431,18 +489,16 @@ func (c *graphCheck) stage(n *Node, before []Node) error {
 			return fmt.Errorf("%s: node %s: a scratch agent writes its output to out/, so it can't be read-only", file, n.ID)
 		case !n.Scratch && n.Reviews != "":
 			return fmt.Errorf("%s: node %s: only a scratch agent reviews another scratch agent's output", file, n.ID)
-		case n.Reviews != "" && !slices.ContainsFunc(before, func(m Node) bool { return m.ID == n.Reviews && m.Kind == KindAgent && m.Scratch }):
-			return fmt.Errorf("%s: node %s reviews %q, which must be a scratch agent node before it", file, n.ID, n.Reviews)
 		}
 	case KindFanout:
-		if !slices.ContainsFunc(before, func(m Node) bool { return m.ID == n.Over && m.Kind == KindAgent }) {
-			return fmt.Errorf("%s: node %s: over %q must be an agent node before it, whose output holds the list", file, n.ID, n.Over)
-		}
 		if !slices.Contains(Contracts(), Contract(n.Assemble)) {
 			return fmt.Errorf("%s: node %s: assemble %q is not a contract", file, n.ID, n.Assemble)
 		}
 		if n.Render != "" && n.Assemble != string(ContractUI) {
 			return fmt.Errorf("%s: node %s: %s; this one assembles %s", file, n.ID, renderBelongs, n.Assemble)
+		}
+		if !body {
+			return nil
 		}
 		if err := checkFanoutBody(file, n); err != nil {
 			return err
@@ -458,29 +514,12 @@ func (c *graphCheck) stage(n *Node, before []Node) error {
 		}
 		n.Output = n.Assemble
 	case KindPublish:
-		src := slices.IndexFunc(before, func(m Node) bool {
-			return m.ID == n.From && ((m.Kind == KindAgent && m.Scratch) || m.Kind == KindFanout)
-		})
-		if src < 0 {
-			return fmt.Errorf("%s: node %s publishes the output of %q, which must be a scratch agent node before it (or a fanout)", file, n.ID, n.From)
-		}
-		if m := before[src]; m.Kind == KindFanout && m.Assemble != string(ContractUI) {
-			return fmt.Errorf("%s: node %s publishes the fanout %q, which assembles %s: only a fanout that assembles %s can be published", file, n.ID, n.From, m.Assemble, ContractUI)
-		}
 		if n.To == "." || !projectPath(n.To) {
 			return fmt.Errorf("%s: node %s: to %q must be a folder of the project (not the project itself, .git or .factory)", file, n.ID, n.To)
 		}
 	case KindGate:
-		if n.DeviationFrom == "" {
-			break
-		}
-		if n.Gate != gungnir.GateSpec {
+		if n.DeviationFrom != "" && n.Gate != gungnir.GateSpec {
 			return fmt.Errorf("%s: node %s: deviation_from belongs to the spec gate, not %s", file, n.ID, n.Gate)
-		}
-		if !slices.ContainsFunc(before, func(m Node) bool {
-			return m.ID == n.DeviationFrom && m.Kind == KindAgent && m.Scratch && m.Reviews != ""
-		}) {
-			return fmt.Errorf("%s: node %s: deviation_from %q must be a scratch reviewer (an agent with reviews) before it", file, n.ID, n.DeviationFrom)
 		}
 	case KindTasks, KindInit:
 		if n.Kind == KindInit && !projectPath(n.From) {

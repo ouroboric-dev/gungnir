@@ -184,26 +184,35 @@ func checkParams(part string, params map[string]Param, fits map[string][]ParamKi
 		if !slices.Contains(kinds, p.Kind) {
 			return fmt.Errorf("parameter %s of %s sets %s, which a %s parameter cannot set", n, part, p.Sets, p.Kind)
 		}
-		if (p.Min != nil || p.Max != nil) && p.Kind != ParamCount {
-			return fmt.Errorf("parameter %s of %s: min and max belong to a count parameter, not a %s", n, part, p.Kind)
-		}
-		if p.Kind == ParamCount {
-			if p.Min == nil || p.Max == nil {
-				return fmt.Errorf("parameter %s of %s: a count needs min and max", n, part)
-			}
-			if *p.Min > *p.Max {
-				return fmt.Errorf("parameter %s of %s: min %d is above max %d", n, part, *p.Min, *p.Max)
-			}
-		}
-		if p.Default == nil {
-			return fmt.Errorf("parameter %s of %s has no default", n, part)
-		}
-		if _, err := p.Value(p.Default); err != nil {
-			return fmt.Errorf("parameter %s of %s: its default: %w", n, part, err)
+		if err := checkParamDecl(part, n, p); err != nil {
+			return err
 		}
 		if written(p.Sets) {
 			return fmt.Errorf("parameter %s of %s sets %s, which %s also writes: a field is either written or set by a parameter, never both", n, part, p.Sets, part)
 		}
+	}
+	return nil
+}
+
+// checkParamDecl checks one declaration on its own: min and max on a count only, and both there, in order; and a
+// default that satisfies the kind and the bounds.
+func checkParamDecl(part, n string, p Param) error {
+	if (p.Min != nil || p.Max != nil) && p.Kind != ParamCount {
+		return fmt.Errorf("parameter %s of %s: min and max belong to a count parameter, not a %s", n, part, p.Kind)
+	}
+	if p.Kind == ParamCount {
+		if p.Min == nil || p.Max == nil {
+			return fmt.Errorf("parameter %s of %s: a count needs min and max", n, part)
+		}
+		if *p.Min > *p.Max {
+			return fmt.Errorf("parameter %s of %s: min %d is above max %d", n, part, *p.Min, *p.Max)
+		}
+	}
+	if p.Default == nil {
+		return fmt.Errorf("parameter %s of %s has no default", n, part)
+	}
+	if _, err := p.Value(p.Default); err != nil {
+		return fmt.Errorf("parameter %s of %s: its default: %w", n, part, err)
 	}
 	return nil
 }
