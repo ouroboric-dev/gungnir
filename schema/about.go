@@ -43,6 +43,7 @@ var aboutFields = map[string]string{
 	"max_tokens":     "The most tokens one session may use, input plus output without cache reads; a session that passes it is stopped as failed, and 0 is no limit.",
 	"skills":         "The skills loaded into the session's prompt, by name.",
 	"input":          "What the session's prompt is built from: each entry is an earlier node, which stands for its output, or a built-in source.",
+	"input_names":    "For an input of the session, the name its prompt uses for it, when a resolved graph gave the input another id.",
 	"output":         "The one contract that the session returns.",
 	"scratch":        "The agent works in a scratch workspace of its own, not in a leaf, and writes its documents to its out folder.",
 	"when":           "A condition for the node to run: with the value ui-realm, it runs only when the spec among its inputs names a leaf of a UI realm.",

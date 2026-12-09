@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -302,6 +303,13 @@ func (g *Graph) CheckPrompts(dir string) error {
 	if file == "" {
 		file = "graph.yaml"
 	}
+	// An input_names value is a name a prompt may use: the id the resolver prefixed is not what it says.
+	for _, n := range g.allNodes() {
+		outputs = append(outputs, slices.Collect(maps.Values(n.InputNames))...)
+		for _, r := range n.Reviewers {
+			outputs = append(outputs, slices.Collect(maps.Values(r.InputNames))...)
+		}
+	}
 	c := promptCheck{file: file, dir: dir, outputs: outputs}
 	return c.nodes(g.Nodes)
 }
@@ -332,11 +340,11 @@ func (c promptCheck) nodes(nodes []Node) error {
 			if n.Reviews != "" {
 				input = append(slices.Clone(input), n.Reviews)
 			}
-			if err := c.session("node "+n.ID, n.Prompt, input); err != nil {
+			if err := c.session("node "+n.ID, n.Prompt, named(input, n.InputName)); err != nil {
 				return err
 			}
 			for _, r := range n.Reviewers {
-				if err := c.session(fmt.Sprintf("node %s, reviewer %s", n.ID, r.ID), r.Prompt, r.Input); err != nil {
+				if err := c.session(fmt.Sprintf("node %s, reviewer %s", n.ID, r.ID), r.Prompt, named(r.Input, r.InputName)); err != nil {
 					return err
 				}
 			}
@@ -346,6 +354,15 @@ func (c promptCheck) nodes(nodes []Node) error {
 		}
 	}
 	return nil
+}
+
+// named gives the names a session's prompt uses for its inputs.
+func named(input []string, name func(string) string) []string {
+	out := make([]string, len(input))
+	for i, id := range input {
+		out[i] = name(id)
+	}
+	return out
 }
 
 // session checks one session's prompt against the input it declares. who names the node, and the reviewer.
