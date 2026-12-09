@@ -30,6 +30,14 @@ type Loop struct {
 	Params      map[string]Param `yaml:"params"`
 }
 
+// The bounds the flat graph puts on a loop node (graph.schema.json); a part that passes them can't be refused later
+// naming a flat node.
+const (
+	loopMinAttempts  = 1
+	loopMaxAttempts  = 10
+	loopMaxReviewers = 5
+)
+
 // LoopImplementerLeaf is the implementer whose prompt and checks the task leaf's realm gives.
 const LoopImplementerLeaf = "leaf"
 
@@ -94,6 +102,17 @@ func ParseLoop(file string, data []byte) (*Loop, error) {
 	} else if !setsField(l.Params, "reviewers") {
 		return fail("reviewers is missing: write them, or set them by a parameter")
 	}
+	for _, n := range sortedParamNames(l.Params) {
+		p := l.Params[n]
+		if p.Sets == "attempts" && p.Kind == ParamCount {
+			if *p.Max > loopMaxAttempts {
+				return fail("parameter %s of %s: max %d is above %d, the most attempts a loop may have", n, l.Name, *p.Max, loopMaxAttempts)
+			}
+			if *p.Min < loopMinAttempts {
+				return fail("parameter %s of %s: min %d is below %d, the fewest attempts a loop may have", n, l.Name, *p.Min, loopMinAttempts)
+			}
+		}
+	}
 	// A parameter's reviewers take their step's part name as id, so a default list must keep them unique.
 	for _, n := range sortedParamNames(l.Params) {
 		p := l.Params[n]
@@ -101,11 +120,14 @@ func ParseLoop(file string, data []byte) (*Loop, error) {
 			continue
 		}
 		v, _ := p.Value(p.Default)
+		if got := len(v.([]string)); got > loopMaxReviewers {
+			return fail("parameter %s of %s: its default holds %d steps, above %d, the most reviewers a loop may have", n, l.Name, got, loopMaxReviewers)
+		}
 		seen := map[string]bool{}
 		for _, s := range v.([]string) {
 			ref, _ := ParseRef(s)
 			if seen[ref.Part] {
-				return fail("parameter %s: the default reviewers hold the part %s twice, so their ids would collide", n, ref.Part)
+				return fail("parameter %s of %s: the default reviewers hold the part %s twice, so their ids would collide", n, l.Name, ref.Part)
 			}
 			seen[ref.Part] = true
 		}

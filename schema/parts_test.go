@@ -253,3 +253,32 @@ func TestParamValueNormalises(t *testing.T) {
 		}
 	}
 }
+
+func TestALoopStaysWithinTheGraphsBounds(t *testing.T) {
+	base := string(part(t, "loop.yaml"))
+	noReviewParam := strings.Split(base, "\n  reviewers:")[0]
+	six := ""
+	for _, n := range []string{"a", "b", "c", "d", "e", "f"} {
+		six += "  - {id: " + n + ", step: jormungandr/s" + n + "}\n"
+	}
+	noAttemptsParam := strings.Replace(base, "  attempts: {kind: count, default: 3, min: 1, max: 10, sets: attempts}\n", "", 1)
+	sixRefs := "jormungandr/sa, jormungandr/sb, jormungandr/sc, jormungandr/sd, jormungandr/se, jormungandr/sf"
+	cases := map[string][2]string{
+		"attempts above 10":     {strings.Replace(noAttemptsParam, "max_turns: 60", "max_turns: 60\nattempts: 11", 1), "attempts"},
+		"attempts below 1":      {strings.Replace(noAttemptsParam, "max_turns: 60", "max_turns: 60\nattempts: 0", 1), "attempts"},
+		"six reviewers written": {noReviewParam + "\nreviewers:\n" + six, "reviewers"},
+		"attempts param max 50": {strings.Replace(base, "max: 10", "max: 50", 1), "parameter attempts of implement: max 50 is above 10"},
+		"attempts param min 0":  {strings.Replace(base, "min: 1", "min: 0", 1), "parameter attempts of implement: min 0 is below 1"},
+		"six default reviewers": {noReviewParam + "\n  reviewers:\n    kind: steps\n    default: [" + sixRefs + "]\n    sets: reviewers\n", "parameter reviewers of implement: its default holds 6 steps, above 5"},
+	}
+	for name, c := range cases {
+		_, err := ParseLoop("loop.yaml", []byte(c[0]))
+		if err == nil {
+			t.Errorf("%s: want a refusal", name)
+			continue
+		}
+		if !strings.Contains(err.Error(), c[1]) {
+			t.Errorf("%s: error %q lacks %q", name, err, c[1])
+		}
+	}
+}
