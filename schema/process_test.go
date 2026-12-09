@@ -183,3 +183,37 @@ func sha(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
+
+// A library's layout is <library>/<level>/<part>, so one ref may be a step and a graph: parts are ordered by
+// (ref, level), and only an equal pair is a repeat.
+func TestAProcessMayHoldOneRefAtTwoLevels(t *testing.T) {
+	p := sampleProcess()
+	p.Params[2].Value = "10m0s"
+	p.Parts = []ProcessPart{
+		{Ref: "jormungandr/plan", Level: LevelGraph, Version: "1.0.0", Commit: c40a, SHA256: hexC},
+		{Ref: "jormungandr/plan", Level: LevelStep, Version: "1.0.0", Commit: c40a, SHA256: hexA},
+		{Ref: "voluspa/software", Level: LevelGraph, Version: "1.0.0", Commit: c40a, SHA256: hexB},
+	}
+	p.Fingerprint = ProcessFingerprint(p)
+	raw, _ := json.Marshal(p)
+	if _, err := Decode[Process](ContractProcess, raw); err != nil {
+		t.Fatalf("the same ref at graphs then steps: %v", err)
+	}
+	swapped := p
+	swapped.Parts = []ProcessPart{p.Parts[1], p.Parts[0], p.Parts[2]}
+	swapped.Fingerprint = ProcessFingerprint(swapped)
+	if swapped.Fingerprint != p.Fingerprint {
+		t.Error("the order of parts changed the fingerprint")
+	}
+	raw, _ = json.Marshal(swapped)
+	if _, err := Decode[Process](ContractProcess, raw); err == nil {
+		t.Error("the same ref at steps then graphs (out of order) was accepted")
+	}
+	same := p
+	same.Parts = []ProcessPart{p.Parts[1], p.Parts[1]}
+	same.Fingerprint = ProcessFingerprint(same)
+	raw, _ = json.Marshal(same)
+	if _, err := Decode[Process](ContractProcess, raw); err == nil {
+		t.Error("the same ref at the same level twice was accepted")
+	}
+}

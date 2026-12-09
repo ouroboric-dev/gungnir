@@ -13,7 +13,7 @@
     "local": { "type": "boolean", "description": "true when any library was read from its working folder" },
     "parts": {
       "type": "array",
-      "description": "every part the resolution read, sorted by ref",
+      "description": "every part the resolution read, sorted by ref, then level",
       "items": {
         "type": "object",
         "additionalProperties": false,

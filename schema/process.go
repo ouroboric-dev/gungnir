@@ -87,12 +87,18 @@ func ProcessFingerprint(p Process) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Check refuses what the schema cannot say: parts sorted by ref and params sorted by path, each with no repeat, a
+// Check refuses what the schema cannot say: parts sorted by (ref, level) and params sorted by path, each with no repeat (the same ref may recur at another level), a
 // commit for every part unless the record is local, and a fingerprint that is the one of the content.
 func (p *Process) Check() error {
 	for i, x := range p.Parts {
-		if i > 0 && p.Parts[i-1].Ref >= x.Ref {
-			return fmt.Errorf("parts must be sorted by ref, each once: %q follows %q", x.Ref, p.Parts[i-1].Ref)
+		if i > 0 {
+			prev := p.Parts[i-1]
+			if prev.Ref == x.Ref && prev.Level == x.Level {
+				return fmt.Errorf("part %s is listed twice at level %s", x.Ref, x.Level)
+			}
+			if prev.Ref > x.Ref || (prev.Ref == x.Ref && prev.Level > x.Level) {
+				return fmt.Errorf("parts must be sorted by ref, then level: %s %s follows %s %s", x.Ref, x.Level, prev.Ref, prev.Level)
+			}
 		}
 		if x.Commit == "" && !p.Local {
 			return fmt.Errorf("part %s has no commit, and the record is not local", x.Ref)
