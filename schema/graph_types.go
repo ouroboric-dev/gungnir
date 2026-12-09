@@ -27,26 +27,28 @@ const (
 	SourceScreens      = "screens"       // the captured pictures of the task's screens (spec §9.5), for a loop and its reviewers
 	SourceEarlierUI    = "earlier_ui"    // the screens and components of the project's earlier UI designs (spec §4.2), for a scratch agent
 	SourceRealmRules   = "realm_rules"   // the rules of the run's realms: each realm's name, version and its template's AGENTS.md (spec §4.2), for a scratch agent
+	SourceAPIContract  = "api_contract"  // the contract of the leaf the task's leaf consumes, at the commit the project records (spec §4.2), which Odin copies into the leaf
 )
 
-// loopSources are the built-in sources a loop itself produces: its findings, its check results and its change; and
-// screens, the pictures of the attempt, which only a loop and its reviewers read.
+// loopSources are the built-in sources a loop itself produces: its findings, its check results and its change;
+// screens, the pictures of the attempt, which only a loop and its reviewers read; and api_contract, a file Odin
+// writes into the loop's leaf.
 // Only a loop's implementer and reviewers read them, wherever the loop is; task is the one source that exists
 // only inside a foreach body.
-var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults, SourceScreens}
+var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults, SourceScreens, SourceAPIContract}
 
 // BuiltinSources lists the built-in sources of input, in a fixed order.
 func BuiltinSources() []string {
 	return []string{SourceBrief, SourceDecisions, SourceTask, SourceChange, SourceOpenFindings, SourceCheckResults,
 		SourceRejection, SourceRefusal, SourceRecord, SourceDate, SourceDesignInput, SourceEarlierUI, SourceScreens,
-		SourceRealmRules}
+		SourceRealmRules, SourceAPIContract}
 }
 
 // CheckTypes checks that the graph's joins type-check: every agent node, every loop (its implementer) and every
 // reviewer declares one output, a contract of Contracts(); every input is a node before it (in its scope: the
 // graph, or the nodes before a foreach and those before it in its body) that has an output, or a built-in
 // source, and is listed once; a loop returns the implementation (ygg.implement/v1) and its reviewers the review
-// (ygg.review/v1); change, open_findings and check_results are sources only for a loop and its reviewers, task only
+// (ygg.review/v1); change, open_findings, check_results, screens and api_contract are sources only for a loop and its reviewers, task only
 // inside a foreach body, record only for a node after the grade, and realm_rules only for a scratch agent; a reviews: node counts as an input; a publish node publishes a node with an
 // output, a tasks node reads a plan (ygg.plan/v1), and a gate's deviation_from names a conformance
 // (ygg.conformance/v1). The node a gate re-runs declares rejection, and the node a back_to names declares
