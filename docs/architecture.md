@@ -135,7 +135,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   node in a run whose state is neither `running` nor `unknown`; `Decode` calls it. `ygg.run-list/v1` (`RunList`)
   is the runs of one project: each entry is a run (`graph`, `graph_version`, `status`, `state`, `created`,
   `updated`, `live`) or an `error` for a folder the list cannot read, never both (`oneOf`). Both schemas hold no
-  pixel and no word of the page. A date-time is checked by a `pattern`.
+  pixel and no word of the page. A date-time is checked by a `pattern`. A builder gives an empty array, never null, for every required
+  list (a nil Go slice is written as `null`, which the schema refuses); tests hold the rule.
 - The words of the graph contract (change graph-editor, GE-T15) are in `schema/about.go`, so the page that explains
   a graph and the rules that check it have one source. `AboutKind(kind)` gives one sentence for each node kind and
   for `reviewer` (`KindReviewer`), `AboutField(key)` one for each key that `graph.schema.json` allows on a node or

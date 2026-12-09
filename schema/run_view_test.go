@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // goodRunView is a run that holds every node state, a loop, a fanout with items and shells, two tasks with nodes, a
@@ -200,5 +201,82 @@ func TestRunListSchema(t *testing.T) {
 		if err := Validate(ContractRunList, []byte(doc)); err == nil {
 			t.Errorf("%s: Validate = nil; want an error", name)
 		}
+	}
+}
+
+// emptyRunView is a view whose every required list is empty and not nil, with one node, one item, one task and one
+// unplaced name so that the nested lists are reached too.
+func emptyRunView() RunView {
+	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	return RunView{
+		Run:   RunViewHead{ID: "r", Graph: "g", GraphVersion: "1", Mode: "build", Status: "done", State: "done", Lock: "free", Created: at, Updated: at},
+		Pack:  RunViewPack{Name: "g", Version: "1", Dir: "/g", State: "same"},
+		Nodes: []RunViewNode{{ID: "n", State: "done", Runs: []RunViewRun{}, Items: []RunViewItem{{ID: "i", State: "done", Runs: []RunViewRun{}}}}},
+		Tasks: []RunViewTask{{ID: "T", Slug: "t", Title: "T", Leaf: "l", Status: "done", Nodes: []RunViewNode{}}},
+
+		Sessions: []RunViewSession{},
+		Unplaced: []RunViewUnplaced{{Name: "x", Count: 1, Lines: []RunViewLine{}}},
+	}
+}
+
+// TestRunViewEmptyLists holds the rule that a builder gives an empty list, never nil, for every required list: a nil
+// slice is written as null, and the schema refuses null.
+func TestRunViewEmptyLists(t *testing.T) {
+	encode := func(v any) string {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if err := Validate(ContractRunView, []byte(encode(emptyRunView()))); err != nil {
+		t.Errorf("a view with every list empty: Validate = %v; want nil", err)
+	}
+	if err := Validate(ContractRunView, []byte(encode(RunView{}))); err == nil {
+		t.Error("a zero RunView: Validate = nil; want an error (nil lists are null)")
+	}
+	nils := map[string]func(v *RunView){
+		"nodes":          func(v *RunView) { v.Nodes = nil },
+		"tasks":          func(v *RunView) { v.Tasks = nil },
+		"sessions":       func(v *RunView) { v.Sessions = nil },
+		"unplaced":       func(v *RunView) { v.Unplaced = nil },
+		"node runs":      func(v *RunView) { v.Nodes[0].Runs = nil },
+		"item runs":      func(v *RunView) { v.Nodes[0].Items[0].Runs = nil },
+		"task nodes":     func(v *RunView) { v.Tasks[0].Nodes = nil },
+		"unplaced lines": func(v *RunView) { v.Unplaced[0].Lines = nil },
+	}
+	for name, nilIt := range nils {
+		v := emptyRunView()
+		nilIt(&v)
+		if err := Validate(ContractRunView, []byte(encode(v))); err == nil {
+			t.Errorf("a view with nil %s: Validate = nil; want an error", name)
+		}
+	}
+}
+
+func TestRunListEmptyLists(t *testing.T) {
+	raw, _ := json.Marshal(RunList{Project: "/p", Runs: []RunListEntry{}})
+	if err := Validate(ContractRunList, raw); err != nil {
+		t.Errorf("a list with no runs: Validate = %v; want nil", err)
+	}
+	raw, _ = json.Marshal(RunList{Project: "/p"})
+	if err := Validate(ContractRunList, raw); err == nil {
+		t.Error("a list with nil runs: Validate = nil; want an error")
+	}
+}
+
+// TestRunListEntryEmptyStrings: a run whose graph_version is empty still writes the key the schema requires.
+func TestRunListEntryEmptyStrings(t *testing.T) {
+	doc := strings.Replace(goodRunList, `"graph_version": "1.0.0", "status": "running"`, `"graph_version": "", "status": "running"`, 1)
+	got, err := Decode[RunList](ContractRunList, []byte(doc))
+	if err != nil {
+		t.Fatalf("Decode(empty graph_version) = %v", err)
+	}
+	out, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(ContractRunList, out); err != nil {
+		t.Errorf("the re-encoded list with an empty graph_version: Validate = %v; want nil (%s)", err, out)
 	}
 }

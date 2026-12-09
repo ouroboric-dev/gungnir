@@ -10,6 +10,7 @@ import (
 // RunView is one run as the graph editor's page shows it (ygg.run-view/v1): the run's top line, the pack it
 // pinned, the state of each node and task, what runs now, the gate it waits at and the names with no place. It
 // holds no pixel and no word of the page.
+// A builder gives an empty list, never nil, for every required list: a nil slice is written as null, which the schema refuses.
 type RunView struct {
 	Run        RunViewHead       `json:"run"`
 	Pack       RunViewPack       `json:"pack"`
@@ -241,19 +242,21 @@ func (v RunView) Check() error {
 }
 
 // RunList is the runs of one project (ygg.run-list/v1).
+// A builder gives an empty list, never nil, for every required list: a nil slice is written as null, which the schema refuses.
 type RunList struct {
 	Project string         `json:"project"` // the project's folder, absolute
 	Runs    []RunListEntry `json:"runs"`
 }
 
-// RunListEntry is a run folder: the run's fields, or Error for a folder the list cannot read. Created, Updated and
-// Live are pointers so that a false Live is written.
+// RunListEntry is a run folder: the run's fields, or Error for a folder the list cannot read. Every field but ID and Error
+// is a pointer, so that an empty string or a false Live is still written: the schema requires each of them in an
+// entry that is a run.
 type RunListEntry struct {
 	ID           string     `json:"id"`
-	Graph        string     `json:"graph,omitempty"`
-	GraphVersion string     `json:"graph_version,omitempty"`
-	Status       string     `json:"status,omitempty"`
-	State        string     `json:"state,omitempty"`
+	Graph        *string    `json:"graph,omitempty"`
+	GraphVersion *string    `json:"graph_version,omitempty"`
+	Status       *string    `json:"status,omitempty"`
+	State        *string    `json:"state,omitempty"`
 	Created      *time.Time `json:"created,omitempty"`
 	Updated      *time.Time `json:"updated,omitempty"`
 	Live         *bool      `json:"live,omitempty"`
