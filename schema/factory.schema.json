@@ -64,6 +64,25 @@
       "required": ["dir"],
       "properties": { "dir": { "type": "string", "minLength": 1, "description": "an absolute folder with one checkout of each realm leaf, so a leaf pinned to midgard-react finds <dir>/midgard-react" } }
     },
+    "libraries": {
+      "type": "object",
+      "description": "the process libraries, by library name (which must equal the library's library.yaml name); each is a git folder",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dir"],
+        "properties": {
+          "dir": { "type": "string", "minLength": 1, "description": "a clean absolute folder, not the root" },
+          "writable": { "type": "boolean", "description": "what the graph editor may write" }
+        }
+      }
+    },
+    "params": {
+      "type": "object",
+      "description": "parameter values by graph ref (<library>/<graph>); the resolver checks each against the graph's declared parameters",
+      "additionalProperties": { "type": "object" }
+    },
+    "default_graph": { "type": "string", "description": "a graph ref, <library>/<graph>" },
     "graphs": {
       "type": "object",
       "additionalProperties": false,
