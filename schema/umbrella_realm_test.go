@@ -152,3 +152,43 @@ func TestAnUmbrellaWithATopLevelRealmIsRefusedWithTheWayToPinAGraph(t *testing.T
 		t.Errorf("a leaf's realm = %v, want it to load", err)
 	}
 }
+
+func TestAnUmbrellaPinsLibrariesAtCommits(t *testing.T) {
+	const head = "owner: ouroboric-dev\nvisibility: private\n"
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	u, err := ParseUmbrella("umbrella.yaml", []byte(head+"libraries:\n  voluspa: "+sha+"\n  mine: "+sha+"\n"))
+	if err != nil {
+		t.Fatalf("ParseUmbrella() = %v", err)
+	}
+	if u.Libraries["voluspa"] != sha || len(u.Libraries) != 2 {
+		t.Errorf("Libraries = %v", u.Libraries)
+	}
+	if u, err := ParseUmbrella("umbrella.yaml", []byte(head)); err != nil || u.Libraries != nil {
+		t.Errorf("an umbrella with no libraries = %+v, %v", u, err)
+	}
+	for name, c := range map[string]struct{ y, want string }{
+		"a graph and libraries": {"graph: software\ngraph_version: 0.1.0\nlibraries:\n  voluspa: " + sha + "\n", "a project is built with a graph pack or with libraries, not both"},
+		"a bad library name":    {"libraries:\n  Voluspa: " + sha + "\n", "Voluspa"},
+		"a short commit":        {"libraries:\n  voluspa: 0123abc\n", "voluspa"},
+		"an upper-case commit":  {"libraries:\n  voluspa: " + strings.ToUpper(sha) + "\n", "voluspa"},
+		"a non-hex commit":      {"libraries:\n  voluspa: " + strings.Repeat("g", 40) + "\n", "voluspa"},
+		"a tag":                 {"libraries:\n  voluspa: v1.0.0\n", "voluspa"},
+	} {
+		_, err := ParseUmbrella("umbrella.yaml", []byte(head+c.y))
+		if err == nil {
+			t.Errorf("%s: ParseUmbrella() = nil error", name)
+		} else if !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want it to name %q", name, err, c.want)
+		}
+	}
+	// Odin writes the file: libraries round-trip, and an empty map is left out.
+	dir := t.TempDir()
+	u.Libraries = map[string]string{"voluspa": sha}
+	if err := u.Save(dir); err != nil {
+		t.Fatalf("Save() = %v", err)
+	}
+	back, err := LoadUmbrella(dir)
+	if err != nil || back.Libraries["voluspa"] != sha {
+		t.Errorf("round trip = %+v, %v", back, err)
+	}
+}

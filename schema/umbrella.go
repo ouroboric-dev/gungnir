@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/ouroboric-dev/gungnir"
@@ -23,9 +24,12 @@ type Umbrella struct {
 	GraphVersion string `yaml:"graph_version,omitempty"`
 	// Runtime and RuntimeVersion pin the one runtime realm that provides the project's services, such
 	// as niflheim-local at 0.1.0. Both are set, or neither.
-	Runtime        string           `yaml:"runtime,omitempty"`
-	RuntimeVersion string           `yaml:"runtime_version,omitempty"`
-	Children       map[string]Child `yaml:"children,omitempty"` // path relative to the umbrella: child
+	Runtime        string `yaml:"runtime,omitempty"`
+	RuntimeVersion string `yaml:"runtime_version,omitempty"`
+	// Libraries pins each process library at a commit: library name -> 40 lower-case hex. It is not set
+	// together with Graph.
+	Libraries map[string]string `yaml:"libraries,omitempty"`
+	Children  map[string]Child  `yaml:"children,omitempty"` // path relative to the umbrella: child
 }
 
 // ChildKind is what a child node is.
@@ -121,6 +125,9 @@ func (u *Umbrella) checkRealms(file string) error {
 	if err := checkRuntimePin(file, u.Runtime, u.RuntimeVersion); err != nil {
 		return err
 	}
+	if err := u.checkLibraries(file); err != nil {
+		return err
+	}
 	for _, p := range u.Paths() {
 		c := u.Children[p]
 		if err := checkPin(file, "child "+p, c.Realm, c.RealmVersion); err != nil {
@@ -205,6 +212,28 @@ func checkGraphPin(file, graph, version string) error {
 	}
 	return nil
 }
+
+// checkLibraries checks that each library pin is a library name at a 40 lower-case hex commit, and that
+// the umbrella does not also pin a graph pack.
+func (u *Umbrella) checkLibraries(file string) error {
+	if len(u.Libraries) == 0 {
+		return nil
+	}
+	if u.Graph != "" {
+		return fmt.Errorf("%s: the umbrella pins graph %q and libraries: a project is built with a graph pack or with libraries, not both", file, u.Graph)
+	}
+	for _, name := range sortedKeys(u.Libraries) {
+		switch c := u.Libraries[name]; {
+		case !gungnir.ValidRealm(name):
+			return fmt.Errorf("%s: the umbrella: libraries.%s: %q is not a library name (lower case words joined by dashes)", file, name, name)
+		case !commitHex.MatchString(c):
+			return fmt.Errorf("%s: the umbrella: libraries.%s: %q is not a commit (40 lower-case hex digits)", file, name, c)
+		}
+	}
+	return nil
+}
+
+var commitHex = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // checkRuntimePin checks that a runtime realm and its version are both set or both empty, and well formed.
 func checkRuntimePin(file, runtime, version string) error {

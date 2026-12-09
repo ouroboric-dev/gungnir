@@ -26,6 +26,18 @@ type Factory struct {
 	Graphs  *Graphs                 `yaml:"graphs"` // where the graph packs are, so --graph can name one
 	Models  *Models                 `yaml:"models"` // the model list of the local models; required when a role names local/<name>
 	Grader  *Grader                 `yaml:"grader"` // where the benchmark tasks and the hidden suites are, and the limits of a grading run (spec §11)
+	// Libraries names the process libraries (git folders) by library name; the name MUST equal the library.yaml's.
+	Libraries map[string]LibraryDir `yaml:"libraries"`
+	// Params gives parameter values by graph ref, such as voluspa/software. The resolver checks each value
+	// against the parameters the graph declares.
+	Params       map[string]map[string]any `yaml:"params"`
+	DefaultGraph string                    `yaml:"default_graph"` // a graph ref; the run's graph when --graph is not given (slice 2)
+}
+
+// LibraryDir says where a process library is and whether the graph editor may write to it.
+type LibraryDir struct {
+	Dir      string `yaml:"dir"`      // a clean, absolute folder, not the root
+	Writable bool   `yaml:"writable"` // what the graph editor may write (slice 3)
 }
 
 // Models says where the operator's list of local models is (local-models spec §3.1).
@@ -379,6 +391,9 @@ func (f *Factory) checkSandbox() error {
 	if g := f.Graphs; g != nil && (!filepath.IsAbs(g.Dir) || filepath.Clean(g.Dir) != g.Dir || g.Dir == "/") {
 		return fmt.Errorf("graphs.dir %q must be a clean, absolute path, and not the root", g.Dir)
 	}
+	if err := f.checkLibraries(); err != nil {
+		return err
+	}
 	if g := f.Grader; g != nil {
 		if err := g.check(); err != nil {
 			return err
@@ -465,6 +480,31 @@ func (f *Factory) checkInactivity() error {
 		d, err := time.ParseDuration(v)
 		if err != nil || d < minInactivity || d > maxInactivity {
 			return fmt.Errorf("roles.%s.inactivity must be a duration between 30s and 1h, got %q", name, v)
+		}
+	}
+	return nil
+}
+
+// checkLibraries refuses a library with a name that is not a library name or a dir that is not clean, absolute and
+// not the root, a params key or a default_graph that is not a graph ref. The kinds of the values in params are
+// the resolver's to check, against the parameters the graph declares.
+func (f *Factory) checkLibraries() error {
+	for _, name := range sortedKeys(f.Libraries) {
+		if !gungnir.ValidRealm(name) {
+			return fmt.Errorf("libraries.%s: %q is not a library name (lower case words joined by dashes)", name, name)
+		}
+		if d := f.Libraries[name].Dir; !filepath.IsAbs(d) || filepath.Clean(d) != d || d == "/" {
+			return fmt.Errorf("libraries.%s.dir %q must be a clean, absolute path, and not the root", name, d)
+		}
+	}
+	for _, ref := range sortedKeys(f.Params) {
+		if _, err := ParseRef(ref); err != nil {
+			return fmt.Errorf("params key %q is not a graph reference: %w", ref, err)
+		}
+	}
+	if g := f.DefaultGraph; g != "" {
+		if _, err := ParseRef(g); err != nil {
+			return fmt.Errorf("default_graph %q is not a graph reference: %w", g, err)
 		}
 	}
 	return nil
