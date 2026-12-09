@@ -44,6 +44,7 @@ const (
 	ContractGraphStore  Contract = "ygg.graph-store/v1"
 	ContractRunView     Contract = "ygg.run-view/v1"
 	ContractRunList     Contract = "ygg.run-list/v1"
+	ContractProcess     Contract = "ygg.process/v1"
 )
 
 // schemaNames maps each contract to its embedded schema file.
@@ -69,6 +70,7 @@ var schemaNames = map[Contract]string{
 	ContractGraphStore:  "graph-store.schema.json",
 	ContractRunView:     "run-view.schema.json",
 	ContractRunList:     "run-list.schema.json",
+	ContractProcess:     "process.schema.json",
 }
 
 // Contracts lists every contract, in a fixed order.
@@ -77,7 +79,7 @@ func Contracts() []Contract {
 		ContractDesign, ContractSpec, ContractConformance, ContractPlan, ContractReuseReview, ContractReview,
 		ContractImplement, ContractCheck, ContractRetro, ContractUI, ContractUIOutline, ContractUIRecipes, ContractUIScreen, ContractUIReview,
 		ContractDecisions, ContractJudgement, ContractRecord,
-		ContractGraphView, ContractGraphStore, ContractRunView, ContractRunList,
+		ContractGraphView, ContractGraphStore, ContractRunView, ContractRunList, ContractProcess,
 	}
 }
 
