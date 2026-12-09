@@ -55,19 +55,23 @@ type PartNode struct {
 var partNodeOwn = []string{"nodes", "step", "loop", "graph", "with", "bind"}
 
 // UnmarshalYAML decodes the keys partNodeOwn names into the PartNode's own fields, and every other key, strictly,
-// into the embedded Node.
+// into the embedded Node. Merge keys (<<) are expanded first (mergeKeys), so a merged key is split like a written one.
 func (n *PartNode) UnmarshalYAML(v *yaml.Node) error {
 	if v.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: a node is a mapping", v.Line)
 	}
+	pairs, err := mergeKeys(v)
+	if err != nil {
+		return err
+	}
 	own := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	node := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	for i := 0; i+1 < len(v.Content); i += 2 {
+	for i := 0; i+1 < len(pairs); i += 2 {
 		to := node
-		if slices.Contains(partNodeOwn, v.Content[i].Value) {
+		if slices.Contains(partNodeOwn, pairs[i].Value) {
 			to = own
 		}
-		to.Content = append(to.Content, v.Content[i], v.Content[i+1])
+		to.Content = append(to.Content, pairs[i], pairs[i+1])
 	}
 	var fields struct {
 		Body  []PartNode        `yaml:"nodes"`
@@ -93,6 +97,49 @@ func (n *PartNode) UnmarshalYAML(v *yaml.Node) error {
 	}
 	n.Body, n.Step, n.Loop, n.Graph, n.With, n.Bind = fields.Body, fields.Step, fields.Loop, fields.Graph, fields.With, fields.Bind
 	return nil
+}
+
+// mergeKeys returns the key and value pairs of a mapping with its merge keys (<<) expanded as yaml.v3 decodes them:
+// a key the mapping writes wins over a merged one, a map earlier in a merged list wins over a later one, and a merged
+// map's own merge keys are expanded too. The pairs are the document's nodes, so their lines stay right.
+func mergeKeys(v *yaml.Node) ([]*yaml.Node, error) {
+	var out, merges []*yaml.Node
+	seen := map[string]bool{}
+	for i := 0; i+1 < len(v.Content); i += 2 {
+		k := v.Content[i]
+		// As yaml.v3's isMerge: a plain <<, not a quoted one.
+		if k.Kind == yaml.ScalarNode && k.Value == "<<" && (k.Tag == "" || k.Tag == "!" || k.Tag == "!!merge" || k.Tag == "tag:yaml.org,2002:merge") {
+			merges = append(merges, v.Content[i+1])
+			continue
+		}
+		seen[k.Value] = true
+		out = append(out, k, v.Content[i+1])
+	}
+	for _, m := range merges {
+		maps := []*yaml.Node{m}
+		if m.Kind == yaml.SequenceNode {
+			maps = m.Content
+		}
+		for _, e := range maps {
+			if e.Kind == yaml.AliasNode {
+				e = e.Alias
+			}
+			if e.Kind != yaml.MappingNode {
+				return nil, fmt.Errorf("line %d: a merge key (<<) merges a map, or a list of maps", m.Line)
+			}
+			pairs, err := mergeKeys(e)
+			if err != nil {
+				return nil, err
+			}
+			for i := 0; i+1 < len(pairs); i += 2 {
+				if !seen[pairs[i].Value] {
+					seen[pairs[i].Value] = true
+					out = append(out, pairs[i], pairs[i+1])
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 // unalias returns a copy of v with every alias replaced by a copy of what it names, and no anchors.

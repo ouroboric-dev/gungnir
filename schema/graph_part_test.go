@@ -591,3 +591,63 @@ func TestAGraphPartsContainersAreSchemaTwos(t *testing.T) {
 		}
 	}
 }
+
+// TestAGraphPartReadsMergeKeysAsSchemaTwo: a YAML merge key (<<) reads as schema 2 reads it (explicit keys win, an
+// earlier map of a list wins over a later one, merges nest), and what it merges in goes through the same split and
+// checks as a written key: a merged body is the PartNode's.
+func TestAGraphPartReadsMergeKeysAsSchemaTwo(t *testing.T) {
+	merged := partHead + `nodes:
+  - &agent
+    id: a
+    kind: agent
+    role: planner
+    prompt: p.md
+    output: ygg.design/v1
+  - <<: [*agent, {role: reviewer, max_turns: 3}]
+    id: b
+    prompt: q.md
+  - id: each
+    <<: {kind: foreach, over: tasks, nodes: [{<<: {<<: {timeout: 5m}, kind: exec, run: [make]}, id: run-it}]}
+  - <<: {step: jormungandr/plan, with: {turns: 3}}
+    id: s
+`
+	p, err := ParseGraphPart("graph.yaml", []byte(merged))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Nodes) != 4 || len(p.Nodes[2].Body) != 1 {
+		t.Fatalf("nodes = %+v", p.Nodes)
+	}
+	var embedded func(nodes []PartNode)
+	embedded = func(nodes []PartNode) {
+		for _, n := range nodes {
+			if n.Node.Body != nil {
+				t.Errorf("node %s: the embedded Node.Body holds %d nodes", n.ID, len(n.Node.Body))
+			}
+			embedded(n.Body)
+		}
+	}
+	embedded(p.Nodes)
+	if got, want := inlineAll(t, p.Nodes[:3]), legacyNodes(t, []byte(merged))[:3]; !reflect.DeepEqual(got, want) {
+		t.Errorf("the merged nodes differ from schema 2's:\n got %+v\nwant %+v", got, want)
+	}
+	if b := p.Nodes[1]; b.Role != "planner" || b.MaxTurns != 3 || b.Prompt != "q.md" || b.Output != "ygg.design/v1" {
+		t.Errorf("node b = %+v", b)
+	}
+	if lv, ref, ok := p.Nodes[3].Use(); !ok || lv != LevelStep || ref.Part != "plan" || p.Nodes[3].With["turns"] != 3 {
+		t.Errorf("the merged use = %+v", p.Nodes[3])
+	}
+
+	for name, c := range map[string]struct{ nodes, want string }{
+		"a merged body's reserved id": {"  - <<: {kind: foreach, over: tasks, nodes: [{id: p--q, kind: exec, run: [make]}]}\n    id: c\n", "reserved for includes"},
+		"a merged body's id twice":    {"  - id: a\n    kind: grade\n  - <<: {kind: foreach, over: tasks, nodes: [{id: a, kind: exec, run: [make]}]}\n    id: c\n", `"a" is used twice`},
+		"a merged key on a use":       {"  - <<: {step: jormungandr/plan, prompt: x.md}\n    id: s\n", "the key prompt is not a key of a use"},
+		"a merged prompt outside":     {"  - <<: {kind: agent, role: r, prompt: ../p.md, output: ygg.design/v1}\n    id: a\n", "must be a path inside"},
+	} {
+		_, err := ParseGraphPart("graph.yaml", []byte(partHead+"nodes:\n"+c.nodes))
+		refuses(t, err, "graph.yaml", "graph test", c.want)
+		if t.Failed() {
+			t.Fatalf("%s", name)
+		}
+	}
+}
