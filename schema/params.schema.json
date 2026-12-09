@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/params.schema.json",
+  "title": "params",
+  "description": "The params of a part: each names a field a use may set, with a kind, a default and the field it sets. What a parameter may set is checked by the part's parser.",
+  "type": "object",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "$ref": "#/$defs/param" }
+    },
+    "param": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "default", "sets"],
+      "properties": {
+        "kind": { "enum": ["count", "duration", "tokens", "role", "switch", "step", "steps", "loop", "graph"] },
+        "default": {},
+        "min": { "type": "integer" },
+        "max": { "type": "integer" },
+        "sets": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

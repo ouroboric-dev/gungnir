@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/step.schema.json",
+  "title": "step.yaml",
+  "description": "A step: an agent node without its place in a graph (id, repo). Its fields are an agent node's.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "version", "prompt", "input", "output"],
+  "properties": {
+    "name": { "$ref": "#/$defs/id" },
+    "version": { "$ref": "#/$defs/version" },
+    "role": { "$ref": "#/$defs/id" },
+    "prompt": { "type": "string", "minLength": 1 },
+    "scratch": { "type": "boolean" },
+    "read_only": { "type": "boolean" },
+    "when": { "const": "ui-realm", "description": "the step runs only when the spec among its inputs names a leaf of a UI realm" },
+    "input": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "names: a built-in source, or a name the use site binds to a node" },
+    "output": { "type": "string", "minLength": 1, "description": "the one contract the session returns; ParseStep checks it" },
+    "skills": { "type": "array", "items": { "$ref": "#/$defs/id" }, "uniqueItems": true },
+    "max_turns": { "type": "integer", "minimum": 1 },
+    "max_tokens": { "type": "integer", "minimum": 0 },
+    "timeout": { "$ref": "#/$defs/duration" },
+    "params": { "$ref": "params.schema.json#/$defs/params" }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "duration": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$" }
+  }
+}

@@ -1,0 +1,13 @@
+name: plan
+version: 1.0.0
+role: planner
+prompt: prompt.md
+scratch: true
+when: ui-realm
+input: [spec, design, decisions, rejection, refusal, date]
+output: ygg.plan/v1
+skills: [ponytail-review]
+max_tokens: 0
+params:
+  turns: {kind: count, default: 40, min: 1, max: 80, sets: max_turns}
+  limit: {kind: duration, default: 30m, sets: timeout}
