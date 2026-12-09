@@ -167,7 +167,13 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   file, a symbolic link or a file that is not regular, a manifest above 1 MiB, and more than 5000 files or 64 MiB read from a
   library (Odin's realm limits). It parses its output back with `ParseGraph` and checks the prompts with
   `Graph.CheckPromptFiles` (`CheckPrompts` on files in memory), naming the part each refused node comes from. It imports
-  only Gungnir, the standard library and yaml.v3. Graph uses (includes) and graph parameters are not resolved yet.
+  only Gungnir, the standard library and yaml.v3. A graph use (an include, PL-T07) adds the included graph's nodes, with
+  ids `<use id>--<id>` when the use has an id and their own ids when it has none; every reference inside is renamed the
+  same way, and `input_names` keeps the names the prompts use. An included graph reads its `inputs` (bound at the use)
+  and the built-in sources; the including graph reads only its `outputs`, by their resolved ids. `back_to`, `reruns`,
+  `reviews`, `deviation_from`, `from` and `over` stay inside their part. It refuses an include cycle (with the chain),
+  a top graph with `inputs` or `outputs`, and two nodes of one resolved id (naming both sources). `Record.Sources` maps
+  each resolved id and each reviewer's session key to its chain of parts. Graph parameters are not resolved yet.
 - The words of the graph contract (change graph-editor, GE-T15) are in `schema/about.go`, so the page that explains
   a graph and the rules that check it have one source. `AboutKind(kind)` gives one sentence for each node kind and
   for `reviewer` (`KindReviewer`), `AboutField(key)` one for each key that `graph.schema.json` allows on a node or
