@@ -65,3 +65,21 @@ func TestBindRunsInThatEnvironment(t *testing.T) {
 		t.Error("an empty command validated")
 	}
 }
+
+// A reviewer's sandbox mounts its leaf read-only (change reviewers-side-by-side). A scratch sandbox is a workspace its
+// session writes, so it can't be read-only.
+func TestASandboxSpecCanBeReadOnlyButNotAScratchOne(t *testing.T) {
+	s := validSpec()
+	s.ReadOnly = true
+	if err := s.Validate(); err != nil {
+		t.Fatalf("a read-only leaf's spec: %v", err)
+	}
+	scratch := SandboxSpec{Run: s.Run, Name: "scratch/plan", Parent: "/work/run", Leaf: "/work/run/scratch/plan", Scratch: true, ReadOnly: true}
+	if err := scratch.Validate(); err == nil {
+		t.Error("a read-only scratch spec validated")
+	}
+	scratch.ReadOnly = false
+	if err := scratch.Validate(); err != nil {
+		t.Errorf("the same scratch spec, not read-only: %v", err)
+	}
+}

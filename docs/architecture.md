@@ -72,7 +72,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   and defines `features.json`, which Odin alone writes.
 - Describes a sandbox (`SandboxSpec`): the leaf or scratch folder it holds, the stack layer of the
   leaf's realm, and the services it starts beside the work container (each with an optional command, for
-  an image that does nothing without one).
+  an image that does nothing without one). A leaf's sandbox may be read-only (`ReadOnly`): a loop's reviewer
+  reads the leaf in a sandbox of its own (change reviewers-side-by-side); a scratch folder never is.
 - Says what a realm's stack is (change realm-content): an image pinned by digest, or a build context in
   the realm, whose files (and the stage built, its `target`) are hashed into the local tag of the image `ygg sandbox build` builds from it.
   A realm may name a second stack for the acceptance checks that run on a snapshot of the whole project.
