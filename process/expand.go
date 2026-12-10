@@ -93,8 +93,14 @@ func (x *expander) expand(f *frame, nodes []schema.PartNode, sc scope, at string
 				err = setFields(&flat, n.Node, n.ID, here)
 			}
 		case lv == schema.LevelStep || lv == schema.LevelLoop:
-			if len(below) > 0 {
-				return nil, below[0].fail("node %s is a use of %s %s, which holds no nodes", n.ID, singular(lv), ref)
+			// Past a use of a loop, a path may name one of its reviewers, then a parameter of its step: no more.
+			for _, r := range below {
+				switch {
+				case lv == schema.LevelStep:
+					return nil, r.fail("node %s is a use of %s %s, which holds no nodes", n.ID, singular(lv), ref)
+				case len(r.path) > 1:
+					return nil, r.fail("node %s is a use of %s %s, which holds no nodes: past it, a path names one of its reviewers, then a parameter of that reviewer's step", n.ID, singular(lv), ref)
+				}
 			}
 			var giv map[string]given
 			if ref, giv, err = useGiven(fmt.Sprintf("%s: node %s (%s %s)", f.g, n.ID, singular(lv), ref), n, lv, ref, here); err != nil {
@@ -103,7 +109,7 @@ func (x *expander) expand(f *frame, nodes []schema.PartNode, sc scope, at string
 			if lv == schema.LevelStep {
 				flat, err = x.stepUse(f, n, ref, sc, giv, flatPath(at, n.ID))
 			} else {
-				flat, err = x.loopUse(f, n, ref, sc, giv, flatPath(at, n.ID))
+				flat, err = x.loopUse(f, n, ref, sc, giv, below, flatPath(at, n.ID))
 			}
 		default:
 			who := fmt.Sprintf("%s: the use of graph %s", f.g, ref)
@@ -388,8 +394,9 @@ func (x *expander) stepUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 // loopUse returns the loop node a use of a loop becomes: the loop's fields and its reviewers from their steps, with
 // the use's id and repo. An implementer: leaf gives realm: leaf, the task leaf's realm giving the prompt and the
 // checks. Its parameters take their values from giv; at is the use's path in the process record, and a reviewer's
-// step's parameters are recorded under the reviewer's id below it.
-func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope, giv map[string]given, at string) (schema.Node, error) {
+// step's parameters are recorded under the reviewer's id below it. below are the graph parameters that go on past the
+// use, each to a reviewer's id and a parameter of its step (reviewerGiven).
+func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope, giv map[string]given, below []reach, at string) (schema.Node, error) {
 	who := fmt.Sprintf("%s: node %s (loop %s)", f.g, n.ID, ref)
 	fail := func(err error) (schema.Node, error) { return schema.Node{}, fmt.Errorf("%s: %w", who, err) }
 	lp, err := x.part(f.g, ref, schema.LevelLoop)
@@ -399,6 +406,19 @@ func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 	l, err := x.loop(lp, giv, at)
 	if err != nil {
 		return fail(err)
+	}
+	own, err := ownReviewers(lp)
+	if err != nil {
+		return fail(err)
+	}
+	held := make([]string, len(l.Reviewers))
+	for i, r := range l.Reviewers {
+		held[i] = r.ID
+	}
+	// The refusal of a reviewer id is the delta's message as it stands: it names the loop by its path.
+	rgiv, err := reviewerGiven(below, own, held, at)
+	if err != nil {
+		return schema.Node{}, err
 	}
 	type reviewer struct {
 		id     string
@@ -417,7 +437,7 @@ func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 		if err != nil {
 			return fail(fmt.Errorf("reviewer %s: %w", r.ID, err))
 		}
-		st, prompt, err := x.step(s, nil, flatPath(at, r.ID))
+		st, prompt, err := x.step(s, rgiv[r.ID], flatPath(at, r.ID))
 		if err != nil {
 			return fail(fmt.Errorf("reviewer %s: %w", r.ID, err))
 		}
@@ -524,6 +544,34 @@ func (x *expander) loop(lp *part, giv map[string]given, at string) (schema.Loop,
 		return l, fmt.Errorf("implementer %s: a loop whose implementer is a step is not resolved yet; a loop resolves with implementer: %s, the task leaf's realm giving its prompt and checks", ref, schema.LoopImplementerLeaf)
 	}
 	return l, nil
+}
+
+// ownReviewers returns the ids of the loop's own reviewers (spec §3.5): its written reviewers, and the reviewers its
+// parameter of kind steps gives by default, each id its step's part name (schema.ReviewersFromSteps).
+func ownReviewers(lp *part) ([]string, error) {
+	var ids []string
+	for _, r := range lp.loop.Reviewers {
+		ids = append(ids, r.ID)
+	}
+	for _, name := range slices.Sorted(maps.Keys(lp.loop.Params)) {
+		prm := lp.loop.Params[name]
+		if prm.Sets != "reviewers" {
+			continue
+		}
+		v, err := prm.Value(prm.Default)
+		if err == nil {
+			var rs []schema.LoopReviewer
+			if rs, err = schema.ReviewersFromSteps(v.([]string)); err == nil {
+				for _, r := range rs {
+					ids = append(ids, r.ID)
+				}
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("parameter %s of %s, its default: %w", name, lp, err)
+		}
+	}
+	return ids, nil
 }
 
 // reviewerStep checks that a step may be a loop's reviewer (spec §3.2): it returns the review, and runs neither in a
