@@ -28,7 +28,7 @@ type SandboxSpec struct {
 	Run    string   // the run's id; it labels the sandbox, so doctor can find leftovers
 	Name   string   // the leaf's path from the project, such as "repos/app"
 	Parent string   // the leaf's parent umbrella: the sandbox mirrors its layout
-	Leaf   string   // the leaf's working copy: mounted read-write
+	Leaf   string   // the leaf's working copy: mounted read-write, unless ReadOnly
 	GitDir string   // the leaf's git dir, inside Parent/.git/modules: mounted read-only; empty for a scratch folder
 	Egress []string // host names the firewall opens on port 443, besides DNS
 	// Stack is the image of the stack layer of the realm that provides this leaf: pinned by digest, or the
@@ -41,6 +41,9 @@ type SandboxSpec struct {
 	// Scratch makes the sandbox hold one plain folder, not a leaf: a planner's workspace (spec §3.3).
 	// It has no git dir.
 	Scratch bool
+	// ReadOnly mounts the leaf's working copy read-only too: the sandbox of a loop's reviewer, which reads the leaf
+	// and writes nothing in it (change reviewers-side-by-side). A scratch folder is a workspace, never read-only.
+	ReadOnly bool
 	// Models is the shared model server the sandbox reaches over an internal network, or nil for none
 	// (local-models spec §3.6).
 	Models *ModelServer
@@ -113,6 +116,8 @@ func (s SandboxSpec) Validate() error {
 	switch {
 	case s.Scratch && s.GitDir != "":
 		errs = append(errs, fmt.Errorf("a scratch sandbox holds no git dir, but %q is given", s.GitDir))
+	case s.Scratch && s.ReadOnly:
+		errs = append(errs, errors.New("a scratch sandbox is a workspace its session writes: it can't be read-only"))
 	case !s.Scratch:
 		paths["git dir"] = s.GitDir
 	}
