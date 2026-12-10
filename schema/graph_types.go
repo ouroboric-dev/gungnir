@@ -2,8 +2,10 @@ package schema
 
 import (
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -311,6 +313,23 @@ var backticked = regexp.MustCompile("`([^`\n]+)`")
 // path outside dir, or a prompt file that cannot be read, is refused. The error names the graph file, the node
 // (and the reviewer), the prompt and the input.
 func (g *Graph) CheckPrompts(dir string) error {
+	return g.checkPrompts(func(prompt string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, prompt)) })
+}
+
+// CheckPromptFiles is CheckPrompts on prompts held in memory: files maps a path of the pack, with slashes, to the
+// prompt's bytes. A prompt path names the entry of its clean slash form.
+func (g *Graph) CheckPromptFiles(files map[string][]byte) error {
+	return g.checkPrompts(func(prompt string) ([]byte, error) {
+		p := path.Clean(filepath.ToSlash(prompt))
+		if b, ok := files[p]; ok {
+			return b, nil
+		}
+		return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
+	})
+}
+
+// checkPrompts is CheckPrompts with read giving the bytes of a prompt path, which is local.
+func (g *Graph) checkPrompts(read func(prompt string) ([]byte, error)) error {
 	var outputs []string
 	for _, n := range g.allNodes() {
 		if n.Output != "" {
@@ -328,7 +347,7 @@ func (g *Graph) CheckPrompts(dir string) error {
 			outputs = append(outputs, slices.Collect(maps.Values(r.InputNames))...)
 		}
 	}
-	c := promptCheck{file: file, dir: dir, outputs: outputs}
+	c := promptCheck{file: file, read: read, outputs: outputs}
 	return c.nodes(g.Nodes)
 }
 
@@ -347,8 +366,9 @@ func (g *Graph) allNodes() []Node {
 }
 
 type promptCheck struct {
-	file, dir string
-	outputs   []string
+	file    string
+	read    func(prompt string) ([]byte, error)
+	outputs []string
 }
 
 func (c promptCheck) nodes(nodes []Node) error {
@@ -391,7 +411,7 @@ func (c promptCheck) session(who, prompt string, input []string) error {
 	if !filepath.IsLocal(prompt) {
 		return fmt.Errorf("%s: %s: prompt %q must be a path inside the pack", c.file, who, prompt)
 	}
-	data, err := os.ReadFile(filepath.Join(c.dir, prompt))
+	data, err := c.read(prompt)
 	if err != nil {
 		return fmt.Errorf("%s: %s: %s cannot be read: %w", c.file, who, prompt, err)
 	}

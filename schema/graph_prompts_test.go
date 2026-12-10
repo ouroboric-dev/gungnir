@@ -139,6 +139,31 @@ func TestCheckPromptsSkipsASessionWithoutAPrompt(t *testing.T) {
 	}
 }
 
+// CheckPromptFiles is CheckPrompts on prompts held in memory, by their path in the pack: the resolver's Files.
+func TestCheckPromptFilesReadsPromptsFromMemory(t *testing.T) {
+	g, err := ParseGraph("graph.yaml", typed(promptNodes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{"prompts/design.md": []byte("Work from the `brief`."), "prompts/spec.md": []byte("`brief` `design`")}
+	if err := g.CheckPromptFiles(files); err != nil {
+		t.Errorf("CheckPromptFiles() = %v, want nil", err)
+	}
+	files["prompts/spec.md"] = []byte("Read the `brief` and the `design`, then `decisions`.")
+	want := "graph.yaml: node spec: prompts/spec.md names the input `decisions`, which the session does not declare"
+	if err := g.CheckPromptFiles(files); err == nil || err.Error() != want {
+		t.Errorf("CheckPromptFiles() = %v, want %q", err, want)
+	}
+	delete(files, "prompts/spec.md")
+	if err := g.CheckPromptFiles(files); err == nil || !strings.Contains(err.Error(), "node spec: prompts/spec.md cannot be read") {
+		t.Errorf("CheckPromptFiles() = %v, want the missing prompts/spec.md named", err)
+	}
+	outside := &Graph{Nodes: []Node{{ID: "design", Kind: KindAgent, Prompt: "../outside.md", Output: string(ContractDesign)}}}
+	if err := outside.CheckPromptFiles(map[string][]byte{"../outside.md": nil}); err == nil || !strings.Contains(err.Error(), "must be a path inside the pack") {
+		t.Errorf("CheckPromptFiles() = %v, want the path refused", err)
+	}
+}
+
 func TestCheckPromptsRefusesAPathOutsideThePack(t *testing.T) {
 	g := &Graph{Nodes: []Node{{ID: "design", Kind: KindAgent, Prompt: "../outside.md", Output: string(ContractDesign)}}}
 	err := g.CheckPrompts(t.TempDir())

@@ -159,6 +159,15 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `ProcessFingerprint` hashes the sorted `part` lines, the sorted `param` lines (value as canonical JSON, a duration as
   its string), `flat` and `skills`; it holds no commit, version or layer. `Process.Check` refuses unsorted or repeated
   parts and params, a missing commit unless `local`, and a fingerprint that is not the content's.
+- The resolver (process library, PL-T06, spec §3.7): package `process` (`Resolve`) reads a graph part and the parts it uses
+  through each library's `fs.FS` and gives the flat schema-2 graph Odin runs: an inline node as written, a step use as an
+  agent node, a loop use (`implementer: leaf`) as a `realm: leaf` loop with its reviewers from their steps. Input names bind by
+  `bind` or by scope, and `input_names` records a name that differs from its node id. Each prompt is copied to
+  `parts/<library>/<level>/<part>/<file>`, which the flat node names. It refuses the level order, a missing library, part or
+  file, a symbolic link or a file that is not regular, a manifest above 1 MiB, and more than 5000 files or 64 MiB read from a
+  library (Odin's realm limits). It parses its output back with `ParseGraph` and checks the prompts with
+  `Graph.CheckPromptFiles` (`CheckPrompts` on files in memory), naming the part each refused node comes from. It imports
+  only Gungnir, the standard library and yaml.v3. Graph uses (includes) and graph parameters are not resolved yet.
 - The words of the graph contract (change graph-editor, GE-T15) are in `schema/about.go`, so the page that explains
   a graph and the rules that check it have one source. `AboutKind(kind)` gives one sentence for each node kind and
   for `reviewer` (`KindReviewer`), `AboutField(key)` one for each key that `graph.schema.json` allows on a node or
