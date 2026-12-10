@@ -58,19 +58,31 @@ func (x *expander) expand(f *frame, nodes []schema.PartNode, sc scope, at string
 			ids[n.ID] = true
 		}
 	}
+	// A reach whose next id is no node of the scope may name a node of an include with no id, as if it were inline
+	// (ruling P17): it goes on into that include, its path unchanged.
+	through := map[int][]reach{}
 	for _, r := range rs {
-		if !ids[r.path[0]] {
-			return nil, r.fail("%s has no node %s on that path: a path names nodes of the graph, of a body or of an include, by their ids", f.g, r.path[0])
+		if ids[r.path[0]] {
+			continue
 		}
+		at, err := x.noIDInclude(f, nodes, r.path[0])
+		if err != nil {
+			return nil, err
+		}
+		if at < 0 {
+			return nil, r.fail("%s has no node %s on that path: a path names nodes of the graph, of a body or of an include (by its id, or as if inline when it has none), by their ids", f.g, r.path[0])
+		}
+		through[at] = append(through[at], r)
 	}
 	out := make([]schema.Node, 0, len(nodes))
 	var lastOwn, lastFlat string // the nearest agent or loop of the scope: of the part, and of the flat graph
-	for _, n := range nodes {
+	for i, n := range nodes {
 		var flat schema.Node
 		here, below, err := split(rs, n.ID)
 		if err != nil {
 			return nil, err
 		}
+		below = append(below, through[i]...)
 		lv, ref, use := n.Use()
 		switch {
 		case !use:
@@ -137,6 +149,50 @@ func (x *expander) expand(f *frame, nodes []schema.PartNode, sc scope, at string
 		out = append(out, flat)
 	}
 	return out, nil
+}
+
+// noIDInclude returns the index of the use among nodes, a graph's use with no id, whose included graph has a node of
+// the id at its top level, or through its own includes with no id; -1 when none has. An include cycle is left to
+// include to refuse.
+func (x *expander) noIDInclude(f *frame, nodes []schema.PartNode, id string) (int, error) {
+	var holds func(from *part, nodes []schema.PartNode, chain []string) (bool, error)
+	holds = func(from *part, nodes []schema.PartNode, chain []string) (bool, error) {
+		for _, n := range nodes {
+			if n.ID == id {
+				return true, nil
+			}
+			lv, ref, use := n.Use()
+			if !use || lv != schema.LevelGraph || n.ID != "" || slices.Contains(chain, ref.String()) {
+				continue
+			}
+			inc, err := x.part(from, ref, schema.LevelGraph)
+			if err != nil {
+				return false, fmt.Errorf("%s: the use of graph %s: %w", from, ref, err)
+			}
+			if ok, err := holds(inc, inc.graph.Nodes, append(slices.Clone(chain), ref.String())); ok || err != nil {
+				return ok, err
+			}
+		}
+		return false, nil
+	}
+	for i, n := range nodes {
+		lv, ref, use := n.Use()
+		if !use || lv != schema.LevelGraph || n.ID != "" || slices.Contains(f.chain, ref.String()) {
+			continue
+		}
+		inc, err := x.part(f.g, ref, schema.LevelGraph)
+		if err != nil {
+			return -1, fmt.Errorf("%s: the use of graph %s: %w", f.g, ref, err)
+		}
+		ok, err := holds(inc, inc.graph.Nodes, append(slices.Clone(f.chain), ref.String()))
+		if err != nil {
+			return -1, err
+		}
+		if ok {
+			return i, nil
+		}
+	}
+	return -1, nil
 }
 
 // inline returns the flat node of an inline node of f's part: the node as written, with its id and the ids it names

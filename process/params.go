@@ -175,8 +175,9 @@ func (x *expander) recordParams() []schema.ProcessParam {
 }
 
 // flatPath is the path of a parameter or a node in the process record: the node ids from the top graph, dots
-// between them, through bodies and includes by their ids, as a sets of the top graph would name it (spec §3.5,
-// §3.8). A graph included with no id adds no id.
+// between them, through bodies and includes by their ids, as a sets of the top graph names it (spec §3.5, §3.8). A
+// graph included with no id adds no id: its nodes are named as if they were inline, in the record and in a sets
+// (ruling P17), and its parameters sit at its use's path.
 func flatPath(at, name string) string {
 	if at == "" {
 		return name
@@ -255,20 +256,18 @@ func useGiven(who string, n schema.PartNode, lv schema.Level, ref schema.Ref, he
 	return ref, giv, nil
 }
 
-// fieldSets are the fields of an inline node a graph parameter may set (spec §3.5): the kind of parameter that
-// sets each, and the kinds of node that hold it (graph.schema.json).
-var fieldSets = map[string]struct {
-	kind  schema.ParamKind
-	nodes []schema.NodeKind
-}{
-	"attempts":   {schema.ParamCount, []schema.NodeKind{schema.KindLoop, schema.KindFanout}},
-	"max_turns":  {schema.ParamCount, []schema.NodeKind{schema.KindAgent, schema.KindLoop}},
-	"max_tokens": {schema.ParamTokens, []schema.NodeKind{schema.KindAgent, schema.KindLoop}},
-	"timeout":    {schema.ParamDuration, []schema.NodeKind{schema.KindExec, schema.KindAgent, schema.KindLoop, schema.KindMerge, schema.KindPointer}},
-	"role":       {schema.ParamRole, []schema.NodeKind{schema.KindAgent, schema.KindLoop}},
-	"returns":    {schema.ParamCount, []schema.NodeKind{schema.KindMerge, schema.KindPointer, schema.KindTasks}},
-	"parallel":   {schema.ParamCount, []schema.NodeKind{schema.KindFanout}},
-	"reviews":    {schema.ParamCount, []schema.NodeKind{schema.KindFanout}},
+// fieldNodes are the kinds of node that hold each field of an inline node a graph parameter may set
+// (schema.GraphSetFields, spec §3.5), from graph.schema.json. The kind of parameter that sets it is schema's
+// (schema.GraphSetKind).
+var fieldNodes = map[string][]schema.NodeKind{
+	"attempts":   {schema.KindLoop, schema.KindFanout},
+	"max_turns":  {schema.KindAgent, schema.KindLoop},
+	"max_tokens": {schema.KindAgent, schema.KindLoop},
+	"timeout":    {schema.KindExec, schema.KindAgent, schema.KindLoop, schema.KindMerge, schema.KindPointer},
+	"role":       {schema.KindAgent, schema.KindLoop},
+	"returns":    {schema.KindMerge, schema.KindPointer, schema.KindTasks},
+	"parallel":   {schema.KindFanout},
+	"reviews":    {schema.KindFanout},
 }
 
 // setFields sets on the flat node of an inline node the fields the reaches that end at it name. Each must be a
@@ -276,15 +275,16 @@ var fieldSets = map[string]struct {
 // (ruling P7: a field is written or set, never both).
 func setFields(flat *schema.Node, written schema.Node, id string, here []reach) error {
 	for _, r := range here {
-		fs, ok := fieldSets[r.last]
+		kind, ok := schema.GraphSetKind(r.last)
+		nodes := fieldNodes[r.last]
 		switch {
 		case !ok:
-			return r.fail("node %s is an inline node, and %s is not a field a parameter may set on one (%s)", id, r.last, strings.Join(slices.Sorted(maps.Keys(fieldSets)), ", "))
-		case fs.kind != r.kind:
-			return r.fail("a %s parameter cannot set %s, a %s", r.kind, r.last, fs.kind)
-		case !slices.Contains(fs.nodes, written.Kind):
-			kinds := make([]string, len(fs.nodes))
-			for i, k := range fs.nodes {
+			return r.fail("node %s is an inline node, and %s is not a field a parameter may set on one (%s)", id, r.last, strings.Join(schema.GraphSetFields(), ", "))
+		case kind != r.kind:
+			return r.fail("a %s parameter cannot set %s, a %s", r.kind, r.last, kind)
+		case !slices.Contains(nodes, written.Kind):
+			kinds := make([]string, len(nodes))
+			for i, k := range nodes {
 				kinds[i] = article(string(k))
 			}
 			return r.fail("node %s is %s: %s is a field of %s", id, article(string(written.Kind)), r.last, orList(kinds))

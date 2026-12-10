@@ -271,6 +271,7 @@ func TestALoopStaysWithinTheGraphsBounds(t *testing.T) {
 		"attempts param max 50": {strings.Replace(base, "max: 10", "max: 50", 1), "parameter attempts of implement: max 50 is above 10"},
 		"attempts param min 0":  {strings.Replace(base, "min: 1", "min: 0", 1), "parameter attempts of implement: min 0 is below 1"},
 		"six default reviewers": {noReviewParam + "\n  reviewers:\n    kind: steps\n    default: [" + sixRefs + "]\n    sets: reviewers\n", "parameter reviewers of implement: its default holds 6 steps, above 5"},
+		"one part twice":        {noReviewParam + "\n  reviewers:\n    kind: steps\n    default: [jormungandr/quality, other/quality]\n    sets: reviewers\n", "parameter reviewers of implement: its default holds the part quality twice, so their ids would collide"},
 	}
 	for name, c := range cases {
 		_, err := ParseLoop("loop.yaml", []byte(c[0]))

@@ -3,6 +3,7 @@ package process
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -456,4 +457,64 @@ func TestReviewersSetByAParameterTakeTheirStepsNames(t *testing.T) {
 	req.Run = map[string]string{"strict": "maybe"}
 	_, err = Resolve(req)
 	wantErr(t, "a switch neither true nor false", err, "parameter strict of graph voluspa/reviewed, its value from the run", "not true or false")
+}
+
+// A path goes through an include with no id: its nodes keep their ids (spec §3.6), so a sets names them as if they
+// were inline (ruling P17), and the record's path for them is that same sets path.
+func TestAPathNamesTheNodesOfAnIncludeWithNoID(t *testing.T) {
+	steps := uiSteps.with(tree{"steps/ui-outline/step.yaml": strings.Replace(uiSteps["steps/ui-outline/step.yaml"], "max_turns: 25\n", "", 1) +
+		"params:\n  turns: { kind: count, default: 25, min: 1, max: 50, sets: max_turns }\n"})
+	unset := uiDesign.with(tree{"graphs/ui-design/graph.yaml": strings.Replace(uiDesign["graphs/ui-design/graph.yaml"], "    parallel: 1\n", "", 1)})
+	// wrap includes ui-design with no id, and is included with no id itself: the path still names its nodes.
+	wrap := graphOf("wrap", "inputs: [spec]\n", "  - graph: voluspa/ui-design\n")
+	top := func(params, use string) tree {
+		return graphOf("product", "params:\n"+params, docNodes+use)
+	}
+	const both = "  par: { kind: count, default: 3, min: 1, max: 4, sets: ui-design.parallel }\n" +
+		"  outline-turns: { kind: count, default: 30, min: 1, max: 50, sets: ui-outline.turns }\n"
+	for _, use := range []string{"  - graph: voluspa/ui-design\n", "  - graph: voluspa/wrap\n"} {
+		trees := map[string]tree{"jormungandr": steps, "voluspa": voluspaOf(top(both, use), unset, wrap)}
+		res := mustResolve(t, request("voluspa/product", trees))
+		if n := byID(t, res.Flat, "ui-design"); n.Parallel != 3 {
+			t.Errorf("%s: ui-design's parallel = %d, want 3", use, n.Parallel)
+		}
+		if n := byID(t, res.Flat, "ui-outline"); n.MaxTurns != 30 {
+			t.Errorf("%s: ui-outline's max_turns = %d, want 30", use, n.MaxTurns)
+		}
+		wantParams(t, use, paramsAt(t, res), p("outline-turns", 30, "graph"), p("par", 3, "graph"), p("ui-outline.turns", 30, "graph"))
+		req := request("voluspa/product", trees)
+		req.Run = map[string]string{"outline-turns": "41"}
+		res = mustResolve(t, req)
+		if n := byID(t, res.Flat, "ui-outline"); n.MaxTurns != 41 {
+			t.Errorf("%s: --set outline-turns=41: ui-outline's max_turns = %d", use, n.MaxTurns)
+		}
+		wantParams(t, use+" --set", paramsAt(t, res), p("outline-turns", 41, "run"), p("par", 3, "graph"), p("ui-outline.turns", 41, "run"))
+	}
+
+	// What the part writes stays fixed, a field is set once, and a name that is no node of the include is refused.
+	trees := map[string]tree{"jormungandr": steps, "voluspa": voluspaOf(top(both, "  - graph: voluspa/ui-design\n"), uiDesign)}
+	_, err := Resolve(request("voluspa/product", trees))
+	wantErr(t, "a field the included part writes", err, "parameter par of graph voluspa/product sets ui-design.parallel", "node ui-design writes parallel", "never both")
+	exposes := unset.with(tree{"graphs/ui-design/graph.yaml": strings.Replace(unset["graphs/ui-design/graph.yaml"], "outputs: [ui-design]\n",
+		"outputs: [ui-design]\nparams:\n  width: { kind: count, default: 2, min: 1, max: 4, sets: ui-design.parallel }\n", 1)})
+	trees = map[string]tree{"jormungandr": steps, "voluspa": voluspaOf(top(both, "  - graph: voluspa/ui-design\n"), exposes)}
+	_, err = Resolve(request("voluspa/product", trees))
+	wantErr(t, "set from both sides of an include with no id", err, "parameter par of graph voluspa/product sets ui-design.parallel",
+		"parameter width of graph voluspa/ui-design sets ui-design.parallel", "set twice")
+	trees = map[string]tree{"jormungandr": steps, "voluspa": voluspaOf(top("  x: { kind: count, default: 3, min: 1, max: 9, sets: ui-nothing.max_turns }\n", "  - graph: voluspa/ui-design\n"), unset)}
+	_, err = Resolve(request("voluspa/product", trees))
+	wantErr(t, "no node of the include", err, "parameter x of graph voluspa/product sets ui-nothing.max_turns", "no node ui-nothing")
+
+	// Two parameters at one record path stay refused: a graph included with no id adds its parameters at its use's
+	// path.
+	trees = map[string]tree{"jormungandr": steps, "voluspa": voluspaOf(top("  width: { kind: count, default: 2, min: 1, max: 50, sets: ui-outline.turns }\n", "  - graph: voluspa/ui-design\n"), exposes)}
+	_, err = Resolve(request("voluspa/product", trees))
+	wantErr(t, "two parameters at one path", err, "parameter width of graph voluspa/product and parameter width of graph voluspa/ui-design are both at the path width", "give one of the uses an id")
+}
+
+// Each field of spec §3.5's graph list, which schema holds, names the kinds of node that hold it here, and no other.
+func TestEveryGraphFieldNamesTheNodesThatHoldIt(t *testing.T) {
+	if got := slices.Sorted(maps.Keys(fieldNodes)); !slices.Equal(got, schema.GraphSetFields()) {
+		t.Errorf("fieldNodes holds %v; schema's graph list is %v", got, schema.GraphSetFields())
+	}
 }
