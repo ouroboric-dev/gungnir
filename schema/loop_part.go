@@ -120,16 +120,8 @@ func ParseLoop(file string, data []byte) (*Loop, error) {
 			continue
 		}
 		v, _ := p.Value(p.Default)
-		if got := len(v.([]string)); got > loopMaxReviewers {
-			return fail("parameter %s of %s: its default holds %d steps, above %d, the most reviewers a loop may have", n, l.Name, got, loopMaxReviewers)
-		}
-		seen := map[string]bool{}
-		for _, s := range v.([]string) {
-			ref, _ := ParseRef(s)
-			if seen[ref.Part] {
-				return fail("parameter %s of %s: the default reviewers hold the part %s twice, so their ids would collide", n, l.Name, ref.Part)
-			}
-			seen[ref.Part] = true
+		if _, err := ReviewersFromSteps(v.([]string)); err != nil {
+			return fail("parameter %s of %s: its default %v", n, l.Name, err)
 		}
 	}
 	for n := range l.Switches {
@@ -147,4 +139,27 @@ func sortedParamNames(m map[string]Param) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// ReviewersFromSteps returns the reviewers a steps value gives a loop, in order (spec §3.3): each takes its step's
+// part name as id. It refuses more steps than a loop may have reviewers, and two steps of one part name, whose ids
+// would collide. A loop's steps parameter's default (ParseLoop) and a value the resolver sets keep this one rule.
+func ReviewersFromSteps(steps []string) ([]LoopReviewer, error) {
+	if len(steps) > loopMaxReviewers {
+		return nil, fmt.Errorf("holds %d steps, above %d, the most reviewers a loop may have", len(steps), loopMaxReviewers)
+	}
+	out := make([]LoopReviewer, 0, len(steps))
+	seen := map[string]bool{}
+	for _, s := range steps {
+		ref, err := ParseRef(s)
+		if err != nil {
+			return nil, err
+		}
+		if seen[ref.Part] {
+			return nil, fmt.Errorf("holds the part %s twice, so their ids would collide", ref.Part)
+		}
+		seen[ref.Part] = true
+		out = append(out, LoopReviewer{ID: ref.Part, Step: s})
+	}
+	return out, nil
 }

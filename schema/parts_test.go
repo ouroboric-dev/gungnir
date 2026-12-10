@@ -3,6 +3,7 @@ package schema
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -280,5 +281,36 @@ func TestALoopStaysWithinTheGraphsBounds(t *testing.T) {
 		if !strings.Contains(err.Error(), c[1]) {
 			t.Errorf("%s: error %q lacks %q", name, err, c[1])
 		}
+	}
+}
+
+// A steps value from --set comes as text: each reference is trimmed, and an empty one is refused (PL-T01 review M7).
+func TestAStepsValueGivenAsTextIsTrimmed(t *testing.T) {
+	got, err := (Param{Kind: ParamSteps}).Value(" a/b , a/c\t")
+	if l, _ := got.([]string); err != nil || !slices.Equal(l, []string{"a/b", "a/c"}) {
+		t.Errorf("steps from text with spaces = %q, %v", got, err)
+	}
+	for _, in := range []string{"a/b,,a/c", "a/b, ", ",a/b", " "} {
+		_, err := (Param{Kind: ParamSteps}).Value(in)
+		if err == nil || !strings.Contains(err.Error(), "is empty") {
+			t.Errorf("steps %q: want a refusal of an empty reference, got %v", in, err)
+		}
+	}
+}
+
+// Reviewers a steps value gives a loop take their step's part name as id; two of one part name, or more than a loop
+// may have, are refused (PL-T01 review M2). ParseLoop's default and the resolver's value share the rule.
+func TestReviewersFromStepsTakeTheirPartNames(t *testing.T) {
+	got, err := ReviewersFromSteps([]string{"jormungandr/quality", "other/spec-compliance"})
+	want := []LoopReviewer{{ID: "quality", Step: "jormungandr/quality"}, {ID: "spec-compliance", Step: "other/spec-compliance"}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("ReviewersFromSteps = %+v, %v; want %+v", got, err, want)
+	}
+	if _, err := ReviewersFromSteps([]string{"jormungandr/quality", "other/quality"}); err == nil || !strings.Contains(err.Error(), "the part quality twice, so their ids would collide") {
+		t.Errorf("two steps of one part name: %v", err)
+	}
+	six := []string{"j/a", "j/b", "j/c", "j/d", "j/e", "j/f"}
+	if _, err := ReviewersFromSteps(six); err == nil || !strings.Contains(err.Error(), "holds 6 steps, above 5") {
+		t.Errorf("six steps: %v", err)
 	}
 }

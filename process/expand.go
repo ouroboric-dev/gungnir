@@ -14,14 +14,16 @@ import (
 // recording, for each flat node and each reviewer's session, the parts it comes from.
 type expander struct {
 	*reader
-	files       map[string][]byte // process pack path: bytes
-	nodes       map[string]source // flat node id: where it comes from
-	keys        map[string]source // reviewer session key: where it comes from
-	designInput bool              // an included graph has design_input
+	files       map[string][]byte     // process pack path: bytes
+	nodes       map[string]source     // flat node id: where it comes from
+	keys        map[string]source     // reviewer session key: where it comes from
+	designInput bool                  // an included graph has design_input
+	params      []schema.ProcessParam // every parameter's value, by its path (spec §3.8)
+	paramBy     map[string]string     // a recorded parameter's path: the parameter, for a refusal
 }
 
 func newExpander(req Request) *expander {
-	return &expander{reader: newReader(req), files: map[string][]byte{}, nodes: map[string]source{}, keys: map[string]source{}}
+	return &expander{reader: newReader(req), files: map[string][]byte{}, nodes: map[string]source{}, keys: map[string]source{}, paramBy: map[string]string{}}
 }
 
 // scope maps each name a node of a part may read to the flat id it reads: the earlier nodes of its scope and of the
@@ -42,27 +44,65 @@ func agentOrLoop(n schema.Node) bool { return n.Kind == schema.KindAgent || n.Ki
 
 // expand returns the flat nodes of one scope of f's graph part. sc holds what the first node may read, and grows
 // with each node; a body sees the nodes before it and the node that holds it, as in schema 2. A graph's use adds
-// the included graph's nodes in its place.
+// the included graph's nodes in its place. at is the scope's path in the process record (flatPath), and rs the
+// graph parameters that reach into the scope: each names a node of it, and ends at it or goes on into its body or,
+// for a graph's use, into the included graph.
 //
 // A gate with no reruns re-runs the nearest agent or loop before it in its scope (schema 2). That must be a node of
 // its own part: when an include's node comes between, the resolver names the part's node in reruns; when the part
 // has none before the gate and the flat graph does, it refuses. With none at all, ParseGraph refuses.
-func (x *expander) expand(f *frame, nodes []schema.PartNode, sc scope) ([]schema.Node, error) {
+func (x *expander) expand(f *frame, nodes []schema.PartNode, sc scope, at string, rs []reach) ([]schema.Node, error) {
+	ids := map[string]bool{}
+	for _, n := range nodes {
+		if n.ID != "" {
+			ids[n.ID] = true
+		}
+	}
+	for _, r := range rs {
+		if !ids[r.path[0]] {
+			return nil, r.fail("%s has no node %s on that path: a path names nodes of the graph, of a body or of an include, by their ids", f.g, r.path[0])
+		}
+	}
 	out := make([]schema.Node, 0, len(nodes))
 	var lastOwn, lastFlat string // the nearest agent or loop of the scope: of the part, and of the flat graph
 	for _, n := range nodes {
 		var flat schema.Node
-		var err error
+		here, below, err := split(rs, n.ID)
+		if err != nil {
+			return nil, err
+		}
 		lv, ref, use := n.Use()
 		switch {
 		case !use:
-			flat, err = x.inline(f, n, sc)
-		case lv == schema.LevelStep:
-			flat, err = x.stepUse(f, n, ref, sc)
-		case lv == schema.LevelLoop:
-			flat, err = x.loopUse(f, n, ref, sc)
+			if len(below) > 0 && n.Body == nil {
+				return nil, below[0].fail("node %s holds no nodes", n.ID)
+			}
+			if flat, err = x.inline(f, n, sc); err == nil {
+				err = setFields(&flat, n.Node, n.ID, here)
+			}
+		case lv == schema.LevelStep || lv == schema.LevelLoop:
+			if len(below) > 0 {
+				return nil, below[0].fail("node %s is a use of %s %s, which holds no nodes", n.ID, singular(lv), ref)
+			}
+			var giv map[string]given
+			if ref, giv, err = useGiven(fmt.Sprintf("%s: node %s (%s %s)", f.g, n.ID, singular(lv), ref), n, lv, ref, here); err != nil {
+				return nil, err
+			}
+			if lv == schema.LevelStep {
+				flat, err = x.stepUse(f, n, ref, sc, giv, flatPath(at, n.ID))
+			} else {
+				flat, err = x.loopUse(f, n, ref, sc, giv, flatPath(at, n.ID))
+			}
 		default:
-			included, err := x.include(f, n, ref, sc)
+			who := fmt.Sprintf("%s: the use of graph %s", f.g, ref)
+			if n.ID != "" {
+				who += " as " + n.ID
+			}
+			ref, giv, err := useGiven(who, n, lv, ref, here)
+			if err != nil {
+				return nil, err
+			}
+			included, err := x.include(f, n, ref, sc, giv, flatPath(at, n.ID), below)
 			if err != nil {
 				return nil, err
 			}
@@ -87,7 +127,7 @@ func (x *expander) expand(f *frame, nodes []schema.PartNode, sc scope) ([]schema
 		}
 		sc[n.ID] = flat.ID
 		if n.Body != nil {
-			if flat.Body, err = x.expand(f, n.Body, maps.Clone(sc)); err != nil {
+			if flat.Body, err = x.expand(f, n.Body, maps.Clone(sc), flatPath(at, n.ID), below); err != nil {
 				return nil, err
 			}
 		}
@@ -221,15 +261,16 @@ func (x *expander) prompt(p *part, file string) (string, error) {
 	return at, nil
 }
 
-// step returns the step of part s with its parameters' values set, and the path of its prompt in the process pack.
-func (x *expander) step(s *part, with map[string]any) (schema.Step, string, error) {
+// step returns the step of part s with its parameters' values set from giv (values), recorded under at, and the
+// path of its prompt in the process pack.
+func (x *expander) step(s *part, giv map[string]given, at string) (schema.Step, string, error) {
 	st := *s.step
-	vals, err := x.values(s, st.Params, with)
+	vals, err := x.values(s, giv, at)
 	if err != nil {
 		return st, "", err
 	}
-	for _, field := range slices.Sorted(maps.Keys(vals)) {
-		switch v := vals[field]; field {
+	for _, val := range vals {
+		switch v := val.value; val.prm.Sets {
 		case "max_turns":
 			st.MaxTurns = v.(int)
 		case "max_tokens":
@@ -240,22 +281,23 @@ func (x *expander) step(s *part, with map[string]any) (schema.Step, string, erro
 			st.Role = v.(string)
 		}
 	}
-	at, err := x.prompt(s, st.Prompt)
+	prompt, err := x.prompt(s, st.Prompt)
 	if err != nil {
 		return st, "", fmt.Errorf("%s: %w", s, err)
 	}
-	return st, at, nil
+	return st, prompt, nil
 }
 
-// stepUse returns the agent node a use of a step becomes: the step's fields, and the use's id, reviews and repo.
-func (x *expander) stepUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope) (schema.Node, error) {
+// stepUse returns the agent node a use of a step becomes: the step's fields, its parameters from giv, and the use's
+// id, reviews and repo. at is the use's path in the process record.
+func (x *expander) stepUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope, giv map[string]given, at string) (schema.Node, error) {
 	who := fmt.Sprintf("%s: node %s (step %s)", f.g, n.ID, ref)
 	fail := func(err error) (schema.Node, error) { return schema.Node{}, fmt.Errorf("%s: %w", who, err) }
 	s, err := x.part(f.g, ref, schema.LevelStep)
 	if err != nil {
 		return fail(err)
 	}
-	st, prompt, err := x.step(s, n.With)
+	st, prompt, err := x.step(s, giv, at)
 	if err != nil {
 		return fail(err)
 	}
@@ -289,15 +331,16 @@ func (x *expander) stepUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 
 // loopUse returns the loop node a use of a loop becomes: the loop's fields and its reviewers from their steps, with
 // the use's id and repo. An implementer: leaf gives realm: leaf, the task leaf's realm giving the prompt and the
-// checks.
-func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope) (schema.Node, error) {
+// checks. Its parameters take their values from giv; at is the use's path in the process record, and a reviewer's
+// step's parameters are recorded under the reviewer's id below it.
+func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope, giv map[string]given, at string) (schema.Node, error) {
 	who := fmt.Sprintf("%s: node %s (loop %s)", f.g, n.ID, ref)
 	fail := func(err error) (schema.Node, error) { return schema.Node{}, fmt.Errorf("%s: %w", who, err) }
 	lp, err := x.part(f.g, ref, schema.LevelLoop)
 	if err != nil {
 		return fail(err)
 	}
-	l, err := x.loop(lp, n.With)
+	l, err := x.loop(lp, giv, at)
 	if err != nil {
 		return fail(err)
 	}
@@ -318,7 +361,7 @@ func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 		if err != nil {
 			return fail(fmt.Errorf("reviewer %s: %w", r.ID, err))
 		}
-		st, prompt, err := x.step(s, nil)
+		st, prompt, err := x.step(s, nil, flatPath(at, r.ID))
 		if err != nil {
 			return fail(fmt.Errorf("reviewer %s: %w", r.ID, err))
 		}
@@ -371,14 +414,14 @@ func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 // loop returns the loop of part lp with its parameters' values set. It refuses a switch the engine does not offer,
 // and a step implementer: the loop node it would become is not one this resolver gives. Its refusals are its use's
 // to name.
-func (x *expander) loop(lp *part, with map[string]any) (schema.Loop, error) {
+func (x *expander) loop(lp *part, giv map[string]given, at string) (schema.Loop, error) {
 	l := *lp.loop
-	vals, err := x.values(lp, l.Params, with)
+	vals, err := x.values(lp, giv, at)
 	if err != nil {
 		return l, err
 	}
-	for _, field := range slices.Sorted(maps.Keys(vals)) {
-		switch v := vals[field]; field {
+	for _, val := range vals {
+		switch v, field := val.value, val.prm.Sets; field {
 		case "attempts":
 			l.Attempts = v.(int)
 		case "max_turns":
@@ -393,10 +436,8 @@ func (x *expander) loop(lp *part, with map[string]any) (schema.Loop, error) {
 			l.Implementer = v.(string)
 		case "reviewers":
 			// A reviewer set by a parameter of kind steps takes its step's part name as id (spec §3.3).
-			l.Reviewers = nil
-			for _, s := range v.([]string) {
-				ref, _ := schema.ParseRef(s)
-				l.Reviewers = append(l.Reviewers, schema.LoopReviewer{ID: ref.Part, Step: s})
+			if l.Reviewers, err = schema.ReviewersFromSteps(v.([]string)); err != nil {
+				return l, fmt.Errorf("parameter %s of %s, its value from the %s %v", val.name, lp, val.layer, err)
 			}
 		default:
 			name, _ := strings.CutPrefix(field, "switches.")
@@ -446,34 +487,6 @@ func reviewerStep(s *part, st schema.Step) error {
 		return nil
 	}
 	return fmt.Errorf("%s sets %s: a reviewer's step sets no scratch, read_only or when; the loop runs it in the leaf", s, field)
-}
-
-// values returns the value of each parameter of part p, by the field it sets. This is the one place a use's
-// values are taken: the use's with, else the parameter's default.
-func (x *expander) values(p *part, params map[string]schema.Param, with map[string]any) (map[string]any, error) {
-	for _, name := range slices.Sorted(maps.Keys(with)) {
-		if _, ok := params[name]; !ok {
-			have := "none"
-			if len(params) > 0 {
-				have = strings.Join(slices.Sorted(maps.Keys(params)), ", ")
-			}
-			return nil, fmt.Errorf("with %s: %s is not a parameter of %s (its parameters: %s)", name, name, p, have)
-		}
-	}
-	out := map[string]any{}
-	for _, name := range slices.Sorted(maps.Keys(params)) {
-		prm := params[name]
-		v, layer := prm.Default, "part"
-		if w, ok := with[name]; ok {
-			v, layer = w, "graph"
-		}
-		val, err := prm.Value(v)
-		if err != nil {
-			return nil, fmt.Errorf("parameter %s of %s, its value from the %s: %v", name, p, layer, err)
-		}
-		out[prm.Sets] = val
-	}
-	return out, nil
 }
 
 // bindsOnly refuses a bind entry that names no input name of the used part (names, its reviewers' included).

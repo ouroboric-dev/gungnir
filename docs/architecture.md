@@ -173,7 +173,16 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   and the built-in sources; the including graph reads only its `outputs`, by their resolved ids. `back_to`, `reruns`,
   `reviews`, `deviation_from`, `from` and `over` stay inside their part. It refuses an include cycle (with the chain),
   a top graph with `inputs` or `outputs`, and two nodes of one resolved id (naming both sources). `Record.Sources` maps
-  each resolved id and each reviewer's session key to its chain of parts. Graph parameters are not resolved yet.
+  each resolved id and each reviewer's session key to its chain of parts. Parameters (PL-T08, spec §3.5): the top
+  graph's take `--set` (`Request.Run`), then factory.yaml (`Request.Factory`), then their default; inside, a use's
+  `with`, then the graph parameter whose `sets` path reaches it (through bodies and includes, by their ids), then the
+  part's default. A `with` on what a graph parameter reaches, a field a part writes and also a parameter sets, a field
+  or parameter two parameters set, and a path that reaches no node, a field that does not fit the node or a parameter
+  the used part does not declare (or of another kind) are refused. A `graph` parameter's value must hold every gate of
+  its default's, counted by approval point on both graphs as resolved. `Record` gets every parameter's value by its
+  path (`tasks.implement.attempts`) and layer, sorted, and `graph`, `version`, `local` and `flat_sha256`; Odin adds the
+  skills hash and the fingerprint. `schema.ReviewersFromSteps` gives a `steps` value's reviewers their part names as
+  ids, for `ParseLoop`'s default and the resolver's value alike.
 - The words of the graph contract (change graph-editor, GE-T15) are in `schema/about.go`, so the page that explains
   a graph and the rules that check it have one source. `AboutKind(kind)` gives one sentence for each node kind and
   for `reviewer` (`KindReviewer`), `AboutField(key)` one for each key that `graph.schema.json` allows on a node or

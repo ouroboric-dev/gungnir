@@ -6,9 +6,10 @@ package process
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
-	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -65,9 +66,6 @@ func Resolve(req Request) (*Resolved, error) {
 		return nil, err
 	}
 	g := top.graph
-	if len(g.Params) > 0 {
-		return nil, fmt.Errorf("%s declares parameters (%s): a graph's parameters are not resolved yet", top, strings.Join(slices.Sorted(maps.Keys(g.Params)), ", "))
-	}
 	for _, b := range []struct {
 		key   string
 		names []string
@@ -76,7 +74,20 @@ func Resolve(req Request) (*Resolved, error) {
 			return nil, fmt.Errorf("%s declares %s (%s): a graph that ygg run runs has none; only a graph another includes reads inputs and gives outputs (spec §3.4)", top, b.key, strings.Join(b.names, ", "))
 		}
 	}
-	nodes, err := x.expand(topFrame(top), g.Nodes, scope{})
+	giv, err := topGiven(top, req.Run, req.Factory)
+	if err != nil {
+		return nil, err
+	}
+	vals, err := x.values(top, giv, "")
+	if err != nil {
+		return nil, err
+	}
+	f := topFrame(top)
+	reaches, err := x.graphParams(f, vals)
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := x.expand(f, g.Nodes, scope{}, "", reaches)
 	if err != nil {
 		return nil, err
 	}
@@ -92,10 +103,19 @@ func Resolve(req Request) (*Resolved, error) {
 	if err := parsed.CheckPromptFiles(x.files); err != nil {
 		return nil, x.refused(top, err)
 	}
+	sum := sha256.Sum256(data)
+	local := false
+	for _, l := range x.libs {
+		local = local || l.Local
+	}
 	return &Resolved{
 		Name: g.Name, Version: g.Version, DesignInput: g.DesignInput || x.designInput, Serves: slices.Clone(g.Serves),
 		Flat: parsed, FlatYAML: data, Files: x.files,
-		Record: schema.Process{Parts: x.recordParts(), Sources: x.recordSources()},
+		Record: schema.Process{
+			Schema: string(schema.ContractProcess), Graph: ref.String(), Version: g.Version, Local: local,
+			Parts: x.recordParts(), Params: x.recordParams(), Sources: x.recordSources(),
+			FlatSHA256: hex.EncodeToString(sum[:]),
+		},
 	}, nil
 }
 
