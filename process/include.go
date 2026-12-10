@@ -2,7 +2,6 @@ package process
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -97,8 +96,10 @@ func (x *expander) hidden(f *frame, name string) string {
 // include expands a use of a graph (spec §3.4, §3.6): the included graph's nodes join the flat graph, with ids
 // prefixed by the use's id when it has one. Its inputs bind at the use, as a step's do; inside, a node reads only
 // its own scope, the inputs and the built-in sources. Its outputs join sc, under their ids as the including graph
-// writes them (<use id>--<output id>, or the output's id when the use has no id).
-func (x *expander) include(f *frame, n schema.PartNode, ref schema.Ref, sc scope) ([]schema.Node, error) {
+// writes them (<use id>--<output id>, or the output's id when the use has no id). Its parameters take their values
+// from giv, recorded under at, the use's path; their reaches, and below, the reaches of the including graph's
+// parameters that go on into it, reach its nodes.
+func (x *expander) include(f *frame, n schema.PartNode, ref schema.Ref, sc scope, giv map[string]given, at string, below []reach) ([]schema.Node, error) {
 	who := fmt.Sprintf("%s: the use of graph %s", f.g, ref)
 	if n.ID != "" {
 		who += " as " + n.ID
@@ -112,12 +113,6 @@ func (x *expander) include(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 		return fail(err)
 	}
 	gp := inc.graph
-	if len(gp.Params) > 0 {
-		return fail(fmt.Errorf("%s declares parameters (%s): a graph's parameters are not resolved yet", inc, strings.Join(slices.Sorted(maps.Keys(gp.Params)), ", ")))
-	}
-	if _, err := x.values(inc, nil, n.With); err != nil {
-		return fail(err)
-	}
 	own := ownIDs(gp.Nodes)
 	for _, in := range gp.Inputs {
 		if own[in] {
@@ -146,7 +141,15 @@ func (x *expander) include(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 	if n.ID != "" {
 		child.prefix = flatID(f.prefix, n.ID)
 	}
-	nodes, err := x.expand(child, gp.Nodes, inner)
+	vals, err := x.values(inc, giv, at)
+	if err != nil {
+		return fail(err)
+	}
+	reaches, err := x.graphParams(child, vals)
+	if err != nil {
+		return fail(err)
+	}
+	nodes, err := x.expand(child, gp.Nodes, inner, at, append(slices.Clone(below), reaches...))
 	if err != nil {
 		return nil, err
 	}

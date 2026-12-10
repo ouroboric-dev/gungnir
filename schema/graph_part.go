@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -415,6 +416,18 @@ var (
 	}
 	useRefSets = map[string]ParamKind{"step": ParamStep, "loop": ParamLoop, "graph": ParamGraph}
 )
+
+// GraphSetFields lists, sorted, the fields of an inline node a graph's parameter may set (spec §3.5's graph list).
+func GraphSetFields() []string { return slices.Sorted(maps.Keys(graphSets)) }
+
+// GraphSetKind returns the kind of parameter that sets a field of GraphSetFields, and false for any other name.
+func GraphSetKind(field string) (ParamKind, bool) {
+	kinds, ok := graphSets[field]
+	if !ok {
+		return "", false
+	}
+	return kinds[0], true
+}
 
 // neverSet is spec §3.5's list of what no parameter may set (design §7.4). A loop's implementer: leaf is a value,
 // not a field: the resolver refuses it.

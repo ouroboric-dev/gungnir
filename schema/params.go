@@ -41,7 +41,8 @@ var (
 
 // Value checks v against the parameter's kind and bounds and returns it normalised: an int for count and
 // tokens, a Duration, a string for role, step, loop and graph (a valid reference for the last three), a bool for
-// switch, a []string of valid references for steps. A value given as text (from --set) is read as the kind says.
+// switch, a []string of valid references for steps. A value given as text (from --set) is read as the kind says: a
+// steps value as references between commas, each trimmed, none empty.
 func (p Param) Value(v any) (any, error) {
 	switch p.Kind {
 	case ParamCount:
@@ -122,7 +123,10 @@ func (p Param) Value(v any) (any, error) {
 				items = append(items, s)
 			}
 		case string:
-			items = strings.Split(l, ",")
+			// --set gives the list as text: references between commas, each trimmed.
+			for _, s := range strings.Split(l, ",") {
+				items = append(items, strings.TrimSpace(s))
+			}
 		default:
 			return nil, fmt.Errorf("%v is not a list of step references", v)
 		}
@@ -130,7 +134,10 @@ func (p Param) Value(v any) (any, error) {
 			return nil, fmt.Errorf("the list of steps is empty")
 		}
 		out := make([]string, 0, len(items))
-		for _, s := range items {
+		for i, s := range items {
+			if s == "" {
+				return nil, fmt.Errorf("item %d of the list is empty: write step references between commas", i+1)
+			}
 			if _, err := ParseRef(s); err != nil {
 				return nil, err
 			}
