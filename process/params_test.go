@@ -518,3 +518,152 @@ func TestEveryGraphFieldNamesTheNodesThatHoldIt(t *testing.T) {
 		t.Errorf("fieldNodes holds %v; schema's graph list is %v", got, schema.GraphSetFields())
 	}
 }
+
+// capped is jormungandr with the quality reviewer's cap a parameter of its step, as every step exposes it (the change
+// "a step's turn cap is a parameter").
+var capped = jormungandr.with(tree{"steps/quality/step.yaml": strings.Replace(jormungandr["steps/quality/step.yaml"],
+	"  turns: { kind: count, default: 12, min: 1, max: 40, sets: max_turns }\n",
+	"  turns: { kind: count, default: 30, min: 1, max: 200, sets: max_turns }\n", 1)})
+
+// cappedLean is capped with the loop's reviewers a parameter of kind steps: quality and spec-compliance by default.
+var cappedLean = capped.with(tree{"loops/implement/loop.yaml": strings.Replace(capped["loops/implement/loop.yaml"],
+	"reviewers:\n  - { id: spec, step: jormungandr/spec-compliance }\n  - { id: quality, step: jormungandr/quality }\n",
+	"", 1) + "  reviewers: { kind: steps, default: [jormungandr/quality, jormungandr/spec-compliance], sets: reviewers }\n"})
+
+// qualityTurns is a graph parameter that reaches the quality reviewer of the loop the foreach tasks runs.
+const qualityTurns = "  quality-turns: { kind: count, default: 45, min: 1, max: 200, sets: tasks.implement.quality.turns }\n"
+
+// reviewerCap returns the max_turns of the reviewer id of the loop node implement, and false when it holds none.
+func reviewerCap(t *testing.T, res *Resolved, id string) (int, bool) {
+	t.Helper()
+	for _, r := range byID(t, res.Flat, "implement").Reviewers {
+		if r.ID == id {
+			return r.MaxTurns, true
+		}
+	}
+	return 0, false
+}
+
+// A graph parameter's path may go on past a use of a loop to one of its reviewers, then a parameter of that
+// reviewer's step (the change's delta, spec §3.5): tasks.implement.quality.turns.
+func TestAGraphParameterReachesALoopsReviewer(t *testing.T) {
+	trees := map[string]tree{"jormungandr": capped, "voluspa": voluspaOf(graphOf("capped", "params:\n"+qualityTurns, software))}
+	for _, c := range []struct {
+		name    string
+		run     map[string]string
+		factory map[string]any
+		want    int
+		layer   string
+	}{
+		{"the graph parameter's default", nil, nil, 45, "graph"},
+		{"--set", map[string]string{"quality-turns": "50"}, map[string]any{"quality-turns": 60}, 50, "run"},
+		{"factory.yaml", nil, map[string]any{"quality-turns": 60}, 60, "factory"},
+	} {
+		req := request("voluspa/capped", trees)
+		req.Run, req.Factory = c.run, c.factory
+		res := mustResolve(t, req)
+		if got, _ := reviewerCap(t, res, "quality"); got != c.want {
+			t.Errorf("%s: quality's max_turns = %d, want %d", c.name, got, c.want)
+		}
+		if got, _ := reviewerCap(t, res, "spec"); got != 20 {
+			t.Errorf("%s: spec's max_turns = %d, want its written 20", c.name, got)
+		}
+		wantParams(t, c.name, paramsAt(t, res),
+			p("plan.turns", 25, "part"), p("quality-turns", c.want, c.layer), p("tasks.implement.attempts", 4, "part"),
+			p("tasks.implement.quality.turns", c.want, c.layer))
+	}
+
+	// The loop's reviewers are a parameter: a run's reviewers value may remove the one a path names. A value from the
+	// graph is then skipped, and recorded only as the graph parameter's own; one the operator gave is refused.
+	lean := graphOf("capped", "params:\n"+qualityTurns+
+		"  reviewers: { kind: steps, default: [jormungandr/quality, jormungandr/spec-compliance], sets: tasks.implement.reviewers }\n", software)
+	trees = map[string]tree{"jormungandr": cappedLean, "voluspa": voluspaOf(lean)}
+	req := request("voluspa/capped", trees)
+	req.Run = map[string]string{"reviewers": "jormungandr/quality", "quality-turns": "70"}
+	if got, _ := reviewerCap(t, mustResolve(t, req), "quality"); got != 70 {
+		t.Errorf("a run that keeps quality: its max_turns = %d, want 70", got)
+	}
+	req.Run = map[string]string{"reviewers": "jormungandr/spec-compliance"}
+	res := mustResolve(t, req)
+	if _, ok := reviewerCap(t, res, "quality"); ok {
+		t.Errorf("a run without quality: the loop still holds it")
+	}
+	wantParams(t, "a run without quality", paramsAt(t, res),
+		p("plan.turns", 25, "part"), p("quality-turns", 45, "graph"), p("reviewers", []string{"jormungandr/spec-compliance"}, "run"),
+		p("tasks.implement.attempts", 4, "part"), p("tasks.implement.reviewers", []string{"jormungandr/spec-compliance"}, "run"))
+	req.Run["quality-turns"] = "50"
+	_, err := Resolve(req)
+	wantErr(t, "--set of a reviewer the run removed", err,
+		"--set quality-turns: the loop tasks.implement has no reviewer quality in this run (its reviewers: spec-compliance)")
+	req.Run = map[string]string{"reviewers": "jormungandr/spec-compliance"}
+	req.Factory = map[string]any{"quality-turns": 50}
+	_, err = Resolve(req)
+	wantErr(t, "factory.yaml of a reviewer the run removed", err,
+		"factory.yaml params quality-turns: the loop tasks.implement has no reviewer quality in this run (its reviewers: spec-compliance)")
+
+	// Through an include: the operator's name is the top graph's parameter, and the loop is named by its path.
+	build := graphOf("build", "inputs: [spec, design]\nparams:\n"+
+		"  q: { kind: count, default: 33, min: 1, max: 200, sets: tasks.implement.quality.turns }\n"+
+		"  revs: { kind: steps, default: [jormungandr/quality, jormungandr/spec-compliance], sets: tasks.implement.reviewers }\n",
+		`  - id: plan
+    step: jormungandr/plan
+  - { id: ready, kind: tasks, from: plan, leaves: docs/leaves.yaml }
+  - { id: plan-gate, kind: gate, gate: plan, reruns: plan }
+  - id: tasks
+    kind: foreach
+    over: tasks
+    nodes:
+      - id: implement
+        loop: jormungandr/implement
+      - { id: land, kind: merge, realm: leaf, back_to: implement }
+`)
+	outer := graphOf("outer", "params:\n"+
+		"  qt: { kind: count, default: 44, min: 1, max: 200, sets: b.q }\n"+
+		"  only: { kind: steps, default: [jormungandr/quality, jormungandr/spec-compliance], sets: b.revs }\n",
+		docNodes+"  - { graph: voluspa/build, id: b }\n")
+	trees = map[string]tree{"jormungandr": cappedLean, "voluspa": voluspaOf(outer, build)}
+	req = request("voluspa/outer", trees)
+	res = mustResolve(t, req)
+	if got := byID(t, res.Flat, "b--implement").Reviewers; len(got) != 2 || got[0].ID != "quality" || got[0].MaxTurns != 44 {
+		t.Errorf("through an include: reviewers %+v; want quality at 44", got)
+	}
+	req.Run = map[string]string{"only": "jormungandr/spec-compliance", "qt": "50"}
+	_, err = Resolve(req)
+	wantErr(t, "--set through an include", err,
+		"--set qt: the loop b.tasks.implement has no reviewer quality in this run (its reviewers: spec-compliance)")
+
+	// A path to an id that is none of the loop's own reviewers is refused, whatever gave the value; a path to a
+	// parameter the reviewer's step does not declare, or of another kind, is refused as for a use.
+	// Each case declares the parameters decl, of which x sets set; run is what --set gives.
+	refused := []struct {
+		name, lib, decl, set, want string
+		run                        map[string]string
+	}{
+		{"a reviewer the written loop never had", "capped", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.simplicity.turns }\n", "tasks.implement.simplicity.turns",
+			"the loop tasks.implement has no reviewer simplicity (its reviewers: quality, spec)", nil},
+		// An operator's value to an id the loop never had is a typo, not a reviewer the run removed.
+		{"--set to a reviewer the written loop never had", "capped", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.simplicity.turns }\n", "tasks.implement.simplicity.turns",
+			"the loop tasks.implement has no reviewer simplicity (its reviewers: quality, spec)", map[string]string{"x": "5"}},
+		{"a reviewer the parameter's default never had", "lean", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.spec.turns }\n", "tasks.implement.spec.turns",
+			"the loop tasks.implement has no reviewer spec (its reviewers: quality, spec-compliance)", nil},
+		{"an undeclared parameter of a reviewer's step", "capped", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.spec.turns }\n", "tasks.implement.spec.turns",
+			"step jormungandr/spec-compliance declares no parameter turns (its parameters: none)", nil},
+		{"a kind that does not fit a reviewer's parameter", "capped", "  x: { kind: tokens, default: 3, sets: tasks.implement.quality.turns }\n", "tasks.implement.quality.turns",
+			"parameter turns of step jormungandr/quality is a count: a tokens parameter cannot set it", nil},
+		{"a path below a reviewer", "capped", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.quality.inner.turns }\n", "tasks.implement.quality.inner.turns",
+			"node implement is a use of loop jormungandr/implement, which holds no nodes: past it, a path names one of its reviewers, then a parameter of that reviewer's step", nil},
+		{"a reviewer's parameter set twice", "capped", qualityTurns + "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.quality.turns }\n", "tasks.implement.quality.turns",
+			"turns of node quality is set twice", nil},
+	}
+	for _, c := range refused {
+		lib := map[string]tree{"capped": capped, "lean": cappedLean}[c.lib]
+		req := request("voluspa/capped", map[string]tree{"jormungandr": lib, "voluspa": voluspaOf(graphOf("capped", "params:\n"+c.decl, software))})
+		req.Run = c.run
+		_, err := Resolve(req)
+		wantErr(t, c.name, err, "parameter x of graph voluspa/capped sets "+c.set, c.want)
+	}
+	wide := graphOf("capped", "params:\n  x: { kind: count, default: 300, min: 1, max: 900, sets: tasks.implement.quality.turns }\n", software)
+	_, err = Resolve(request("voluspa/capped", map[string]tree{"jormungandr": capped, "voluspa": voluspaOf(wide)}))
+	wantErr(t, "a value outside the reviewer's bounds", err, "node implement (loop jormungandr/implement): reviewer quality",
+		"parameter turns of step jormungandr/quality, its value from the graph")
+}

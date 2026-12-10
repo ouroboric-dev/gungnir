@@ -23,9 +23,10 @@ const (
 // given is a value a parameter of a part takes from outside the part (spec §3.5): for the graph ygg run runs, from
 // --set or factory.yaml; inside it, from a use's with, or from the graph parameter whose sets reaches it.
 type given struct {
-	value any    // as written (--set, factory.yaml, with), or the reaching parameter's value
-	layer string // run, factory or graph
-	by    *reach // the graph parameter that gives it; nil for --set, factory.yaml and a with
+	value  any    // as written (--set, factory.yaml, with), or the reaching parameter's value
+	layer  string // run, factory or graph
+	by     *reach // the graph parameter that gives it; nil for --set, factory.yaml and a with
+	origin string // for the layers run and factory, the parameter of the top graph the operator gave it to
 }
 
 // reach is the value of a graph parameter on its way to what its sets names (spec §3.5): a path of node ids,
@@ -38,6 +39,9 @@ type reach struct {
 	kind  schema.ParamKind
 	layer string
 	who   string // "parameter P of graph G sets S", for a refusal
+	// origin is, for the layers run and factory, the parameter of the top graph the operator gave the value to: the
+	// name a refusal of an operator's value names (--set NAME, factory.yaml params NAME).
+	origin string
 }
 
 func (r reach) fail(format string, a ...any) error {
@@ -46,10 +50,11 @@ func (r reach) fail(format string, a ...any) error {
 
 // valued is a parameter of a part with the value it takes and the layer that gave it.
 type valued struct {
-	name  string
-	prm   schema.Param
-	value any // normalised by prm.Value
-	layer string
+	name   string
+	prm    schema.Param
+	value  any // normalised by prm.Value
+	layer  string
+	origin string // the given's origin
 }
 
 // params returns the parameters a part declares.
@@ -103,9 +108,9 @@ func (x *expander) values(p *part, giv map[string]given, at string) ([]valued, e
 	out := make([]valued, 0, len(params))
 	for _, name := range slices.Sorted(maps.Keys(params)) {
 		prm := params[name]
-		v, layer := prm.Default, dflt
+		v, layer, origin := prm.Default, dflt, ""
 		if g, ok := giv[name]; ok {
-			v, layer = g.value, g.layer
+			v, layer, origin = g.value, g.layer, g.origin
 		}
 		val, err := prm.Value(v)
 		if err != nil {
@@ -114,7 +119,7 @@ func (x *expander) values(p *part, giv map[string]given, at string) ([]valued, e
 		if err := x.recordParam(flatPath(at, name), fmt.Sprintf("parameter %s of %s", name, p), val, layer); err != nil {
 			return nil, err
 		}
-		out = append(out, valued{name: name, prm: prm, value: val, layer: layer})
+		out = append(out, valued{name: name, prm: prm, value: val, layer: layer, origin: origin})
 	}
 	return out, nil
 }
@@ -138,10 +143,10 @@ func topGiven(top *part, run map[string]string, factory map[string]any) (map[str
 		if _, err := prm.Value(factory[name]); err != nil {
 			return nil, fmt.Errorf("parameter %s of %s, its value from the %s: %v", name, top, layerFactory, err)
 		}
-		giv[name] = given{value: factory[name], layer: layerFactory}
+		giv[name] = given{value: factory[name], layer: layerFactory, origin: name}
 	}
 	for name, v := range run {
-		giv[name] = given{value: v, layer: layerRun}
+		giv[name] = given{value: v, layer: layerRun, origin: name}
 	}
 	return giv, nil
 }
@@ -201,7 +206,7 @@ func (x *expander) graphParams(f *frame, vals []valued) ([]reach, error) {
 		path := strings.Split(v.prm.Sets, ".")
 		out = append(out, reach{
 			path: path[:len(path)-1], last: path[len(path)-1], value: v.value, kind: v.prm.Kind, layer: v.layer,
-			who: fmt.Sprintf("parameter %s of %s sets %s", v.name, f.g, v.prm.Sets),
+			who: fmt.Sprintf("parameter %s of %s sets %s", v.name, f.g, v.prm.Sets), origin: v.origin,
 		})
 	}
 	return out, nil
@@ -251,9 +256,53 @@ func useGiven(who string, n schema.PartNode, lv schema.Level, ref schema.Ref, he
 		if _, fixed := n.With[r.last]; fixed {
 			return ref, nil, fmt.Errorf("%s: with %s: %s, which the with fixes: a value is either fixed or exposed, never both (spec §3.5)", who, r.last, r.who)
 		}
-		giv[r.last] = given{value: r.value, layer: r.layer, by: &r}
+		giv[r.last] = given{value: r.value, layer: r.layer, by: &r, origin: r.origin}
 	}
 	return ref, giv, nil
+}
+
+// reviewerGiven returns what the reaches that go on past a use of a loop give its reviewers' steps, by reviewer id
+// (spec §3.5): each reach's path is one reviewer's id, and it sets a parameter of that reviewer's step. own are the
+// ids of the loop's own reviewers (ownReviewers), held those the run's loop holds, and at is the use's path in the
+// process record, which names the loop. An id that is none of own is refused, whatever gave the value. An id the
+// run's reviewers value removed is skipped when the value is not the operator's, so a graph that exposes a reviewer's
+// parameter still runs without that reviewer, and refused when it came from --set or factory.yaml. A parameter set
+// twice is refused as at any node (split).
+func reviewerGiven(below []reach, own, held []string, at string) (map[string]map[string]given, error) {
+	ids := func(list []string) string {
+		if len(list) == 0 {
+			return "none"
+		}
+		return strings.Join(slices.Compact(slices.Sorted(slices.Values(list))), ", ")
+	}
+	var kept []reach
+	for _, r := range below {
+		id := r.path[0]
+		switch {
+		case !slices.Contains(own, id):
+			return nil, r.fail("the loop %s has no reviewer %s (its reviewers: %s)", at, id, ids(own))
+		case slices.Contains(held, id):
+			kept = append(kept, r)
+		case r.layer == layerRun:
+			return nil, fmt.Errorf("--set %s: the loop %s has no reviewer %s in this run (its reviewers: %s)", r.origin, at, id, ids(held))
+		case r.layer == layerFactory:
+			return nil, fmt.Errorf("factory.yaml params %s: the loop %s has no reviewer %s in this run (its reviewers: %s)", r.origin, at, id, ids(held))
+		}
+	}
+	out := map[string]map[string]given{}
+	for _, id := range held {
+		here, _, err := split(kept, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range here {
+			if out[id] == nil {
+				out[id] = map[string]given{}
+			}
+			out[id][r.last] = given{value: r.value, layer: r.layer, by: &r, origin: r.origin}
+		}
+	}
+	return out, nil
 }
 
 // fieldNodes are the kinds of node that hold each field of an inline node a graph parameter may set
