@@ -452,10 +452,10 @@ func TestALoopCannotReferenceAGraph(t *testing.T) {
 	_, err = Resolve(request("voluspa/software", map[string]tree{"jormungandr": jormungandr.with(tree{"loops/implement/loop.yaml": reviewerInGraphs}), "voluspa": stray}))
 	wantErr(t, "a level the library does not list", err, "jormungandr/implement", "voluspa/check", "library voluspa lists no steps")
 
-	// Graph uses (includes) are not resolved yet.
+	// A graph use names a graph of the library.
 	inc := voluspa("software", software+"  - graph: voluspa/other\n")
 	_, err = Resolve(request("voluspa/software", map[string]tree{"jormungandr": jormungandr, "voluspa": inc}))
-	wantErr(t, "a graph use", err, "graph voluspa/software", "voluspa/other", "not resolved yet")
+	wantErr(t, "a graph use of no graph", err, "graph voluspa/software", "the use of graph voluspa/other", "library voluspa has no graph other")
 }
 
 func TestResolveIsDeterministic(t *testing.T) {

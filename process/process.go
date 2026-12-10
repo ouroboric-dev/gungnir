@@ -1,6 +1,7 @@
 // Package process resolves a graph of a process library into a flat schema-2 graph (spec §3.7): it reads the parts
-// the graph uses through each library's fs.FS, expands its uses of steps and loops into nodes, binds their input
-// names, and returns the flat graph, its bytes, the prompts it names and the parts it read.
+// the graph uses through each library's fs.FS, expands its uses of steps, loops and graphs into nodes, binds their
+// input names, and returns the flat graph, its bytes, the prompts it names, the parts it read and where each node
+// comes from.
 package process
 
 import (
@@ -48,7 +49,8 @@ type Resolved struct {
 }
 
 // Resolve resolves the request's graph (spec §3.7): it reads every part through its library's FS, expands the uses
-// of steps and loops into nodes, binds their input names, writes each prompt under parts/<library>/<level>/<part>/,
+// of steps, loops and graphs into nodes (an included graph's ids prefixed by its use's id, spec §3.6), binds their
+// input names, writes each prompt under parts/<library>/<level>/<part>/,
 // encodes the flat graph, parses it back with schema.ParseGraph and checks its prompts. A refusal names the part and
 // the rule; one of the flat graph names the part each node it names comes from. The same request gives the same
 // bytes.
@@ -66,7 +68,15 @@ func Resolve(req Request) (*Resolved, error) {
 	if len(g.Params) > 0 {
 		return nil, fmt.Errorf("%s declares parameters (%s): a graph's parameters are not resolved yet", top, strings.Join(slices.Sorted(maps.Keys(g.Params)), ", "))
 	}
-	nodes, err := x.expand(top, g.Nodes, scope{}, "")
+	for _, b := range []struct {
+		key   string
+		names []string
+	}{{"inputs", g.Inputs}, {"outputs", g.Outputs}} {
+		if len(b.names) > 0 {
+			return nil, fmt.Errorf("%s declares %s (%s): a graph that ygg run runs has none; only a graph another includes reads inputs and gives outputs (spec §3.4)", top, b.key, strings.Join(b.names, ", "))
+		}
+	}
+	nodes, err := x.expand(topFrame(top), g.Nodes, scope{})
 	if err != nil {
 		return nil, err
 	}
@@ -83,28 +93,34 @@ func Resolve(req Request) (*Resolved, error) {
 		return nil, x.refused(top, err)
 	}
 	return &Resolved{
-		Name: g.Name, Version: g.Version, DesignInput: g.DesignInput, Serves: slices.Clone(g.Serves),
+		Name: g.Name, Version: g.Version, DesignInput: g.DesignInput || x.designInput, Serves: slices.Clone(g.Serves),
 		Flat: parsed, FlatYAML: data, Files: x.files,
-		Record: schema.Process{Parts: x.recordParts()},
+		Record: schema.Process{Parts: x.recordParts(), Sources: x.recordSources()},
 	}, nil
 }
 
 // flatFile is the name the flat graph has in the process pack, and in the refusals of ParseGraph.
 const flatFile = "graph.yaml"
 
-// namedNode finds the nodes a refusal of ParseGraph or CheckPrompts names: "node <id>", "loop <id>", or an id in
-// double quotes (a session key, a reviews).
-var namedNode = regexp.MustCompile(`\b(?:node|loop) ([a-z][a-z0-9-]*)|"([a-z][a-z0-9-]*)"`)
+// namedNode finds the nodes a refusal of ParseGraph or CheckPrompts names: an id after node, loop, gate, from,
+// input, of, and, key or deviation_from ("node <id>", "gate <id> re-runs", "a hold of <id>", "and <id> outputs"),
+// the id after "node <id>: " that re-runs it or goes back to it, and an id in double quotes (a session key, a
+// reviews). A word that is no node's id or reviewer's session key is dropped.
+var namedNode = regexp.MustCompile(`\b(?:node|loop|gate|from|input|of|and|key|deviation_from) "?([a-z][a-z0-9-]*)"?(?:: ([a-z][a-z0-9-]*) (?:re-runs|goes back))?|"([a-z][a-z0-9-]*)"`)
 
 // refused returns a refusal of the flat graph with the source of each node it names.
 func (x *expander) refused(top *part, err error) error {
 	var from []string
 	seen := map[string]bool{}
 	for _, m := range namedNode.FindAllStringSubmatch(err.Error(), -1) {
-		id := m[1] + m[2]
-		if src, ok := x.sources[id]; ok && !seen[id] {
-			seen[id] = true
-			from = append(from, fmt.Sprintf("node %s comes from %s", id, src))
+		for _, id := range m[1:] {
+			if src, ok := x.nodes[id]; ok && !seen[id] {
+				seen[id] = true
+				from = append(from, fmt.Sprintf("node %s comes from %s", id, src.what))
+			} else if src, ok := x.keys[id]; ok && !seen[id] {
+				seen[id] = true
+				from = append(from, fmt.Sprintf("session %s comes from %s", id, src.what))
+			}
 		}
 	}
 	if len(from) == 0 {
@@ -129,6 +145,18 @@ func (x *expander) recordParts() []schema.ProcessPart {
 		}
 		return strings.Compare(string(a.Level), string(b.Level))
 	})
+	return out
+}
+
+// recordSources gives, for each flat node id and each reviewer's session key, the chain of parts it comes from
+// (spec §3.8). A session key is never a node id: ParseGraph refuses that.
+func (x *expander) recordSources() map[string][]string {
+	out := make(map[string][]string, len(x.nodes)+len(x.keys))
+	for _, m := range []map[string]source{x.keys, x.nodes} {
+		for id, s := range m {
+			out[id] = slices.Clone(s.chain)
+		}
+	}
 	return out
 }
 

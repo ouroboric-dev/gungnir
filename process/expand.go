@@ -1,6 +1,7 @@
 package process
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -10,19 +11,23 @@ import (
 )
 
 // expander expands the nodes of graph parts into flat nodes, writing the prompts they name into files and
-// recording, for each flat node, the part it comes from.
+// recording, for each flat node and each reviewer's session, the parts it comes from.
 type expander struct {
 	*reader
-	files   map[string][]byte // process pack path: bytes
-	sources map[string]string // flat node id: the part, and the use, it comes from
+	files       map[string][]byte // process pack path: bytes
+	nodes       map[string]source // flat node id: where it comes from
+	keys        map[string]source // reviewer session key: where it comes from
+	designInput bool              // an included graph has design_input
 }
 
 func newExpander(req Request) *expander {
-	return &expander{reader: newReader(req), files: map[string][]byte{}, sources: map[string]string{}}
+	return &expander{reader: newReader(req), files: map[string][]byte{}, nodes: map[string]source{}, keys: map[string]source{}}
 }
 
-// scope is the flat ids a node may read: the earlier nodes of its scope and of the scopes that enclose it.
-type scope map[string]bool
+// scope maps each name a node of a part may read to the flat id it reads: the earlier nodes of its scope and of the
+// scopes that enclose it, by their ids in the part; in an included graph, its inputs; and the outputs of the graphs
+// the part includes, by their ids as the part writes them (spec §3.4).
+type scope map[string]string
 
 // flatID is the id a node of a part gets in the flat graph: its own when prefix is empty, else "<prefix>--<id>"
 // (spec §3.6).
@@ -33,61 +38,177 @@ func flatID(prefix, id string) string {
 	return prefix + "--" + id
 }
 
-// expand returns the flat nodes of one scope of graph part g, whose node ids take prefix (spec §3.6; empty for the
-// graph the request runs). sc holds the flat ids visible to the first node, and grows with each node; a body sees
-// the nodes before it and the node that holds it, as in schema 2.
-func (x *expander) expand(g *part, nodes []schema.PartNode, sc scope, prefix string) ([]schema.Node, error) {
+func agentOrLoop(n schema.Node) bool { return n.Kind == schema.KindAgent || n.Kind == schema.KindLoop }
+
+// expand returns the flat nodes of one scope of f's graph part. sc holds what the first node may read, and grows
+// with each node; a body sees the nodes before it and the node that holds it, as in schema 2. A graph's use adds
+// the included graph's nodes in its place.
+//
+// A gate with no reruns re-runs the nearest agent or loop before it in its scope (schema 2). That must be a node of
+// its own part: when an include's node comes between, the resolver names the part's node in reruns; when the part
+// has none before the gate and the flat graph does, it refuses. With none at all, ParseGraph refuses.
+func (x *expander) expand(f *frame, nodes []schema.PartNode, sc scope) ([]schema.Node, error) {
 	out := make([]schema.Node, 0, len(nodes))
+	var lastOwn, lastFlat string // the nearest agent or loop of the scope: of the part, and of the flat graph
 	for _, n := range nodes {
 		var flat schema.Node
 		var err error
 		lv, ref, use := n.Use()
 		switch {
 		case !use:
-			flat, err = x.inline(g, n, prefix)
+			flat, err = x.inline(f, n, sc)
 		case lv == schema.LevelStep:
-			flat, err = x.stepUse(g, n, ref, sc, prefix)
+			flat, err = x.stepUse(f, n, ref, sc)
 		case lv == schema.LevelLoop:
-			flat, err = x.loopUse(g, n, ref, sc, prefix)
+			flat, err = x.loopUse(f, n, ref, sc)
 		default:
-			err = fmt.Errorf("%s: the use of graph %s: a graph's use (an include) is not resolved yet", g, ref)
+			included, err := x.include(f, n, ref, sc)
+			if err != nil {
+				return nil, err
+			}
+			for _, m := range included {
+				if agentOrLoop(m) {
+					lastFlat = m.ID
+				}
+			}
+			out = append(out, included...)
+			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		sc[flat.ID] = true
+		if flat.Kind == schema.KindGate && flat.Reruns == "" {
+			if lastOwn == "" && (f.via != "" || lastFlat != "") {
+				return nil, fmt.Errorf("%s: gate %s has no agent or loop node before it in its part to re-run when rejected: a gate re-runs a node of the part that holds it (spec §3.4)", f.g, n.ID)
+			}
+			if lastOwn != lastFlat {
+				flat.Reruns = lastOwn
+			}
+		}
+		sc[n.ID] = flat.ID
 		if n.Body != nil {
-			if flat.Body, err = x.expand(g, n.Body, maps.Clone(sc), prefix); err != nil {
+			if flat.Body, err = x.expand(f, n.Body, maps.Clone(sc)); err != nil {
 				return nil, err
 			}
+		}
+		if agentOrLoop(flat) {
+			lastOwn, lastFlat = flat.ID, flat.ID
 		}
 		out = append(out, flat)
 	}
 	return out, nil
 }
 
-// inline returns the flat node of an inline node of g: the node as written, its prompts under the part's folder in
-// the process pack (spec §3.7). Its body is expand's.
-func (x *expander) inline(g *part, n schema.PartNode, prefix string) (schema.Node, error) {
+// inline returns the flat node of an inline node of f's part: the node as written, with its id and the ids it names
+// prefixed, its input names bound in sc, and its prompts under the part's folder in the process pack (spec §3.6,
+// §3.7). Its body is expand's.
+func (x *expander) inline(f *frame, n schema.PartNode, sc scope) (schema.Node, error) {
 	out := n.Node
-	out.ID = flatID(prefix, n.ID)
-	who := fmt.Sprintf("%s: node %s", g, n.ID)
+	out.ID = flatID(f.prefix, n.ID)
+	who := fmt.Sprintf("%s: node %s", f.g, n.ID)
+	fail := func(err error) (schema.Node, error) { return out, fmt.Errorf("%s: %w", who, err) }
 	var err error
-	if out.Prompt != "" {
-		if out.Prompt, err = x.prompt(g, out.Prompt); err != nil {
-			return out, fmt.Errorf("%s: %w", who, err)
-		}
+	// The references that name a node of the part: every id-valued field of schema.Node but input, which reads
+	// a scope. A foreach's over is tasks, an init's from a file and a fanout's reviews a number.
+	refs := []struct {
+		field string
+		at    *string
+		holds bool
+	}{
+		{"reruns", &out.Reruns, out.Kind == schema.KindGate},
+		{"deviation_from", &out.DeviationFrom, out.Kind == schema.KindGate},
+		{"from", &out.From, out.Kind == schema.KindPublish || out.Kind == schema.KindTasks},
+		{"back_to", &out.BackTo, true},
+		{"over", &out.Over, out.Kind == schema.KindFanout},
+		{"reviews", &out.Reviews, out.Kind == schema.KindAgent},
 	}
-	if n.Reviewers != nil {
-		out.Reviewers = slices.Clone(n.Reviewers)
-		for i := range out.Reviewers {
-			if out.Reviewers[i].Prompt, err = x.prompt(g, out.Reviewers[i].Prompt); err != nil {
-				return out, fmt.Errorf("%s: reviewer %s: %w", who, out.Reviewers[i].ID, err)
+	for _, r := range refs {
+		if r.holds && *r.at != "" {
+			if *r.at, err = f.inside(r.field, *r.at); err != nil {
+				return fail(err)
 			}
 		}
 	}
-	x.sources[out.ID] = g.String()
+	if out.Input != nil || out.Reviews != "" {
+		entries := slices.Clone(n.Input)
+		if n.Reviews != "" && out.Kind == schema.KindAgent && !slices.Contains(entries, n.Reviews) {
+			entries = append(entries, n.Reviews)
+		}
+		ids, names, err := x.reads(f, entries, n.InputNames, sc)
+		if err != nil {
+			return fail(err)
+		}
+		if out.Input != nil {
+			out.Input = slices.Clip(ids[:len(n.Input)])
+		}
+		out.InputNames = names
+		if err := distinctNames(ids, names); err != nil {
+			return fail(err)
+		}
+	}
+	if out.Prompt != "" {
+		if out.Prompt, err = x.prompt(f.g, out.Prompt); err != nil {
+			return fail(err)
+		}
+	}
+	src := f.from(nil, n.ID)
+	if n.Reviewers != nil {
+		out.Reviewers = slices.Clone(n.Reviewers)
+		for i := range out.Reviewers {
+			r := &out.Reviewers[i]
+			fail := func(err error) (schema.Node, error) { return fail(fmt.Errorf("reviewer %s: %w", r.ID, err)) }
+			if r.Prompt, err = x.prompt(f.g, r.Prompt); err != nil {
+				return fail(err)
+			}
+			if r.Input != nil {
+				if r.Input, r.InputNames, err = x.reads(f, r.Input, r.InputNames, sc); err != nil {
+					return fail(err)
+				}
+				if err := distinctNames(r.Input, r.InputNames); err != nil {
+					return fail(err)
+				}
+			}
+			x.keys[out.SessionKey(*r)] = src
+		}
+	}
+	if err := x.place(out.ID, src); err != nil {
+		return fail(err)
+	}
 	return out, nil
+}
+
+// reads turns the entries a node of f's part reads into flat ids: a built-in source is itself, and any other name
+// reads what sc maps it to. For each id that differs from the name its prompt uses (the part's input_names, else
+// the entry), it returns the name (spec §3.6).
+func (x *expander) reads(f *frame, entries []string, written map[string]string, sc scope) ([]string, map[string]string, error) {
+	ids := make([]string, 0, len(entries))
+	var names map[string]string
+	nameOf := map[string]string{}
+	for _, e := range entries {
+		id, ok := sc[e]
+		switch {
+		case slices.Contains(schema.BuiltinSources(), e):
+			id = e
+		case !ok:
+			return nil, nil, x.unbound(f, fmt.Sprintf("it reads %s, which is not a node before it in its scope, an input of %s or a built-in source", e, f.g), e)
+		}
+		if other, dup := nameOf[id]; dup {
+			return nil, nil, fmt.Errorf("it reads %s and %s, which are both node %s", other, e, id)
+		}
+		nameOf[id] = e
+		ids = append(ids, id)
+		name := e
+		if w, ok := written[e]; ok {
+			name = w
+		}
+		if name != id {
+			if names == nil {
+				names = map[string]string{}
+			}
+			names[id] = name
+		}
+	}
+	return ids, names, nil
 }
 
 // prompt writes the part's prompt file into the process pack and returns its path there.
@@ -127,10 +248,10 @@ func (x *expander) step(s *part, with map[string]any) (schema.Step, string, erro
 }
 
 // stepUse returns the agent node a use of a step becomes: the step's fields, and the use's id, reviews and repo.
-func (x *expander) stepUse(g *part, n schema.PartNode, ref schema.Ref, sc scope, prefix string) (schema.Node, error) {
-	who := fmt.Sprintf("%s: node %s (step %s)", g, n.ID, ref)
+func (x *expander) stepUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope) (schema.Node, error) {
+	who := fmt.Sprintf("%s: node %s (step %s)", f.g, n.ID, ref)
 	fail := func(err error) (schema.Node, error) { return schema.Node{}, fmt.Errorf("%s: %w", who, err) }
-	s, err := x.part(g, ref, schema.LevelStep)
+	s, err := x.part(f.g, ref, schema.LevelStep)
 	if err != nil {
 		return fail(err)
 	}
@@ -141,34 +262,38 @@ func (x *expander) stepUse(g *part, n schema.PartNode, ref schema.Ref, sc scope,
 	if err := bindsOnly(n.Bind, s, st.Input); err != nil {
 		return fail(err)
 	}
-	input, names, err := bind(n.Bind, st.Input, sc, prefix)
+	input, names, err := x.bind(f, n.Bind, st.Input, sc)
 	if err != nil {
 		return fail(err)
 	}
 	out := schema.Node{
-		ID: flatID(prefix, n.ID), Kind: schema.KindAgent, Role: st.Role, Prompt: prompt, ReadOnly: st.ReadOnly,
+		ID: flatID(f.prefix, n.ID), Kind: schema.KindAgent, Role: st.Role, Prompt: prompt, ReadOnly: st.ReadOnly,
 		MaxTurns: st.MaxTurns, MaxTokens: st.MaxTokens, Skills: slices.Clone(st.Skills), Input: input, Output: st.Output,
 		InputNames: names, Timeout: st.Timeout, Repo: n.Repo, Scratch: st.Scratch, When: st.When,
 	}
 	read := input
 	if n.Reviews != "" {
-		out.Reviews = flatID(prefix, n.Reviews)
+		if out.Reviews, err = f.inside("reviews", n.Reviews); err != nil {
+			return fail(err)
+		}
 		read = append(slices.Clone(input), out.Reviews)
 	}
 	if err := distinctNames(read, names); err != nil {
 		return fail(err)
 	}
-	x.sources[out.ID] = fmt.Sprintf("%s, used as node %s of %s", s, n.ID, g)
+	if err := x.place(out.ID, f.from(s, n.ID)); err != nil {
+		return fail(err)
+	}
 	return out, nil
 }
 
 // loopUse returns the loop node a use of a loop becomes: the loop's fields and its reviewers from their steps, with
 // the use's id and repo. An implementer: leaf gives realm: leaf, the task leaf's realm giving the prompt and the
 // checks.
-func (x *expander) loopUse(g *part, n schema.PartNode, ref schema.Ref, sc scope, prefix string) (schema.Node, error) {
-	who := fmt.Sprintf("%s: node %s (loop %s)", g, n.ID, ref)
+func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope) (schema.Node, error) {
+	who := fmt.Sprintf("%s: node %s (loop %s)", f.g, n.ID, ref)
 	fail := func(err error) (schema.Node, error) { return schema.Node{}, fmt.Errorf("%s: %w", who, err) }
-	lp, err := x.part(g, ref, schema.LevelLoop)
+	lp, err := x.part(f.g, ref, schema.LevelLoop)
 	if err != nil {
 		return fail(err)
 	}
@@ -178,6 +303,7 @@ func (x *expander) loopUse(g *part, n schema.PartNode, ref schema.Ref, sc scope,
 	}
 	type reviewer struct {
 		id     string
+		part   *part
 		step   schema.Step
 		prompt string
 	}
@@ -199,7 +325,7 @@ func (x *expander) loopUse(g *part, n schema.PartNode, ref schema.Ref, sc scope,
 		if err := reviewerStep(s, st); err != nil {
 			return fail(fmt.Errorf("reviewer %s: %w", r.ID, err))
 		}
-		reviewers = append(reviewers, reviewer{r.ID, st, prompt})
+		reviewers = append(reviewers, reviewer{r.ID, s, st, prompt})
 		for _, name := range st.Input {
 			if !slices.Contains(names, name) {
 				names = append(names, name)
@@ -209,7 +335,7 @@ func (x *expander) loopUse(g *part, n schema.PartNode, ref schema.Ref, sc scope,
 	if err := bindsOnly(n.Bind, lp, names); err != nil {
 		return fail(err)
 	}
-	input, inNames, err := bind(n.Bind, l.Input, sc, prefix)
+	input, inNames, err := x.bind(f, n.Bind, l.Input, sc)
 	if err != nil {
 		return fail(err)
 	}
@@ -217,12 +343,13 @@ func (x *expander) loopUse(g *part, n schema.PartNode, ref schema.Ref, sc scope,
 		return fail(err)
 	}
 	out := schema.Node{
-		ID: flatID(prefix, n.ID), Kind: schema.KindLoop, RealmFrom: schema.RealmLeaf, Role: l.Role, MaxTurns: l.MaxTurns,
+		ID: flatID(f.prefix, n.ID), Kind: schema.KindLoop, RealmFrom: schema.RealmLeaf, Role: l.Role, MaxTurns: l.MaxTurns,
 		MaxTokens: l.MaxTokens, Input: input, Output: l.Output, InputNames: inNames, Timeout: l.Timeout, Repo: n.Repo,
 		Attempts: l.Attempts,
 	}
+	src := f.from(lp, n.ID)
 	for _, r := range reviewers {
-		rin, rnames, err := bind(n.Bind, r.step.Input, sc, prefix)
+		rin, rnames, err := x.bind(f, n.Bind, r.step.Input, sc)
 		if err == nil {
 			err = distinctNames(rin, rnames)
 		}
@@ -233,8 +360,11 @@ func (x *expander) loopUse(g *part, n schema.PartNode, ref schema.Ref, sc scope,
 			ID: r.id, Role: r.step.Role, Prompt: r.prompt, Skills: slices.Clone(r.step.Skills), MaxTurns: r.step.MaxTurns,
 			MaxTokens: r.step.MaxTokens, Timeout: r.step.Timeout, Input: rin, Output: r.step.Output, InputNames: rnames,
 		})
+		x.keys[out.SessionKey(out.Reviewers[len(out.Reviewers)-1])] = src.reviewer(r.part)
 	}
-	x.sources[out.ID] = fmt.Sprintf("%s, used as node %s of %s", lp, n.ID, g)
+	if err := x.place(out.ID, src); err != nil {
+		return fail(err)
+	}
 	return out, nil
 }
 
@@ -356,30 +486,31 @@ func bindsOnly(binds map[string]string, p *part, names []string) error {
 	return nil
 }
 
-// bind turns the input names of a used part into flat node ids (spec §3.4): a name the use binds reads that node, a
-// built-in source is itself, and any other name reads the node of that id in scope. It returns the ids, in order,
-// and for each id that differs from its name, the name (spec §3.6).
-func bind(binds map[string]string, names []string, sc scope, prefix string) ([]string, map[string]string, error) {
+// bind turns the input names of a part a node of f's part uses into flat node ids (spec §3.4): a name the use binds
+// reads the node it names, a built-in source is itself, and any other name reads what sc maps it to. It returns the
+// ids, in order, and for each id that differs from its name, the name (spec §3.6).
+func (x *expander) bind(f *frame, binds map[string]string, names []string, sc scope) ([]string, map[string]string, error) {
 	input := make([]string, 0, len(names))
 	var inputNames map[string]string
 	nameOf := map[string]string{}
 	for _, name := range names {
 		var id string
+		var ok bool
 		target, bound := binds[name]
 		builtin := slices.Contains(schema.BuiltinSources(), name)
 		switch {
 		case bound && builtin:
 			return nil, nil, fmt.Errorf("bind %s: %s is a built-in source, which Odin gives; a bind cannot change it", name, name)
 		case bound:
-			if id = flatID(prefix, target); !sc[id] {
-				return nil, nil, fmt.Errorf("bind %s: %s is not a node before it in its scope", name, target)
+			if id, ok = sc[target]; !ok {
+				return nil, nil, x.unbound(f, fmt.Sprintf("bind %s: %s is not a node before it in its scope", name, target), target)
 			}
 		case builtin:
 			id = name
-		case sc[flatID(prefix, name)]:
-			id = flatID(prefix, name)
 		default:
-			return nil, nil, fmt.Errorf("the input name %s binds to no node: no node %s comes before it in its scope, and the use binds none (bind: {%s: <node id>})", name, name, name)
+			if id, ok = sc[name]; !ok {
+				return nil, nil, x.unbound(f, fmt.Sprintf("the input name %s binds to no node: no node %s comes before it in its scope, and the use binds none (bind: {%s: <node id>})", name, name, name), name)
+			}
 		}
 		if other, dup := nameOf[id]; dup {
 			return nil, nil, fmt.Errorf("the input names %s and %s both bind to node %s", other, name, id)
@@ -396,14 +527,30 @@ func bind(binds map[string]string, names []string, sc scope, prefix string) ([]s
 	return input, inputNames, nil
 }
 
-// distinctNames refuses a name that is also the id of another input the session reads: its prompt could not tell
-// the two apart. Names are distinct among themselves, since each comes from one entry of a part's input.
+// unbound is a refusal of a name that reads no node, saying so when the name is a node an include hides.
+func (x *expander) unbound(f *frame, msg, name string) error {
+	if h := x.hidden(f, name); h != "" {
+		msg += ": " + h
+	}
+	return errors.New(msg)
+}
+
+// distinctNames refuses a name that is also the id of another input the session reads, and two inputs of one name:
+// its prompt could not tell them apart.
 func distinctNames(read []string, names map[string]string) error {
+	seen := map[string]string{}
 	for _, id := range read {
 		name, ok := names[id]
 		if ok && slices.Contains(read, name) {
 			return fmt.Errorf("the input name %s reads node %s, and %s is also the id of another of its inputs: its prompt could not tell them apart", name, id, name)
 		}
+		if !ok {
+			name = id
+		}
+		if other, dup := seen[name]; dup && other != id {
+			return fmt.Errorf("the inputs %s and %s are both named %s: its prompt could not tell them apart", other, id, name)
+		}
+		seen[name] = id
 	}
 	return nil
 }
