@@ -634,25 +634,33 @@ func TestAGraphParameterReachesALoopsReviewer(t *testing.T) {
 
 	// A path to an id that is none of the loop's own reviewers is refused, whatever gave the value; a path to a
 	// parameter the reviewer's step does not declare, or of another kind, is refused as for a use.
-	refused := []struct{ name, lib, decl, want string }{
-		{"a reviewer the written loop never had", "capped", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.simplicity.turns }\n",
-			"the loop tasks.implement has no reviewer simplicity (its reviewers: quality, spec)"},
-		{"a reviewer the parameter's default never had", "lean", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.spec.turns }\n",
-			"the loop tasks.implement has no reviewer spec (its reviewers: quality, spec-compliance)"},
-		{"an undeclared parameter of a reviewer's step", "capped", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.spec.turns }\n",
-			"step jormungandr/spec-compliance declares no parameter turns (its parameters: none)"},
-		{"a kind that does not fit a reviewer's parameter", "capped", "  x: { kind: tokens, default: 3, sets: tasks.implement.quality.turns }\n",
-			"parameter turns of step jormungandr/quality is a count: a tokens parameter cannot set it"},
-		{"a path below a reviewer", "capped", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.quality.inner.turns }\n",
-			"node implement is a use of loop jormungandr/implement, which holds no nodes: past it, a path names one of its reviewers, then a parameter of that reviewer's step"},
-		{"a reviewer's parameter set twice", "capped", qualityTurns + "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.quality.turns }\n",
-			"turns of node quality is set twice"},
+	// Each case declares the parameters decl, of which x sets set; run is what --set gives.
+	refused := []struct {
+		name, lib, decl, set, want string
+		run                        map[string]string
+	}{
+		{"a reviewer the written loop never had", "capped", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.simplicity.turns }\n", "tasks.implement.simplicity.turns",
+			"the loop tasks.implement has no reviewer simplicity (its reviewers: quality, spec)", nil},
+		// An operator's value to an id the loop never had is a typo, not a reviewer the run removed.
+		{"--set to a reviewer the written loop never had", "capped", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.simplicity.turns }\n", "tasks.implement.simplicity.turns",
+			"the loop tasks.implement has no reviewer simplicity (its reviewers: quality, spec)", map[string]string{"x": "5"}},
+		{"a reviewer the parameter's default never had", "lean", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.spec.turns }\n", "tasks.implement.spec.turns",
+			"the loop tasks.implement has no reviewer spec (its reviewers: quality, spec-compliance)", nil},
+		{"an undeclared parameter of a reviewer's step", "capped", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.spec.turns }\n", "tasks.implement.spec.turns",
+			"step jormungandr/spec-compliance declares no parameter turns (its parameters: none)", nil},
+		{"a kind that does not fit a reviewer's parameter", "capped", "  x: { kind: tokens, default: 3, sets: tasks.implement.quality.turns }\n", "tasks.implement.quality.turns",
+			"parameter turns of step jormungandr/quality is a count: a tokens parameter cannot set it", nil},
+		{"a path below a reviewer", "capped", "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.quality.inner.turns }\n", "tasks.implement.quality.inner.turns",
+			"node implement is a use of loop jormungandr/implement, which holds no nodes: past it, a path names one of its reviewers, then a parameter of that reviewer's step", nil},
+		{"a reviewer's parameter set twice", "capped", qualityTurns + "  x: { kind: count, default: 3, min: 1, max: 9, sets: tasks.implement.quality.turns }\n", "tasks.implement.quality.turns",
+			"turns of node quality is set twice", nil},
 	}
 	for _, c := range refused {
 		lib := map[string]tree{"capped": capped, "lean": cappedLean}[c.lib]
-		_, err := Resolve(request("voluspa/capped", map[string]tree{"jormungandr": lib, "voluspa": voluspaOf(graphOf("capped", "params:\n"+c.decl, software))}))
-		set := strings.TrimSuffix(strings.Split(strings.Split(c.decl, "\n")[len(strings.Split(c.decl, "\n"))-2], "sets: ")[1], " }")
-		wantErr(t, c.name, err, "parameter x of graph voluspa/capped sets "+set, c.want)
+		req := request("voluspa/capped", map[string]tree{"jormungandr": lib, "voluspa": voluspaOf(graphOf("capped", "params:\n"+c.decl, software))})
+		req.Run = c.run
+		_, err := Resolve(req)
+		wantErr(t, c.name, err, "parameter x of graph voluspa/capped sets "+c.set, c.want)
 	}
 	wide := graphOf("capped", "params:\n  x: { kind: count, default: 300, min: 1, max: 900, sets: tasks.implement.quality.turns }\n", software)
 	_, err = Resolve(request("voluspa/capped", map[string]tree{"jormungandr": capped, "voluspa": voluspaOf(wide)}))
