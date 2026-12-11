@@ -104,6 +104,15 @@ func lightImage(dark string) string {
 	return ""
 }
 
+// iconNames is the minimum list of icons every product may name (brand tools spec §5.10): the company's icon set has
+// each of them, in its identity's icons/ folder, and a product draws one by its name (change product-icons).
+var iconNames = []string{"check", "lock", "sun", "moon", "heart", "trash", "pencil", "upload", "download", "eye", "eye-off",
+	"search", "menu", "close", "plus", "chevron-left", "chevron-right", "chevron-down", "user", "settings", "image",
+	"link", "share", "calendar", "star", "alert", "info"}
+
+// IconNames lists the icons a prototype and a product may name, in the brand tools spec's order. It is a copy.
+func IconNames() []string { return slices.Clone(iconNames) }
+
 // LayoutClasses lists the layout classes the reference stylesheet of a design input holds (brand tools spec §5.5):
 // the page frame, a stack, a row and a grid. A prototype uses them as it uses any class of the stylesheet, through
 // PrototypeContext.Classes. It is a copy.
@@ -153,6 +162,7 @@ type PrototypeContext struct {
 	ProductComponents []string            // the product components the screen of the page lists
 	GapSteps          []string            // the steps data-gap takes, as GapSteps reads them; with none, the value is not checked
 	PrimaryButton     string              // the button variant the company chose (tokens.json components.button); with none, the buttons are not counted
+	Icons             []string            // the icons of IconNames the design input holds (icons/<name>.svg); none when the company has no icon set
 }
 
 // PrototypeResult is what CheckPrototype found in a page.
@@ -171,6 +181,8 @@ type PrototypeResult struct {
 // element has the class ds-page, and it is main itself or the only element in main, with nothing beside it.
 // data-width is the frame's, and only as narrow. data-gap is for an element with the class ds-stack, ds-row or ds-grid,
 // and its value is one of ctx.GapSteps when the context has any. A logo or a mark is named by its file of light mode.
+// An icon is an empty <svg data-icon="NAME"/>, with no size of its own: NAME is one of IconNames and of ctx.Icons, the
+// icons the design input holds; Odin draws the company's icon in its place.
 //
 // The static rules of the measured check hold too. A paragraph has at most MaxParagraphWords words, and the prototype
 // at most MaxPrototypeWords. A section holds at most one button of the variant ctx.PrimaryButton, and so do the
@@ -198,7 +210,7 @@ func CheckPrototype(body string, ctx PrototypeContext) PrototypeResult {
 // UIOutline.Check and UI.Check run the same check with the screens of their own document and without the classes, the
 // steps and the button variant, which only the design input holds. Odin, which has it, calls CheckShell with them.
 func CheckShell(markup string, ctx PrototypeContext) PrototypeResult {
-	c := newPrototypeChecker(PrototypeContext{Classes: ctx.Classes, Screens: ctx.Screens, GapSteps: ctx.GapSteps, PrimaryButton: ctx.PrimaryButton})
+	c := newPrototypeChecker(PrototypeContext{Classes: ctx.Classes, Screens: ctx.Screens, GapSteps: ctx.GapSteps, PrimaryButton: ctx.PrimaryButton, Icons: ctx.Icons})
 	c.shell = true
 	return c.result(markup)
 }
@@ -219,6 +231,8 @@ type prototypeChecker struct {
 	shell    bool // the markup is a shell's: it shows base components only, and it is around main
 	anyClass bool // the check has no design input: it does not know the classes
 	broken   bool // the markup is not well formed: the walk stopped, and the tree is not whole
+	icon     int  // how deep the open <svg data-icon> is, 0 when none is open: it holds nothing
+	iconName string
 
 	// What the walk saw of the one main and its page frame. Depth 1 is the root of the markup.
 	root     []string    // the elements at the root, each as <name>
@@ -329,6 +343,9 @@ func (c *prototypeChecker) body(src string) string {
 				continue
 			}
 			name := x.Name.Local
+			if c.icon > 0 && len(open) == c.icon {
+				c.add("<svg data-icon=%q> holds nothing: Odin draws the company's icon there", c.iconName)
+			}
 			svg := name == "svg" || name == "path"
 			allowed, ok := prototypeElements[name]
 			if !ok || (x.Name.Space != "" && !(svg && x.Name.Space == prototypeSVG)) {
@@ -357,9 +374,15 @@ func (c *prototypeChecker) body(src string) string {
 			component := c.attributes(&out, name, allowed, x.Attr, within, len(open))
 			out.WriteString(">")
 			open, within = append(open, x.Name.Local), append(within, component)
+			if v, ok := attr(x.Attr, "data-icon"); ok && name == "svg" && c.icon == 0 {
+				c.icon, c.iconName = len(open), v
+			}
 			c.opened(name, x.Attr)
 		case xml.EndElement:
 			name := open[len(open)-1]
+			if len(open) == c.icon {
+				c.icon = 0
+			}
 			open, within = open[:len(open)-1], within[:len(within)-1]
 			c.closed()
 			if len(open) == 0 {
@@ -376,6 +399,9 @@ func (c *prototypeChecker) body(src string) string {
 				return ""
 			}
 			c.text(string(x))
+			if c.icon > 0 && len(open) == c.icon && strings.TrimSpace(string(x)) != "" {
+				c.add("<svg data-icon=%q> holds nothing: Odin draws the company's icon there", c.iconName)
+			}
 			if strings.TrimSpace(string(x)) != "" {
 				switch len(open) {
 				case 1:
@@ -408,7 +434,7 @@ func (c *prototypeChecker) partOf(component, part string) bool {
 func (c *prototypeChecker) attributes(out *strings.Builder, name string, allowed []string, attrs []xml.Attr, within []string, depth int) string {
 	component, part := "", ""
 	var classes []string
-	var gap, width *string // data-gap and data-width, which the element's classes decide
+	var gap, width, icon *string // data-gap and data-width, which the element's classes decide; data-icon
 	seen := map[string]bool{}
 	for _, a := range attrs {
 		key := a.Name.Local
@@ -453,10 +479,15 @@ func (c *prototypeChecker) attributes(out *strings.Builder, name string, allowed
 			gap = &a.Value
 		case "data-width":
 			width = &a.Value
+		case "data-icon":
+			icon = &a.Value
 		}
 		out.WriteString(" " + key + `="` + html.EscapeString(a.Value) + `"`)
 	}
 	c.layout(name, classes, gap, width, depth)
+	if icon != nil {
+		c.iconAttributes(name, *icon, seen)
+	}
 	if !c.shell && (slices.Contains(classes, navClass) || component == navComponent) {
 		how := "the class " + navClass
 		if !slices.Contains(classes, navClass) {
@@ -481,6 +512,37 @@ func (c *prototypeChecker) attributes(out *strings.Builder, name string, allowed
 		}
 	}
 	return component
+}
+
+// iconAttributes checks an element with data-icon: an empty <svg> naming an icon of the list that the design input
+// holds, with no size of its own. A check with no design input (anyClass) knows the list but not the company's set.
+func (c *prototypeChecker) iconAttributes(name, icon string, seen map[string]bool) {
+	if name != "svg" {
+		c.add("data-icon is for an empty <svg>, not <%s>: write <svg data-icon=%q/>", name, icon)
+		return
+	}
+	if seen["viewBox"] || seen["width"] || seen["height"] {
+		c.add("<svg data-icon=%q> has no viewBox, width or height: the icon's own size and the design's are used", icon)
+	}
+	switch {
+	case !slices.Contains(iconNames, icon):
+		c.add("data-icon %q is not an icon of the list: %s", icon, strings.Join(iconNames, ", "))
+	case c.anyClass:
+	case len(c.ctx.Icons) == 0:
+		c.add("data-icon %q: the company has not chosen its icon set (step 6f of its design system), so a prototype names no icon", icon)
+	case !slices.Contains(c.ctx.Icons, icon):
+		c.add("data-icon %q: the design input has no icons/%s.svg", icon, icon)
+	}
+}
+
+// attr returns the value of the attribute key of attrs, in no namespace.
+func attr(attrs []xml.Attr, key string) (string, bool) {
+	for _, a := range attrs {
+		if a.Name.Space == "" && a.Name.Local == key {
+			return a.Value, true
+		}
+	}
+	return "", false
 }
 
 // layout checks what the layout classes of element name decide: data-gap, the gap of a stack, a row or a grid, and
