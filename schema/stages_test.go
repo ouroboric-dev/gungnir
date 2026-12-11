@@ -36,7 +36,7 @@ func roundTrip[T any](t *testing.T, c Contract, data []byte) error {
 }
 
 // fixtureKinds are the file-name prefixes of testdata/contracts, one per contract that has fixtures.
-var fixtureKinds = []string{"design", "spec", "conformance", "reuse", "plan", "review", "implement", "check", "decisions", "judgement", "retro", "run-record"}
+var fixtureKinds = []string{"design", "spec", "conformance", "reuse", "plan", "review", "implement", "check", "decisions", "judgement", "retro", "run-record", "contract"}
 
 // fixtureKind is one prefix of the fixtures: its contract, and the function that reads a fixture as the contract's type.
 type fixtureKind struct {
@@ -95,12 +95,12 @@ func runFixtures(t *testing.T, kinds map[string]fixtureKind) {
 				// The file name holds the JSON pointer of the failure, its slashes as dashes. A name that starts
 				// with "check-" fails in the type's Check method, which has no pointer, so the error must name
 				// the value (the duplicate question id, the outer leaf, the test), and say "used twice" when the rule is a
-				// unique id (a spec and a check say it otherwise). A name that starts with "root-" misses a required property of the document itself:
+				// unique id (a spec, a check and an API contract say it otherwise). A name that starts with "root-" misses a required property of the document itself:
 				// the error is at "(document)" and names the property.
 				wants := []string{"/" + strings.ReplaceAll(where, "-", "/")}
 				if id, isCheck := strings.CutPrefix(where, "check-"); isCheck {
 					wants = []string{id}
-					if kind != "spec" && kind != "check" {
+					if kind != "spec" && kind != "check" && kind != "contract" {
 						wants = append(wants, "used twice")
 					}
 				} else if prop, isRoot := strings.CutPrefix(where, "root-"); isRoot {

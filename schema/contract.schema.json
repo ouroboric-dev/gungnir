@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/contract.schema.json",
+  "title": "ygg.contract/v1",
+  "description": "The contract step's answer: the API's whole contract, one OpenAPI 3.1 document as text (YAML or JSON). Its rules: the text parses as OpenAPI 3.1, every path starts with /api/, GET /api/healthz is there, every operation has an operationId and none is used twice, and every error answer (4xx, 5xx) has a body with a reason code, a required string property whose values are listed with enum or const. Odin publishes the text, byte for byte, as docs/contract/openapi.yaml. With blocked, the document is optional.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "openapi": {
+      "description": "The whole OpenAPI 3.1 document, as the text of openapi.yaml.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1048576
+    },
+    "blocked": {
+      "$ref": "#/$defs/blocked"
+    },
+    "notes": {
+      "$ref": "#/$defs/notes"
+    }
+  },
+  "if": {
+    "required": [
+      "blocked"
+    ]
+  },
+  "then": {},
+  "else": {
+    "required": [
+      "openapi"
+    ]
+  },
+  "$defs": {
+    "blocked": {
+      "description": "The session could not do its work, and says why.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      }
+    },
+    "notes": {
+      "description": "Anything the schema did not foresee.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      }
+    }
+  }
+}
