@@ -164,14 +164,17 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   parts and params, a missing commit unless `local`, and a fingerprint that is not the content's.
 - The binding API contract (change binding-contract-and-scenarios, CS-T01): `ygg.contract/v1` (`APIContract`) is the
   contract step's answer, the API's whole contract as the text of one OpenAPI 3.1 document (`openapi`), which Odin
-  publishes byte for byte. No node kind reads it: its rules are the contract's own, in `APIContract.Check`, so a step's
-  `check` and `submit` refuse a draft. `APIContract.Operations` returns the operations (`Operation`: id, method, path)
-  in the document's order, or a `*ValidationError` at pointers under `/openapi` that refuses a text that does not parse
-  as one OpenAPI 3.1 document (`openapi` 3.1.x, `info`, `paths`), a path outside `/api/`, no `GET /api/healthz`
-  (`HealthPath`), an operation with no `operationId` or with another's, and an error answer (4xx, 5xx, `4XX`, `5XX`)
-  whose body has no reason code: a required string property of the body, or of a required object property of it,
-  whose values are listed with `enum` or `const`, as the API template's health route gives its 503. Local `$ref`s are
-  followed; another file is not read.
+  publishes byte for byte. It is not the built-in source `api_contract`, a consumed leaf's own contract file. No node
+  kind reads it: its rules are the contract's own, in `APIContract.Check`, so a step's `check` and `submit` refuse a
+  draft. `APIContract.Operations` returns the operations (`APIOperation`: id, method, path) in the document's order,
+  or a `*ValidationError` at pointers under `/openapi` that refuses a text over `MaxAPIContractBytes` (1 MiB, in
+  bytes) or that does not parse as one OpenAPI 3.1 document (`openapi` 3.1.x, `info`, `paths`), a path outside
+  `/api/`, no `GET /api/healthz` (`HealthPath`), an operation with no `operationId`, with spaces around it or with
+  another's, and an error answer (4xx, 5xx, `4XX` or `4xx`, and a `default` with content) whose body has no reason
+  code: a required string property of the body, or of a required object property of it, whose values are listed with
+  `enum` or `const`, as the API template's health route gives its 503. Local `$ref`s of a path item, an answer or a
+  schema are followed, and an `allOf` is merged; a `oneOf` or `anyOf` is not read, and the refusal says to put the
+  reason code in `properties`. Another file is not read.
 - The resolver (process library, PL-T06, spec §3.7): package `process` (`Resolve`) reads a graph part and the parts it uses
   through each library's `fs.FS` and gives the flat schema-2 graph Odin runs: an inline node as written, a step use as an
   agent node, a loop use (`implementer: leaf`) as a `realm: leaf` loop with its reviewers from their steps. Input names bind by
