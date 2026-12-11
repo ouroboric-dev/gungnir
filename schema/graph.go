@@ -54,6 +54,15 @@ const (
 	MaxReturns     = 5
 )
 
+// Recheck is a merge or pointer node's recheck: whether the node runs its checks again on a commit whose checks
+// passed earlier in the run (change checks-run-once, spec §4.5).
+type Recheck string
+
+const (
+	RecheckAlways  Recheck = "always"  // every check runs again, the default: a node without recheck rechecks always
+	RecheckChanged Recheck = "changed" // a check runs again only when its commit or what it reads changed since it passed
+)
+
 // WhenUIRealm is the condition of an agent node that runs only when the spec it reads names a leaf of a UI realm
 // (spec §4.2, §9.4).
 const WhenUIRealm = "ui-realm"
@@ -118,6 +127,8 @@ type Node struct {
 	From    string `yaml:"from"`    // publish: the scratch agent whose output is published; tasks: the node whose output is the plan (ygg.plan/v1); init: the leaves file
 	To      string `yaml:"to"`      // publish: the folder of the project its files go to
 	Leaves  string `yaml:"leaves"`  // tasks: the leaves file of the spec stage; its leaves are the layers a task may name, beside the leaves the project has
+
+	Recheck Recheck `yaml:"recheck"` // merge, pointer: whether the checks run again on a commit whose checks passed; read it with Rechecks
 
 	BackTo  string `yaml:"back_to"` // merge, pointer, tasks: the earlier agent or loop node a refusal goes back into, with the refusal as its input
 	Returns int    `yaml:"returns"` // merge, pointer, tasks: how many times it may go back; DefaultReturns when back_to is set and this is not
@@ -331,6 +342,14 @@ func refuseStrayRender(file string, data []byte) error {
 		return nil
 	}
 	return walk(doc)
+}
+
+// Rechecks is the node's recheck: RecheckAlways when the node does not set it.
+func (n Node) Rechecks() Recheck {
+	if n.Recheck == "" {
+		return RecheckAlways
+	}
+	return n.Recheck
 }
 
 // graphCheck holds what ParseGraph learns across scopes: every node id, and the reviewer session keys.

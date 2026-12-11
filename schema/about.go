@@ -56,6 +56,7 @@ var aboutFields = map[string]string{
 	"reviewers":      "The read-only agents that review each attempt of the loop once its checks pass, in order.",
 	"acceptance":     "The checks of the pack that a pointer node runs in the parent umbrella of the leaf, by name.",
 	"generated":      "The generated files of the parent umbrella that the pointer move commits, under the shrink guard, which refuses a generated file that lost too much of what it had.",
+	"recheck":        "Whether the node runs its checks again on a commit whose checks passed in the run: always, the default, runs them all; changed does not while what they read is the same.",
 	"back_to":        "The earlier agent or loop node that a refusal of this node sends the run back into, with the refusal as its input.",
 	"returns":        "How many times a refusal may send the run back into the node of back_to: from 1 to 5, and 2 when the node sets back_to and not this.",
 	"from":           "What the node reads: on a publish node, the node whose output it publishes; on a tasks node, the node whose output is the plan; on an init node, the leaves file.",

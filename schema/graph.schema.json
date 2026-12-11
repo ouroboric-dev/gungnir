@@ -21,6 +21,7 @@
     "inputNames": { "type": "object", "propertyNames": { "$ref": "#/$defs/id" }, "additionalProperties": { "$ref": "#/$defs/id" }, "description": "for an input id, the name the session's prompt uses for it; ParseGraph checks that each key is an input" },
     "output": { "type": "string", "minLength": 1, "description": "the one contract the session returns, one of the contract ids; ParseGraph checks it" },
     "names": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+    "recheck": { "enum": ["always", "changed"], "description": "a merge or pointer node's: always (the default) runs every check again; changed does not run a check again on a commit whose checks passed earlier in the run, with the same inputs (spec §4.5)" },
     "gate": {
       "enum": ["design", "spec", "ui", "plan", "feature", "merge", "pointer", "pointer-contract", "escalation",
                "deploy-prod", "store-submit", "real-secrets-or-user-data", "budget-cap",
@@ -102,6 +103,7 @@
             "repo": { "$ref": "#/$defs/repo" },
             "checks": { "$ref": "#/$defs/names", "minItems": 1 },
             "timeout": { "$ref": "#/$defs/duration" },
+            "recheck": { "$ref": "#/$defs/recheck" },
             "back_to": { "$ref": "#/$defs/id" },
             "returns": { "type": "integer", "minimum": 1, "maximum": 5 }
           },
@@ -118,6 +120,7 @@
             "acceptance": { "$ref": "#/$defs/names" },
             "generated": { "type": "array", "items": { "type": "string", "minLength": 1 } },
             "timeout": { "$ref": "#/$defs/duration" },
+            "recheck": { "$ref": "#/$defs/recheck" },
             "back_to": { "$ref": "#/$defs/id" },
             "returns": { "type": "integer", "minimum": 1, "maximum": 5 }
           },
@@ -262,6 +265,7 @@
             "kind": { "const": "merge" },
             "realm": { "const": "leaf" },
             "timeout": { "$ref": "#/$defs/duration" },
+            "recheck": { "$ref": "#/$defs/recheck" },
             "back_to": { "$ref": "#/$defs/id" },
             "returns": { "type": "integer", "minimum": 1, "maximum": 5 }
           },
@@ -277,6 +281,7 @@
             "acceptance": { "$ref": "#/$defs/names" },
             "generated": { "type": "array", "items": { "type": "string", "minLength": 1 } },
             "timeout": { "$ref": "#/$defs/duration" },
+            "recheck": { "$ref": "#/$defs/recheck" },
             "back_to": { "$ref": "#/$defs/id" },
             "returns": { "type": "integer", "minimum": 1, "maximum": 5 }
           },
