@@ -257,16 +257,18 @@ func (r *contractReader) noReason(answer *yaml.Node) string {
 // hasReason tells whether the object schema s requires a reason code: a string property whose values are listed,
 // directly, or in a required object property when depth is 0. It sets choices when it passes over a oneOf or anyOf.
 func (r *contractReader) hasReason(s *yaml.Node, depth int, choices *bool) bool {
-	var sh objectShape
+	sh := objectShape{merged: map[*yaml.Node]bool{}}
 	r.merge(s, &sh, 0)
 	*choices = *choices || sh.choices
 	for _, name := range sh.required {
-		p, why := r.follow(sh.property(name))
-		if p == nil || why != "" {
-			continue
-		}
-		if isReasonCode(p) || depth == 0 && r.hasReason(p, 1, choices) {
-			return true
+		for _, def := range sh.definitions(name) {
+			p, why := r.follow(def)
+			if p == nil || why != "" {
+				continue
+			}
+			if isReasonCode(p) || depth == 0 && r.hasReason(p, 1, choices) {
+				return true
+			}
 		}
 	}
 	return false
@@ -276,24 +278,28 @@ func (r *contractReader) hasReason(s *yaml.Node, depth int, choices *bool) bool 
 type objectShape struct {
 	required []string
 	props    []*yaml.Node
-	choices  bool // a oneOf or an anyOf is there, which is not merged
+	choices  bool                // a oneOf or an anyOf is there, which is not merged
+	merged   map[*yaml.Node]bool // the schemas merged so far: each is merged once, however many paths lead to it
 }
 
-func (sh *objectShape) property(name string) *yaml.Node {
+// definitions lists every definition of the property name: under allOf, each of them applies.
+func (sh *objectShape) definitions(name string) []*yaml.Node {
+	var defs []*yaml.Node
 	for _, p := range sh.props {
 		if v := yamlGet(p, name); v != nil {
-			return v
+			defs = append(defs, v)
 		}
 	}
-	return nil
+	return defs
 }
 
 // merge adds the schema s to the shape: its required names, its properties, and each member of its allOf, through
-// its $ref.
+// its $ref. A schema already merged is skipped, so a cycle or a member listed many times costs one visit.
 func (r *contractReader) merge(s *yaml.Node, sh *objectShape, depth int) {
-	if s == nil || depth > maxRefHops {
+	if s == nil || depth > maxRefHops || sh.merged[s] {
 		return
 	}
+	sh.merged[s] = true
 	if req := yamlGet(s, "required"); req != nil && req.Kind == yaml.SequenceNode {
 		for _, n := range req.Content {
 			sh.required = append(sh.required, yamlDeref(n).Value)

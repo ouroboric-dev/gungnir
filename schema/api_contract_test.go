@@ -3,10 +3,12 @@ package schema
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -257,5 +259,54 @@ func TestTheAPIContractCountsBytes(t *testing.T) {
 	}
 	if _, err := Decode[APIContract](ContractAPI, data); err == nil || !strings.Contains(err.Error(), "/openapi: the text is") {
 		t.Errorf("Decode() error = %v; want it to say the text is over the bytes", err)
+	}
+}
+
+// A schema reached on many paths of its allOf is merged once: a model that writes a cycle or a repeated member by
+// mistake must not stall check and submit.
+func TestTheAPIContractMergesEachSchemaOnce(t *testing.T) {
+	body := jsonBody("                $ref: \"#/components/schemas/A\"\n")
+	cases := map[string]string{
+		"a cycle of three members": "  schemas:\n    A: {allOf: [{$ref: \"#/components/schemas/A\"}, {$ref: \"#/components/schemas/A\"}, {$ref: \"#/components/schemas/A\"}]}\n",
+		"a chain of three times":   "",
+	}
+	var chain strings.Builder
+	chain.WriteString("  schemas:\n")
+	for i := range 20 {
+		next := fmt.Sprintf("{$ref: \"#/components/schemas/S%d\"}", i+1)
+		name := fmt.Sprintf("S%d", i)
+		if i == 0 {
+			name = "A"
+		}
+		fmt.Fprintf(&chain, "    %s: {allOf: [%s, %s, %s]}\n", name, next, next, next)
+	}
+	chain.WriteString("    S20: {type: object}\n")
+	cases["a chain of three times"] = chain.String()
+	for name, components := range cases {
+		t.Run(name, func(t *testing.T) {
+			doc := contractHead + healthPath + errorAnswer("\"409\"", body) + "components:\n" + components
+			done := make(chan error, 1)
+			go func() {
+				_, err := (&APIContract{OpenAPI: doc}).Operations()
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil || !strings.Contains(err.Error(), "has no required string property") {
+					t.Errorf("Operations() error = %v; want no reason code", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("Operations() did not end within a second")
+			}
+		})
+	}
+}
+
+// Under allOf every definition of a property applies, so a property is a reason code when any of them lists its values.
+func TestTheAPIContractReadsEveryDefinitionOfAProperty(t *testing.T) {
+	body := jsonBody("                type: object\n                required: [code]\n                properties:\n                  code: {type: string}\n" +
+		"                allOf:\n                  - properties:\n                      code: {enum: [refused]}\n")
+	if _, err := (&APIContract{OpenAPI: contractHead + healthPath + errorAnswer("\"409\"", body)}).Operations(); err != nil {
+		t.Errorf("a reason code given by the second definition is refused: %v", err)
 	}
 }

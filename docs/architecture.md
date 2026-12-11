@@ -173,8 +173,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   another's, and an error answer (4xx, 5xx, `4XX` or `4xx`, and a `default` with content) whose body has no reason
   code: a required string property of the body, or of a required object property of it, whose values are listed with
   `enum` or `const`, as the API template's health route gives its 503. Local `$ref`s of a path item, an answer or a
-  schema are followed, and an `allOf` is merged; a `oneOf` or `anyOf` is not read, and the refusal says to put the
-  reason code in `properties`. Another file is not read.
+  schema are followed, and an `allOf` is merged, each schema once, with every definition of a property; a `oneOf`
+  or `anyOf` is not read, and the refusal says to put the reason code in `properties`. Another file is not read.
 - The resolver (process library, PL-T06, spec §3.7): package `process` (`Resolve`) reads a graph part and the parts it uses
   through each library's `fs.FS` and gives the flat schema-2 graph Odin runs: an inline node as written, a step use as an
   agent node, a loop use (`implementer: leaf`) as a `realm: leaf` loop with its reviewers from their steps. Input names bind by
