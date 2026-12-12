@@ -91,7 +91,9 @@ func TestLoadGuardrails(t *testing.T) {
 
 	for name, c := range map[string]struct{ text, want string }{
 		"version 2":      {"version: 2\nguarded:\n  - path: a.go\n    why: x\n", "version"},
-		"no why":         {"version: 1\nguarded:\n  - path: a.go\n    why: x\n  - path: b.go\n", "guarded"},
+		"no why":         {"version: 1\nguarded:\n  - path: a.go\n    why: x\n  - path: b.go\n", "guarded/1"},
+		"empty file":     {"", "guardrails.yaml"},
+		"duplicate key":  {"version: 1\nversion: 1\nguarded:\n  - path: a.go\n    why: x\n", "version"},
 		"unknown":        {"version: 1\nguarded:\n  - path: a.go\n    why: x\n    owner: me\n", "owner"},
 		"bad glob":       {"version: 1\nguarded:\n  - path: a.go\n    why: x\n  - path: a/../b\n    why: y\n", "guarded[1]"},
 		"bad regexp":     {"version: 1\nguarded:\n  - path: a.go\n    why: x\nsuite:\n  - path: a_test.go\n    tests: \"(\"\n", "suite[0]"},
