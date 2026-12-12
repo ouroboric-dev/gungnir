@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/scenarios.schema.json",
+  "title": "ygg.scenarios/v1",
+  "description": "The scenarios step's answer: the product's scenarios as Gherkin feature files, which Odin publishes to docs/scenarios/. A file holds one Feature: with its scenarios, in the subset of Gherkin the factory reads: at most one Background: before the first scenario, Scenario: with its tags right above it, steps with Given, When, Then, And or But, a doc string fenced with \"\"\" right after a step that ends in with:, comments and blank lines. Each scenario has one id tag (@S01) used by no other scenario, and one level tag, @api or @browser. Every step matches one of the factory's step patterns. Scenario Outline, Examples, Rule, data tables, tags on the Feature or a Background, * as a step keyword and # language: are refused. With blocked, the files are optional.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "files": {
+      "description": "The feature files, each with its own name.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/file"
+      }
+    },
+    "blocked": {
+      "$ref": "#/$defs/blocked"
+    },
+    "notes": {
+      "$ref": "#/$defs/notes"
+    }
+  },
+  "if": {
+    "required": [
+      "blocked"
+    ]
+  },
+  "then": {},
+  "else": {
+    "required": [
+      "files"
+    ]
+  },
+  "$defs": {
+    "file": {
+      "description": "One feature file: its name in docs/scenarios/ and its text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "text"
+      ],
+      "properties": {
+        "name": {
+          "description": "The file's name: lower case letters, digits and dashes, then .feature.",
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-z0-9][a-z0-9-]*\\.feature$"
+        },
+        "text": {
+          "description": "The whole Gherkin text of the file, at most 65536 bytes.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        }
+      }
+    },
+    "blocked": {
+      "description": "The session could not do its work, and says why.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      }
+    },
+    "notes": {
+      "description": "Anything the schema did not foresee.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      }
+    }
+  }
+}

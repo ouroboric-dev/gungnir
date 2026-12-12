@@ -75,7 +75,9 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   and defines `features.json`, which Odin alone writes. Given a run's binding contract (`WithContract`, change
   binding-contract-and-scenarios), readiness also refuses an operation no task builds or two build, an id the contract
   lacks, and `operations` on a task outside the leaf that owns the contract; the template's health route counts as
-  built.
+  built. Given the run's scenarios and web leaf (`WithScenarios`, CS-T10), it refuses a scenario no task names, a
+  task's `scenarios` id that is not a scenario, a `@browser` scenario no task of the web leaf names, and a scenario
+  whose last naming task, in build order, comes before a task that builds an operation it calls.
 - Describes a sandbox (`SandboxSpec`): the leaf or scratch folder it holds, the stack layer of the
   leaf's realm, and the services it starts beside the work container (each with an optional command, for
   an image that does nothing without one). A leaf's sandbox may be read-only (`ReadOnly`): a loop's reviewer
@@ -183,6 +185,16 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   route gives its 503. Local `$ref`s of an answer or a schema are followed, and an `allOf` is merged, each schema once,
   with every definition of a property; a `oneOf` or `anyOf` is not read, and the refusal says to put the reason code in
   `properties`. Another file is not read.
+- The scenarios (change binding-contract-and-scenarios, CS-T10): `ygg.scenarios/v1` (`Scenarios`) is the scenarios
+  step's answer, Gherkin feature files (`files`: `name`, `text`) that Odin publishes to `docs/scenarios/`. No node
+  kind reads it. `Scenarios.Read` reads them with a reader of a subset of Gherkin in the standard library, strictly
+  inside what `@cucumber/gherkin` reads, and returns each `Scenario`: its id (`@S01`), its level (`@api` or
+  `@browser`), the operations its "I call" steps name, and its pickle (tags, steps with the Background's first, doc
+  strings as Gherkin makes them). Every construct outside the subset is refused by name. Given step patterns
+  (`StepPattern`, `ParseStepPatterns`: Cucumber Expressions of literal text, `{string}` and `{int}`), every step must
+  match one; `Scenarios.Check`, which a step's `check` and `submit` run, reads with none. The shared corpus
+  `schema/testdata/scenarios/` holds the fixtures, the expected pickles, the step patterns and their matches, for
+  Gleipnir's port of the reader and the web realm's runner.
 - The resolver (process library, PL-T06, spec §3.7): package `process` (`Resolve`) reads a graph part and the parts it uses
   through each library's `fs.FS` and gives the flat schema-2 graph Odin runs: an inline node as written, a step use as an
   agent node, a loop use (`implementer: leaf`) as a `realm: leaf` loop with its reviewers from their steps. Input names bind by
