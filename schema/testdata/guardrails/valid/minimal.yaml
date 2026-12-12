@@ -1,0 +1,4 @@
+version: 1
+guarded:
+  - path: products/yggdrasil
+    why: the release

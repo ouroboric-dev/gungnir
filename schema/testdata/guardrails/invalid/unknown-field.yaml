@@ -1,0 +1,5 @@
+version: 1
+guarded:
+  - path: a.go
+    why: x
+    owner: me
