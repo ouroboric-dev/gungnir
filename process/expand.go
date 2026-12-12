@@ -464,7 +464,7 @@ func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 	out := schema.Node{
 		ID: flatID(f.prefix, n.ID), Kind: schema.KindLoop, RealmFrom: schema.RealmLeaf, Role: l.Role, MaxTurns: l.MaxTurns,
 		MaxTokens: l.MaxTokens, Input: input, Output: l.Output, InputNames: inNames, Timeout: l.Timeout, Repo: n.Repo,
-		Attempts: l.Attempts, Scenarios: l.Scenarios,
+		Attempts: l.Attempts, Scenarios: l.Scenarios, ScenariosTimeout: l.ScenariosTimeout,
 	}
 	src := f.from(lp, n.ID)
 	for _, r := range reviewers {
@@ -506,6 +506,8 @@ func (x *expander) loop(lp *part, giv map[string]given, at string) (schema.Loop,
 			l.MaxTokens = v.(int)
 		case "timeout":
 			l.Timeout = v.(schema.Duration)
+		case "scenarios_timeout":
+			l.ScenariosTimeout = v.(schema.Duration)
 		case "role":
 			l.Role = v.(string)
 		case "implementer":

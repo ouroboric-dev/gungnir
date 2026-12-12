@@ -309,14 +309,15 @@ func reviewerGiven(below []reach, own, held []string, at string) (map[string]map
 // (schema.GraphSetFields, spec §3.5), from graph.schema.json. The kind of parameter that sets it is schema's
 // (schema.GraphSetKind).
 var fieldNodes = map[string][]schema.NodeKind{
-	"attempts":   {schema.KindLoop, schema.KindFanout},
-	"max_turns":  {schema.KindAgent, schema.KindLoop},
-	"max_tokens": {schema.KindAgent, schema.KindLoop},
-	"timeout":    {schema.KindExec, schema.KindAgent, schema.KindLoop, schema.KindMerge, schema.KindPointer},
-	"role":       {schema.KindAgent, schema.KindLoop},
-	"returns":    {schema.KindMerge, schema.KindPointer, schema.KindTasks},
-	"parallel":   {schema.KindFanout},
-	"reviews":    {schema.KindFanout},
+	"attempts":          {schema.KindLoop, schema.KindFanout},
+	"max_turns":         {schema.KindAgent, schema.KindLoop},
+	"max_tokens":        {schema.KindAgent, schema.KindLoop},
+	"timeout":           {schema.KindExec, schema.KindAgent, schema.KindLoop, schema.KindMerge, schema.KindPointer},
+	"role":              {schema.KindAgent, schema.KindLoop},
+	"returns":           {schema.KindMerge, schema.KindPointer, schema.KindTasks},
+	"parallel":          {schema.KindFanout},
+	"reviews":           {schema.KindFanout},
+	"scenarios_timeout": {schema.KindLoop},
 }
 
 // setFields sets on the flat node of an inline node the fields the reaches that end at it name. Each must be a
@@ -348,6 +349,8 @@ func setFields(flat *schema.Node, written schema.Node, id string, here []reach) 
 			was, flat.MaxTokens = written.MaxTokens != 0, r.value.(int)
 		case "timeout":
 			was, flat.Timeout = written.Timeout != 0, r.value.(schema.Duration)
+		case "scenarios_timeout":
+			was, flat.ScenariosTimeout = written.ScenariosTimeout != 0, r.value.(schema.Duration)
 		case "role":
 			was, flat.Role = written.Role != "", r.value.(string)
 		case "returns":

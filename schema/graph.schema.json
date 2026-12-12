@@ -296,6 +296,7 @@
             "realm": { "const": "leaf" },
             "role": { "$ref": "#/$defs/id" },
             "scenarios": { "type": "boolean", "description": "true: the loop runs the scenarios that are due as its last rung, after the leaf's checks and before the reviewers (change binding-contract-and-scenarios)" },
+            "scenarios_timeout": { "$ref": "#/$defs/duration", "description": "the longest the scenarios rung may run; only with scenarios: true; 15m when unset" },
             "skills": { "$ref": "#/$defs/names", "uniqueItems": true },
             "max_turns": { "type": "integer", "minimum": 1 },
             "max_tokens": { "type": "integer", "minimum": 0 },
@@ -305,7 +306,8 @@
             "input_names": { "$ref": "#/$defs/inputNames" },
             "output": { "$ref": "#/$defs/output" },
             "reviewers": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "$ref": "#/$defs/reviewer" } }
-          }
+          },
+          "dependentSchemas": { "scenarios_timeout": { "required": ["scenarios"], "properties": { "scenarios": { "const": true } } } }
         }
       ]
     }
