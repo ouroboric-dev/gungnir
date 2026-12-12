@@ -56,13 +56,15 @@ func (c APIContract) Check() error {
 
 // Operations reads the document and returns its operations in the document's order. It refuses, with a
 // *ValidationError that lists every problem at a JSON pointer under /openapi: a text over MaxAPIContractBytes or
-// that does not parse as one OpenAPI 3.1 document, a path outside /api/, no GET /api/healthz, an operation with no
-// operationId, with spaces around it, over MaxOperationID characters or with one that another operation has, and
-// an error answer (4xx, 5xx, or a default with content) whose body has no reason code. A reason code is a required string property of the body, or of
-// a required object property of it, whose values are listed with enum or const, as the template's health route gives
-// its 503. A local $ref is followed, of a path item, an answer or a schema, and the members of an allOf are merged;
-// a oneOf or an anyOf is not read. The pointer of an operation is under its path, even when a $ref holds it. It
-// resolves no file and takes no example as a schema.
+// that does not parse as one OpenAPI 3.1 document, a path outside /api/, a path item given as a $ref, no GET
+// /api/healthz, an operation with no operationId, with spaces around it, over MaxOperationID characters, other than
+// an ASCII letter then ASCII letters and digits, or with one that another operation has, and an error answer (4xx,
+// 5xx, or a default with content) whose body has no reason code. The path items and the operationIds are the ones the
+// Go realm's authorisation rung reads (helheim-go devcontainer/checks/lib/authz), so a contract that binds every task
+// passes it. A reason code is a required string property of the body, or of a required object property of it, whose
+// values are listed with enum or const, as the template's health route gives its 503. A local $ref is followed, of an
+// answer or a schema, and the members of an allOf are merged; a oneOf or an anyOf is not read. It resolves no file
+// and takes no example as a schema.
 func (c APIContract) Operations() ([]APIOperation, error) {
 	r := &contractReader{}
 	ops := r.read(c.OpenAPI)
@@ -80,6 +82,9 @@ var openAPIMethods = []string{"get", "put", "post", "delete", "options", "head",
 var (
 	openAPIVersion31   = regexp.MustCompile(`^3\.1\.[0-9]+$`)
 	openAPIErrorStatus = regexp.MustCompile(`^[45]([0-9][0-9]|[xX][xX])$`)
+	// operationIDPattern is the operationId the Go realm's authorisation rung takes (helheim-go
+	// devcontainer/checks/lib/authz): an ASCII letter, then ASCII letters and digits.
+	operationIDPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
 )
 
 // maxRefHops is the most $refs one reference is followed through, and the deepest allOf that is merged.
@@ -156,9 +161,9 @@ func (r *contractReader) read(text string) []APIOperation {
 		if !strings.HasPrefix(path, "/api/") {
 			r.fail(pat, "the path %s is outside /api/; every path of the contract starts with /api/", path)
 		}
-		item, why := r.follow(paths.Content[i+1])
-		if why != "" {
-			r.fail(pat, "the path item cannot be read: %s", why)
+		item := yamlDeref(paths.Content[i+1])
+		if ref := yamlGet(item, "$ref"); ref != nil {
+			r.fail(pat, "the path item of %s is a $ref to %s; write the path item in place, so that the realm's checks can read its routes", path, yamlText(ref))
 			continue
 		}
 		if item == nil || item.Kind != yaml.MappingNode {
@@ -187,6 +192,8 @@ func (r *contractReader) read(text string) []APIOperation {
 				r.fail(oat+"/operationId", "the operationId %q has spaces around it", id.Value)
 			case utf8.RuneCountInString(id.Value) > MaxOperationID:
 				r.fail(oat+"/operationId", "the operationId is %d characters; the most is %d, as a plan task lists it", utf8.RuneCountInString(id.Value), MaxOperationID)
+			case !operationIDPattern.MatchString(id.Value):
+				r.fail(oat+"/operationId", "the operationId %s is not a letter then letters and digits; write it in camelCase, such as listGalleries", id.Value)
 			case owner[id.Value].ID != "":
 				first := owner[id.Value]
 				r.fail(oat+"/operationId", "the operationId %s is used twice: by %s %s and by %s %s", id.Value, first.Method, first.Path, method, path)

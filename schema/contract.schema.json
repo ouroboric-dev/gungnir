@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ouroboric-dev/gungnir/schema/contract.schema.json",
   "title": "ygg.contract/v1",
-  "description": "The contract step's answer: the API's whole contract, one OpenAPI 3.1 document as text (YAML or JSON). Its rules: the text parses as OpenAPI 3.1, every path starts with /api/, GET /api/healthz is there, every operation has an operationId and none is used twice, and every error answer (4xx, 5xx) has a body with a reason code, a required string property whose values are listed with enum or const. Odin publishes the text, byte for byte, as docs/contract/openapi.yaml. With blocked, the document is optional.",
+  "description": "The contract step's answer: the API's whole contract, one OpenAPI 3.1 document as text (YAML or JSON). Its rules: the text parses as OpenAPI 3.1, every path starts with /api/, every path item is written in place (no $ref), GET /api/healthz is there, every operation has an operationId of an ASCII letter then ASCII letters and digits (camelCase, such as listGalleries, at most 200 characters) and none is used twice, and every error answer (4xx, 5xx) has a body with a reason code, a required string property whose values are listed with enum or const. Odin publishes the text, byte for byte, as docs/contract/openapi.yaml. With blocked, the document is optional.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
