@@ -53,6 +53,15 @@ func TestCheck(t *testing.T) {
 		map[string]string{"README.md": "x"}, "products/yggdrasil")
 	none := repo(t, "", map[string]string{"README.md": "x"})
 	invalid := repo(t, "version: 1\nguarded:\n  - path: a/{b\n    why: bad glob\n", map[string]string{"a/b": "x"})
+	suited := repo(t, "version: 1\nguarded:\n  - path: gate.go\n    why: the gate\nsuite:\n  - path: \"*_test.go\"\n    tests: ^TestGate\n",
+		map[string]string{"gate.go": "x", "gate_test.go": "x", "other_test.go": "x"})
+	typo := repo(t, "version: 1\nguarded:\n  - path: gate.go\n    why: the gate\nsuite:\n  - path: gaet_test.go\n    tests: ^TestGate\n",
+		map[string]string{"gate.go": "x", "gate_test.go": "x"})
+	// An uninitialised submodule is an empty folder inside the parent's work tree: git would answer for the parent.
+	inner := filepath.Join(valid, "internal", "empty")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	notrepo := t.TempDir()
 	if err := os.WriteFile(filepath.Join(notrepo, "guardrails.yaml"), []byte("version: 1\nguarded:\n  - path: a\n    why: w\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -71,6 +80,13 @@ func TestCheck(t *testing.T) {
 		{"unmatched", []string{"check", unmatched}, 1,
 			unmatched + "\tgate.go\t1 files\tthe gate\n" +
 				unmatched + "\tnothing/**\t0 files\tgone\tUNMATCHED\n", ""},
+		{"suite", []string{"check", suited}, 0,
+			suited + "\tgate.go\t1 files\tthe gate\n" +
+				suited + "\tsuite *_test.go\t2 files\t^TestGate\n", ""},
+		{"suite unmatched", []string{"check", typo}, 1,
+			typo + "\tgate.go\t1 files\tthe gate\n" +
+				typo + "\tsuite gaet_test.go\t0 files\t^TestGate\tUNMATCHED\n", ""},
+		{"folder inside a repo", []string{"check", inner}, 1, "", "not the top of a git work tree"},
 		{"submodule", []string{"check", sub}, 0,
 			sub + "\tproducts/yggdrasil\t1 files\tthe pointer is a decision\n", ""},
 		{"no file", []string{"check", none}, 0, none + ": guards nothing\n", ""},
