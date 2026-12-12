@@ -29,6 +29,9 @@ type PlanTask struct {
 	Text      string   `json:"text"`
 	Contract  string   `json:"contract,omitempty"`
 	Screens   []View   `json:"screens,omitzero"` // the views of the UI design the task builds, at most MaxViews
+	// Operations are the operationIds of the binding contract the task builds, each once. The field is optional: a
+	// plan with no binding contract leaves it out, and readiness reads it only when the run has one.
+	Operations []string `json:"operations,omitzero"`
 }
 
 // MaxViews is the most views one task lists.
@@ -55,7 +58,7 @@ func FeaturesFromPlan(p Plan) []Feature {
 	for _, t := range p.Tasks {
 		out = append(out, Feature{
 			ID: t.ID, Title: t.Title, Criteria: t.Criteria, Test: t.NamedTest, Layer: t.Layer, Size: t.Size,
-			DependsOn: t.DependsOn, Text: t.Text, Contract: t.Contract, Screens: t.Screens,
+			DependsOn: t.DependsOn, Text: t.Text, Contract: t.Contract, Screens: t.Screens, Operations: t.Operations,
 		})
 	}
 	return out

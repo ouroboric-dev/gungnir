@@ -100,6 +100,8 @@ func TestTheAPIContractRefusesWhatItCannotRead(t *testing.T) {
 		{"just /api", "/api/version:", "/api:", "/openapi/paths/~1api: the path /api is outside /api/"},
 		{"an empty operationId", "operationId: getVersion", "operationId: \"\"", "/openapi/paths/~1api~1version/get: the operation GET /api/version has no operationId"},
 		{"an operationId with spaces", "operationId: getVersion", "operationId: \" getVersion\"", "/openapi/paths/~1api~1version/get/operationId: the operationId \" getVersion\" has spaces around it"},
+		{"an operationId over the most", "operationId: getVersion", "operationId: " + strings.Repeat("é", MaxOperationID+1),
+			"/openapi/paths/~1api~1version/get/operationId: the operationId is 201 characters; the most is 200, as a plan task lists it"},
 		{"a POST-only health route", "  /api/healthz:\n    get:", "  /api/healthz:\n    post:", "/openapi/paths: the operation GET /api/healthz is missing"},
 		{"a 5XX with no body", "\"503\":\n          description: The version is not known yet.\n          content:", "5XX:\n          description: Down.\n          x-content:",
 			"/openapi/paths/~1api~1version/get/responses/5XX: the error answer 5XX of GET /api/version has no reason code: it has no content"},
@@ -137,6 +139,15 @@ func TestTheAPIContractRefusesWhatItCannotRead(t *testing.T) {
 				t.Errorf("the error does not hold %q: %v", c.want, err)
 			}
 		})
+	}
+}
+
+// An operationId of MaxOperationID characters, counted as the plan's schema counts them, is read.
+func TestTheAPIContractTakesAnOperationIdOfTheMost(t *testing.T) {
+	id := strings.Repeat("é", MaxOperationID)
+	ops, err := (&APIContract{OpenAPI: strings.Replace(contractDoc, "operationId: getVersion", "operationId: "+id, 1)}).Operations()
+	if err != nil || len(ops) != 2 || ops[1].ID != id {
+		t.Errorf("Operations() = %+v, %v; want the id of %d characters", ops, err, MaxOperationID)
 	}
 }
 

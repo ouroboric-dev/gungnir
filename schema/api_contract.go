@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ouroboric-dev/gungnir"
 	"go.yaml.in/yaml/v3"
@@ -37,6 +38,10 @@ type APIOperation struct {
 // MaxAPIContractBytes is the most bytes of an API contract's text. The schema's maxLength counts characters.
 const MaxAPIContractBytes = 1 << 20
 
+// MaxOperationID is the most characters of an operationId: the most a plan task's operations entry holds
+// (plan.schema.json), so every operation of a contract can be listed by the task that builds it.
+const MaxOperationID = 200
+
 // HealthPath is the path of the API template's health route. Every contract keeps GET HealthPath (spec §9.3).
 const HealthPath = "/api/healthz"
 
@@ -52,8 +57,8 @@ func (c APIContract) Check() error {
 // Operations reads the document and returns its operations in the document's order. It refuses, with a
 // *ValidationError that lists every problem at a JSON pointer under /openapi: a text over MaxAPIContractBytes or
 // that does not parse as one OpenAPI 3.1 document, a path outside /api/, no GET /api/healthz, an operation with no
-// operationId, with spaces around it or with one that another operation has, and an error answer (4xx, 5xx, or a
-// default with content) whose body has no reason code. A reason code is a required string property of the body, or of
+// operationId, with spaces around it, over MaxOperationID characters or with one that another operation has, and
+// an error answer (4xx, 5xx, or a default with content) whose body has no reason code. A reason code is a required string property of the body, or of
 // a required object property of it, whose values are listed with enum or const, as the template's health route gives
 // its 503. A local $ref is followed, of a path item, an answer or a schema, and the members of an allOf are merged;
 // a oneOf or an anyOf is not read. The pointer of an operation is under its path, even when a $ref holds it. It
@@ -180,6 +185,8 @@ func (r *contractReader) read(text string) []APIOperation {
 				r.fail(oat, "the operation %s %s has no operationId", method, path)
 			case strings.TrimSpace(id.Value) != id.Value:
 				r.fail(oat+"/operationId", "the operationId %q has spaces around it", id.Value)
+			case utf8.RuneCountInString(id.Value) > MaxOperationID:
+				r.fail(oat+"/operationId", "the operationId is %d characters; the most is %d, as a plan task lists it", utf8.RuneCountInString(id.Value), MaxOperationID)
 			case owner[id.Value].ID != "":
 				first := owner[id.Value]
 				r.fail(oat+"/operationId", "the operationId %s is used twice: by %s %s and by %s %s", id.Value, first.Method, first.Path, method, path)
