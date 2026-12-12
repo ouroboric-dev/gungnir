@@ -79,6 +79,8 @@ func TestCheck(t *testing.T) {
 		{"several, one bad", []string{"check", none, unmatched}, 1,
 			none + ": guards nothing\n" + unmatched + "\tgate.go\t1 files\tthe gate\n" +
 				unmatched + "\tnothing/**\t0 files\tgone\tUNMATCHED\n", ""},
+		{"missing dir", []string{"check", filepath.Join(notrepo, "nonexistent")}, 1, "", "nonexistent"},
+		{"dir is a file", []string{"check", filepath.Join(notrepo, "guardrails.yaml")}, 1, "", "not a directory"},
 		{"no command", nil, 2, "", "usage"},
 		{"no dirs", []string{"check"}, 2, "", "usage"},
 		{"unknown command", []string{"map", valid}, 2, "", "usage"},

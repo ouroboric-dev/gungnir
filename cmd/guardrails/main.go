@@ -45,6 +45,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 // check prints the lines of one repo and reports whether a pattern matched nothing.
 func check(dir string, stdout io.Writer) (unmatched bool, err error) {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() {
+		return false, errors.New("not a directory")
+	}
 	g, err := schema.LoadGuardrails(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		fmt.Fprintf(stdout, "%s: guards nothing\n", dir)
@@ -52,6 +59,10 @@ func check(dir string, stdout io.Writer) (unmatched bool, err error) {
 	}
 	if err != nil {
 		return false, err
+	}
+	if len(g.Guarded) == 0 {
+		fmt.Fprintf(stdout, "%s: guards nothing\n", dir)
+		return false, nil
 	}
 	out, err := exec.Command("git", "-C", dir, "ls-files", "-z").Output()
 	if err != nil {
