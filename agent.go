@@ -33,6 +33,9 @@ type ImageReader interface {
 // Blocked says a session could not do its work, and why. Every agent output may hold one.
 type Blocked struct {
 	Reason string `json:"reason"`
+	// Contract says the implementer finds the binding contract wrong (change binding-contract-and-scenarios): the
+	// escalation is contract-disputed. Only the implementer's answer (ygg.implement/v1) may set it.
+	Contract bool `json:"contract,omitempty"`
 }
 
 // Task is one agent session's input. Every session starts clean (spec §4.4).

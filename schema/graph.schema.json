@@ -23,7 +23,7 @@
     "names": { "type": "array", "items": { "$ref": "#/$defs/id" } },
     "recheck": { "enum": ["always", "changed"], "description": "a merge or pointer node's: always (the default) runs every check again; changed does not run a check again on a commit whose checks passed earlier in the run, with the same inputs (spec §4.5)" },
     "gate": {
-      "enum": ["design", "spec", "ui", "plan", "feature", "merge", "pointer", "pointer-contract", "escalation",
+      "enum": ["design", "spec", "ui", "scenarios", "plan", "feature", "merge", "pointer", "pointer-contract", "escalation",
                "deploy-prod", "store-submit", "real-secrets-or-user-data", "budget-cap",
                "external-input", "policy-violation", "shrink-guard", "guardrail-change",
                "repo-admin"]
@@ -295,6 +295,7 @@
             "kind": { "const": "loop" },
             "realm": { "const": "leaf" },
             "role": { "$ref": "#/$defs/id" },
+            "scenarios": { "type": "boolean", "description": "true: the loop runs the scenarios that are due as its last rung, after the leaf's checks and before the reviewers (change binding-contract-and-scenarios)" },
             "skills": { "$ref": "#/$defs/names", "uniqueItems": true },
             "max_turns": { "type": "integer", "minimum": 1 },
             "max_tokens": { "type": "integer", "minimum": 0 },

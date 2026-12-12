@@ -1,0 +1,5 @@
+{
+  "unknown-operation": "/files/0/text: line 4: the step calls the operation getVersions, which is not in the binding contract: call one of getHealth, getVersion",
+  "unknown-operation-in-background": "/files/0/text: line 3: the step calls the operation getStatus, which is not in the binding contract: call one of getHealth, getVersion",
+  "unknown-step": "/files/0/text: line 5: the step \"the version is shown\" matches no step pattern"
+}

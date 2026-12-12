@@ -51,6 +51,10 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 16384
+        },
+        "contract": {
+          "description": "The binding contract is wrong, as the reason says: the task cannot be built as the contract is written, and the implementer never changes it. The escalation is then contract-disputed.",
+          "type": "boolean"
         }
       }
     },

@@ -81,6 +81,16 @@
         }
       }
     },
+    "scenarios": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check", "steps"],
+      "description": "a build realm with an acceptance stack runs the scenarios of a graph with scenarios: the check that runs them, and the file of the step patterns every scenario step must match (change binding-contract-and-scenarios)",
+      "properties": {
+        "check": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "the acceptance check that runs the scenarios, a command as the pack's checks are" },
+        "steps": { "type": "string", "minLength": 1, "description": "the step patterns file, relative to the pack: one Cucumber Expression of literal text, {string} and {int} per line" }
+      }
+    },
     "product": {
       "type": "object",
       "additionalProperties": false,

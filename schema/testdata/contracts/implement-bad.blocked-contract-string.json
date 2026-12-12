@@ -1,0 +1,6 @@
+{
+  "blocked": {
+    "reason": "The contract lacks getVersion.",
+    "contract": "yes"
+  }
+}

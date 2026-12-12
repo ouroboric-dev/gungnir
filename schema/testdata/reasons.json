@@ -1,4 +1,5 @@
 {
+  "conformance-bad.blocked-contract": "/blocked additional properties 'contract' not allowed",
   "contract-bad.5xx-no-content": "/openapi/paths/~1api~15xxNoContent/get/responses/5XX: the error answer 5XX of GET /api/5xxNoContent has no reason code: it has no content",
   "contract-bad.aliasing": "document contains excessive aliasing",
   "contract-bad.allof-17-deep": "/openapi/paths/~1api~1allof17Deep/get/responses/409: the error answer 409 of GET /api/allof17Deep has no reason code: the schema of application/json has no required string property whose values are listed with enum or const",
@@ -84,5 +85,6 @@
   "contract-bad.version": "/openapi/openapi: the version is 3.0.3; the contract is OpenAPI 3.1 (3.1.x)",
   "contract-bad.version-mapping": "/openapi/openapi: the version is not a scalar; the contract is OpenAPI 3.1 (3.1.x)",
   "contract-bad.yaml-1-2": "found incompatible YAML document",
-  "contract-bad.yaml-directive-twice": "found duplicate %YAML directive"
+  "contract-bad.yaml-directive-twice": "found duplicate %YAML directive",
+  "implement-bad.blocked-contract-string": "/blocked/contract got string, want boolean"
 }

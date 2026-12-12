@@ -68,6 +68,7 @@ var aboutFields = map[string]string{
 	"parallel":       "How many sessions of the fanout run at the same time; 1 when unset.",
 	"render":         "With the value skip, Odin draws no prototype, so the rendered check does not run and the static rules still hold; for a realm with no pinned browser.",
 	"realm":          "With the value leaf, the realm of the task's leaf gives a loop its prompt and the node its checks.",
+	"scenarios":      "With the value true, a loop of the task's leaf runs the scenarios that are due after the leaf's checks and before the reviewers.",
 }
 
 // aboutSources holds the sentence of each built-in source of BuiltinSources().
@@ -87,6 +88,9 @@ var aboutSources = map[string]string{
 	SourceEarlierUI:    "The screens and the components of the earlier UI designs of the project, for a scratch agent.",
 	SourceRealmRules:   "The rules of the realms of the run: for each realm its name, its version and the AGENTS.md of its template, for a scratch agent.",
 	SourceAPIContract:  "The contract of the leaf that the task's leaf consumes, as the project records it, which Odin copies into the leaf for a loop and its reviewers.",
+
+	SourceScenarios:     "The feature files of the scenarios that the task names, and the ids of those that will run, for a loop and its reviewers.",
+	SourceScenarioSteps: "The step patterns of the web leaf's realm, which every step of a scenario must match, for the step that writes the scenarios.",
 }
 
 // About returns the words whole, as a store carries them (GraphStore.About): the sentence of every node kind and of

@@ -196,6 +196,26 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   match one; `Scenarios.Check`, which a step's `check` and `submit` run, reads with none. The shared corpus
   `schema/testdata/scenarios/` holds the fixtures, the expected pickles, the step patterns and their matches, for
   Gleipnir's port of the reader and the web realm's runner.
+- The loop, the realm and the stop of the scenarios (change binding-contract-and-scenarios, CS-T11):
+  - `Scenarios.CheckAnswer(steps, operations)` is the check of the scenarios step's answer that Odin runs: given the
+    web leaf's realm's step patterns and the binding contract's operation ids, it refuses what `Read(steps)` refuses,
+    a step line no pattern matches, and an "I call" of an operation the contract lacks, at each line. Without either
+    list it returns `ErrAnswerCheckInputs`, the caller's mistake. Its cases are in `schema/testdata/scenarios/answer/`
+    (a contract, `ok` and `bad` fixtures, `reasons.json`), read with the corpus's `steps.txt`.
+  - A loop part and a loop of the task's leaf take `scenarios: true` (`Loop.Scenarios`, `Node.Scenarios`): the loop
+    runs the scenarios that are due as its last rung. Computing them and running them are Odin's.
+  - The built-in source `scenarios` is the feature files of the scenarios the task names; like `screens`, only a loop
+    and its reviewers declare it. The source `scenario_steps` is the step patterns file of the web leaf's realm; only an
+    agent whose output is `ygg.scenarios/v1` declares it. The binding contract is no built-in source: a node reads it
+    by the id of the contract node.
+  - `pack.yaml` `scenarios` (`PackScenarios`): `check`, the command of the acceptance check that runs the scenarios,
+    and `steps`, the step patterns file, a regular file of the realm whose patterns are all of the subset
+    (`StepPatterns`). Only a realm with a leaf recipe and an acceptance stack sets it.
+  - The implementer's `blocked` takes `contract: true` (`Blocked.Contract`): it finds the binding contract wrong, and
+    the escalation is `contract-disputed`. The schema of every other output refuses it.
+  - The soft approval point `scenarios` (`GateScenarios`) shows the scenarios beside the binding contract, before the
+    plan. It stops in step-by-step and key-points and passes on its own in unattended mode, a row of the table in
+    Odin's `gate.Decide`; a factory config may only set it to `stop`. It adds a stop and changes no other.
 - The resolver (process library, PL-T06, spec §3.7): package `process` (`Resolve`) reads a graph part and the parts it uses
   through each library's `fs.FS` and gives the flat schema-2 graph Odin runs: an inline node as written, a step use as an
   agent node, a loop use (`implementer: leaf`) as a `realm: leaf` loop with its reviewers from their steps. Input names bind by
@@ -236,12 +256,14 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Every agent node, every loop (its implementer) and every reviewer of a graph declares `output`, one contract of
   `Contracts()`, and may declare `input`: node ids (that node's output) or the built-in sources (`brief`,
   `decisions`, `task`, `change`, `open_findings`, `check_results`, `rejection`, `refusal`, `record`, `date`,
-  `design_input`, `earlier_ui`, `screens`, `realm_rules`, `api_contract`; `BuiltinSources()`). `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
+  `design_input`, `earlier_ui`, `screens`, `realm_rules`, `api_contract`, `scenarios`, `scenario_steps`;
+  `BuiltinSources()`). `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
   joins do not type-check and names the node and the field: an input with no source before it, a `reviews:` node
   or a `publish` source with no output, a `tasks` node whose `from` is not the plan (`ygg.plan/v1`), a gate's
   `deviation_from` that is not a conformance (`ygg.conformance/v1`), a node id equal to a built-in source, a loop whose output is not `ygg.implement/v1` or a reviewer's not
-  `ygg.review/v1`, `task` outside a foreach body, `change`, `open_findings`, `check_results`, `screens` or `api_contract` for a node that is not a loop or its reviewer, `record`
-  before the grade, or `realm_rules` for a session that is not a scratch agent, and a node a gate re-runs without `rejection` in its input or a `back_to` target without
+  `ygg.review/v1`, `task` outside a foreach body, `change`, `open_findings`, `check_results`, `screens`, `api_contract` or `scenarios` for a node that is not a loop or its reviewer, `record`
+  before the grade, `realm_rules` for a session that is not a scratch agent, `scenario_steps` for a session that is not
+  an agent whose output is `ygg.scenarios/v1`, and a node a gate re-runs without `rejection` in its input or a `back_to` target without
   `refusal` (`rejection` is a person's gate rejection; `refusal` the factory's: readiness, merge, pointer or the
   owner-decision check). `Graph.CheckPrompts(dir)` is the load rule for prompts (ruling R66): a prompt names an
   input when it holds, in backticks, a built-in source or the id of a node of the graph that declares an output

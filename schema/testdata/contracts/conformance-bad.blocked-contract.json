@@ -1,0 +1,7 @@
+{
+  "deviation": false,
+  "blocked": {
+    "reason": "The design names no screen for the version.",
+    "contract": true
+  }
+}
