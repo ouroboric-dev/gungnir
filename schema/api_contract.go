@@ -56,9 +56,9 @@ func (c APIContract) Check() error {
 
 // Operations reads the document and returns its operations in the document's order. It refuses, with a
 // *ValidationError that lists every problem at a JSON pointer under /openapi: a text over MaxAPIContractBytes or
-// that does not parse as one OpenAPI 3.1 document, a path outside /api/, a path item given as a $ref or holding a
-// YAML merge key (<<), no GET /api/healthz, an operation with no operationId, with spaces around it, over
-// MaxOperationID characters, other than an ASCII letter then ASCII letters and digits, with one that another
+// that does not parse as one OpenAPI 3.1 document, a YAML merge key (<<) anywhere, refused before any other rule, a
+// path outside /api/, a path item given as a $ref, no GET /api/healthz, an operation with no operationId, with spaces
+// around it, over MaxOperationID characters, other than an ASCII letter then ASCII letters and digits, with one that another
 // operation has, or with one that differs from another's only in the case of its first letter, an operation with no
 // responses, an answer key for a range in lower case (4xx for 4XX), and an error answer (4XX, 5XX, or a default with
 // content) whose body has no reason code. These rules follow what the realms' checks read: the Go realm's
@@ -133,6 +133,11 @@ func (r *contractReader) read(text string) []APIOperation {
 		r.fail(at, "the document does not parse as YAML: %s", contractOneLine(err.Error()))
 		return nil
 	}
+	// A merge key is refused before any rule reads the document: a rule would read the mapping without what the merge
+	// brings in, and the realms' checks may read it otherwise.
+	if r.mergeKeys(yamlDeref(&doc), at, nil); len(r.problems) > 0 {
+		return nil
+	}
 	r.root = yamlDeref(&doc)
 	if r.root == nil || r.root.Kind != yaml.MappingNode {
 		r.fail(at, "the document is not a mapping of OpenAPI fields")
@@ -177,10 +182,6 @@ func (r *contractReader) read(text string) []APIOperation {
 		}
 		if item == nil || item.Kind != yaml.MappingNode {
 			r.fail(pat, "the path item is not a mapping")
-			continue
-		}
-		if slices.ContainsFunc(item.Content, func(k *yaml.Node) bool { return k.Kind == yaml.ScalarNode && k.Value == "<<" }) {
-			r.fail(pat, "the path item of %s holds a YAML merge key (<<); write the path item in place, so that the realm's checks can read its routes", path)
 			continue
 		}
 		for j := 0; j+1 < len(item.Content); j += 2 {
@@ -232,6 +233,35 @@ func (r *contractReader) read(text string) []APIOperation {
 // testName is an operationId with its first letter in upper case, as the Go realm's authorisation rung names its
 // test. The id is ASCII.
 func testName(id string) string { return strings.ToUpper(id[:1]) + id[1:] }
+
+// mergeKeys refuses each mapping under n, n included, that holds a YAML merge key (<<): at, the JSON pointer of n,
+// and segs, its unescaped segments under the document, name the place. An alias is not followed: its anchor is read
+// where it is written.
+func (r *contractReader) mergeKeys(n *yaml.Node, at string, segs []string) {
+	switch {
+	case n == nil:
+	case n.Kind == yaml.SequenceNode:
+		for i, v := range n.Content {
+			r.mergeKeys(v, fmt.Sprintf("%s/%d", at, i), append(slices.Clip(segs), fmt.Sprint(i)))
+		}
+	case n.Kind == yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if k.Kind == yaml.ScalarNode && k.ShortTag() == "!!merge" {
+				what := "the mapping"
+				switch {
+				case len(segs) == 2 && segs[0] == "paths":
+					what = "the path item of " + segs[1]
+				case len(segs) == 3 && segs[0] == "paths" && slices.Contains(openAPIMethods, segs[2]):
+					what = "the operation " + strings.ToUpper(segs[2]) + " " + segs[1]
+				}
+				r.fail(at, "%s holds a YAML merge key (<<); write it in place, so that the realm's checks read what it holds", what)
+				continue
+			}
+			r.mergeKeys(n.Content[i+1], at+"/"+escPointer(k.Value), append(slices.Clip(segs), k.Value))
+		}
+	}
+}
 
 // errorAnswers checks the answers of the operation at oat: there is at least one, a range is written in upper case,
 // and each error answer has a reason code in its body: a 4XX or 5XX answer, and a default answer that has content or
