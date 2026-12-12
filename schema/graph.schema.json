@@ -155,7 +155,8 @@
             "id": { "$ref": "#/$defs/id" },
             "kind": { "const": "publish" },
             "from": { "$ref": "#/$defs/id" },
-            "to": { "type": "string", "minLength": 1 }
+            "to": { "type": "string", "minLength": 1 },
+            "layout": { "enum": ["docs", "change"] }
           }
         },
         {

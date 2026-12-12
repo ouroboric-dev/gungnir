@@ -40,6 +40,10 @@ const (
 	SourceScenarioSteps = "scenario_steps" // the step patterns file of the web leaf's realm (pack.yaml scenarios.steps), for the scenarios step: an agent whose output is ygg.scenarios/v1
 )
 
+// SourceProject is a copy of the project's committed files, which Odin puts in inputs/project/ of a scratch agent's
+// workspace (change graph spec §3.3).
+const SourceProject = "project"
+
 // loopSources are the built-in sources a loop itself produces: its findings, its check results and its change;
 // screens, the pictures of the attempt, which only a loop and its reviewers read; api_contract, a file Odin
 // writes into the loop's leaf; and scenarios, the feature files of the task's scenarios.
@@ -51,7 +55,7 @@ var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults,
 func BuiltinSources() []string {
 	return []string{SourceBrief, SourceDecisions, SourceTask, SourceChange, SourceOpenFindings, SourceCheckResults,
 		SourceRejection, SourceRefusal, SourceRecord, SourceDate, SourceDesignInput, SourceEarlierUI, SourceScreens,
-		SourceRealmRules, SourceAPIContract, SourceScenarios, SourceScenarioSteps}
+		SourceRealmRules, SourceAPIContract, SourceScenarios, SourceScenarioSteps, SourceProject}
 }
 
 // CheckTypes checks that the graph's joins type-check: every agent node, every loop (its implementer) and every
@@ -189,6 +193,11 @@ func (t *typeCheck) node(n Node, visible map[string]string, at place) error {
 		if !ok || out == "" {
 			return fmt.Errorf("node %s: from %s is not a node before it with an output", n.ID, n.From)
 		}
+		if n.Layout == LayoutChange {
+			if err := checkChangeLayout(n, out, visible); err != nil {
+				return err
+			}
+		}
 	case KindTasks:
 		out, ok := visible[n.From]
 		switch {
@@ -204,6 +213,28 @@ func (t *typeCheck) node(n Node, visible map[string]string, at place) error {
 		if out := visible[n.DeviationFrom]; out != string(ContractConformance) {
 			return fmt.Errorf("node %s: deviation_from %s outputs %s, not %s", n.ID, n.DeviationFrom, outputName(out), ContractConformance)
 		}
+	}
+	return nil
+}
+
+// checkChangeLayout checks a publish node with layout: change: it publishes a proposal, a delta or a plan, and
+// exactly one node before it outputs the proposal, whose slug names the change folder (change graph spec §3.7).
+func checkChangeLayout(n Node, out string, visible map[string]string) error {
+	if !slices.Contains([]string{string(ContractProposal), string(ContractDelta), string(ContractPlan)}, out) {
+		return fmt.Errorf("node %s: layout: %s publishes %s, %s or %s, not %s", n.ID, LayoutChange, ContractProposal, ContractDelta, ContractPlan, outputName(out))
+	}
+	count := 0
+	for _, o := range visible {
+		if o == string(ContractProposal) {
+			count++
+		}
+	}
+	if count != 1 {
+		found := "there is none"
+		if count > 1 {
+			found = fmt.Sprintf("there are %d", count)
+		}
+		return fmt.Errorf("node %s: layout: %s needs exactly one earlier node whose output is %s; %s", n.ID, LayoutChange, ContractProposal, found)
 	}
 	return nil
 }
@@ -268,6 +299,8 @@ func (t *typeCheck) inputs(who string, input []string, n Node, visible map[strin
 		case !at.graded && in == SourceRecord:
 			return fmt.Errorf("%s: input %s is a source only for a node after the grade", who, in)
 		case in == SourceRealmRules && !(n.Kind == KindAgent && n.Scratch):
+			return fmt.Errorf("%s: input %s is a source only for a scratch agent", who, in)
+		case in == SourceProject && !(n.Kind == KindAgent && n.Scratch):
 			return fmt.Errorf("%s: input %s is a source only for a scratch agent", who, in)
 		case in == SourceScenarioSteps && !(n.Kind == KindAgent && n.Output == string(ContractScenarios)):
 			return fmt.Errorf("%s: input %s is a source only for an agent whose output is %s", who, in, ContractScenarios)
