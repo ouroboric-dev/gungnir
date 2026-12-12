@@ -68,8 +68,13 @@ func ParseLoop(file string, data []byte) (*Loop, error) {
 	if err != nil {
 		return nil, err
 	}
-	if m, _ := doc.(map[string]any); strayScenariosTimeout(m) {
-		return nil, fmt.Errorf("%s: loop %v: %s; this one is %s", file, m["name"], scenariosTimeoutBelongs, withScenarios(m))
+	m, _ := doc.(map[string]any)
+	if _, has := m["scenarios_timeout"]; has && m["scenarios"] != true {
+		who := "a loop with no name"
+		if name, ok := m["name"].(string); ok && name != "" {
+			who = "loop " + name
+		}
+		return nil, fmt.Errorf("%s: %s: %s; this one is a loop %s", file, who, scenariosTimeoutOnLoop, withScenarios(m))
 	}
 	var l Loop
 	if err := parseYAML(file, "loop.schema.json", data, &l); err != nil {

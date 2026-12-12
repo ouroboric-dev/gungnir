@@ -69,7 +69,7 @@ var aboutFields = map[string]string{
 	"render":            "With the value skip, Odin draws no prototype, so the rendered check does not run and the static rules still hold; for a realm with no pinned browser.",
 	"realm":             "With the value leaf, the realm of the task's leaf gives a loop its prompt and the node its checks.",
 	"scenarios":         "With the value true, a loop of the task's leaf runs the scenarios that are due after the leaf's checks and before the reviewers.",
-	"scenarios_timeout": "The longest time the scenarios of a loop with scenarios true may run, such as 20m; 15m when unset or zero.",
+	"scenarios_timeout": "The longest time the scenarios of a loop with scenarios true may run, such as 20m; 15m when unset.",
 }
 
 // aboutSources holds the sentence of each built-in source of BuiltinSources().

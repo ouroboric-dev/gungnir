@@ -32,7 +32,7 @@
       }
     },
     "scenarios": { "type": "boolean", "description": "true: the loop runs the scenarios that are due as its last rung, after the leaf's checks and before the reviewers" },
-    "scenarios_timeout": { "$ref": "#/$defs/durationOrZero", "description": "the longest the scenarios rung may run; only with scenarios: true; unset or zero, the loop node takes 15m" },
+    "scenarios_timeout": { "$ref": "#/$defs/duration", "description": "the longest the scenarios rung may run; only with scenarios: true; unset, the loop node takes 15m" },
     "switches": {
       "type": "object",
       "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
@@ -44,7 +44,6 @@
   "$defs": {
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
-    "duration": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$" },
-    "durationOrZero": { "type": "string", "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h)$", "description": "a duration, or zero for the default" }
+    "duration": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$" }
   }
 }

@@ -68,4 +68,9 @@ func TestAGraphParameterSetsAnInlineLoopsScenariosTimeout(t *testing.T) {
 	}
 	_, err := Resolve(request("voluspa/software", map[string]tree{"jormungandr": jormungandr, "voluspa": voluspaOf(graphOf("software", head, body("")))}))
 	wantErr(t, "an inline loop that runs no scenarios", err, "scenarios_timeout")
+	// A field is written or set, never both (spec §3.5): a written zero is refused, so it can't pass for unset.
+	_, err = Resolve(request("voluspa/software", map[string]tree{"jormungandr": jormungandr, "voluspa": voluspaOf(graphOf("software", head, body("scenarios: true, scenarios_timeout: 0m, ")))}))
+	wantErr(t, "an inline loop that writes a zero and a parameter that sets it", err, "scenarios_timeout")
+	_, err = Resolve(request("voluspa/software", map[string]tree{"jormungandr": jormungandr, "voluspa": voluspaOf(graphOf("software", head, body("scenarios: true, scenarios_timeout: 20m, ")))}))
+	wantErr(t, "an inline loop that writes it and a parameter that sets it", err, "node implement writes scenarios_timeout")
 }
