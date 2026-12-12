@@ -75,6 +75,10 @@ const (
 // DefaultAttempts is how many times a loop runs its implementer when the node sets no attempts (spec §4.2).
 const DefaultAttempts = 3
 
+// DefaultScenariosTimeout bounds the scenarios rung of a loop that runs the scenarios when the node sets no
+// scenarios_timeout, or zero, which Go can't tell from unset (change binding-contract-and-scenarios).
+const DefaultScenariosTimeout = Duration(15 * time.Minute)
+
 // DefaultReviews is how many times a fanout reviews one item at most when its body holds a review node and the
 // node sets no reviews, and MaxReviews the most it may set. 0 switches the review off.
 const (
@@ -143,6 +147,9 @@ type Node struct {
 	// Scenarios is a loop's in a foreach body: it runs the scenarios that are due as its last rung, after the leaf's checks
 	// (change binding-contract-and-scenarios).
 	Scenarios bool `yaml:"scenarios"`
+	// ScenariosTimeout is the longest the scenarios rung of a loop with Scenarios may run, in place of the ladder's
+	// fixed limit; DefaultScenariosTimeout when unset or zero. A loop without Scenarios takes no such key.
+	ScenariosTimeout Duration `yaml:"scenarios_timeout"`
 
 	// ReviewRounds is a fanout's reviews: how many times one item is reviewed at most. ParseGraph sets it from the
 	// key reviews (0 to MaxReviews); DefaultReviews when the body holds a review node and the key is unset; 0 is no
@@ -251,7 +258,8 @@ func LoadGraph(path string) (*Graph, error) {
 // realm, merge and pointer nodes must name a child repo, and every gate gets the node its rejection
 // re-runs: the agent or loop node it names, which must come before it in its own scope (the graph, or
 // one foreach body), or else the nearest one before it. A rejection's reason is input for an agent, so
-// it never re-runs an exec node, which would drop it. A loop's attempts default to DefaultAttempts, its
+// it never re-runs an exec node, which would drop it. A loop's attempts default to DefaultAttempts, its scenarios_timeout (with scenarios: true), unset or
+// zero, to DefaultScenariosTimeout, its
 // reviewers' ids are unique, and a reviewer's session key (the loop's id, a dash and the reviewer's id)
 // never equals a node's id. A grade node is the last node of the graph, because it runs after every
 // sandbox has stopped, except for read-only or scratch agents that return the retro (ygg.retro/v1). A foreach node's body is checked as a graph of its own, in which a node
@@ -264,7 +272,7 @@ func ParseGraph(file string, data []byte) (*Graph, error) {
 	if err := refuseNewerSchema(file, data); err != nil {
 		return nil, err
 	}
-	if err := refuseStrayRender(file, data); err != nil {
+	if err := refuseStrayKeys(file, data); err != nil {
 		return nil, err
 	}
 	if err := parseYAML(file, "graph.schema.json", data, &g); err != nil {
@@ -321,10 +329,10 @@ func refuseNewerSchema(file string, data []byte) error {
 	return nil
 }
 
-// refuseStrayRender refuses render on a node that is no fanout, before the JSON schema runs. The schema refuses the
-// key there too, but its reason is one line among those of every kind of node the node is not. A node with no id or
-// no kind is left to the schema.
-func refuseStrayRender(file string, data []byte) error {
+// refuseStrayKeys refuses render on a node that is no fanout, and scenarios_timeout on a node that is no loop with
+// scenarios: true, before the JSON schema runs. The schema refuses the keys there too, but its reason is one line
+// among those of every kind of node the node is not. A node with no id or no kind is left to the schema.
+func refuseStrayKeys(file string, data []byte) error {
 	doc, err := decodeYAML(file, data)
 	if err != nil {
 		return err
@@ -337,6 +345,9 @@ func refuseStrayRender(file string, data []byte) error {
 		if _, has := n["render"]; has && named && kind != "" && kind != string(KindFanout) {
 			return fmt.Errorf("%s: node %s: %s; its kind is %s", file, id, renderBelongs, kind)
 		}
+		if strayScenariosTimeout(n) && named && kind != "" {
+			return fmt.Errorf("%s: node %s: %s; its kind is %s, %s", file, id, scenariosTimeoutBelongs, kind, withScenarios(n))
+		}
 		body, _ := n["nodes"].([]any)
 		for _, m := range body {
 			if err := walk(m); err != nil {
@@ -346,6 +357,24 @@ func refuseStrayRender(file string, data []byte) error {
 		return nil
 	}
 	return walk(doc)
+}
+
+// scenariosTimeoutBelongs starts the reason for a scenarios_timeout on what runs no scenarios.
+const scenariosTimeoutBelongs = "scenarios_timeout bounds the scenarios rung, so only a loop with scenarios: true takes it"
+
+// strayScenariosTimeout reports whether n, a node or a loop part as decoded, writes scenarios_timeout and does not
+// write scenarios: true. A node's kind is the caller's to check.
+func strayScenariosTimeout(n map[string]any) bool {
+	_, has := n["scenarios_timeout"]
+	return has && n["scenarios"] != true
+}
+
+// withScenarios says what n, as decoded, writes of scenarios.
+func withScenarios(n map[string]any) string {
+	if v, ok := n["scenarios"]; ok {
+		return fmt.Sprintf("with scenarios: %v", v)
+	}
+	return "with no scenarios key"
 }
 
 // Rechecks is the node's recheck: RecheckAlways when the node does not set it.
@@ -609,10 +638,15 @@ func projectPath(p string) bool {
 	return first != ".git" && first != ".factory"
 }
 
-// checkLoop checks a loop node's attempts and reviewers, and records its reviewers' session keys.
+// checkLoop checks a loop node's attempts and reviewers, and records its reviewers' session keys. A loop that runs
+// the scenarios takes DefaultScenariosTimeout when its scenarios_timeout is unset or zero; the schema refuses a
+// negative one, and refuseStrayKeys the key on any other node.
 func checkLoop(file string, n *Node, keys map[string]string) error {
 	if n.Attempts == 0 {
 		n.Attempts = DefaultAttempts
+	}
+	if n.Scenarios && n.ScenariosTimeout == 0 {
+		n.ScenariosTimeout = DefaultScenariosTimeout
 	}
 	seen := map[string]bool{}
 	for _, r := range n.Reviewers {

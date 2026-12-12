@@ -209,6 +209,12 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
     runs the scenarios that are due as its last rung, and declares the input `scenarios`, so its implementer sees what
     it is checked on (`CheckTypes`); a loop may read them without running them. Computing them and running them are
     Odin's.
+  - Such a loop takes `scenarios_timeout` (`Loop.ScenariosTimeout`, `Node.ScenariosTimeout`, CS-T11c), a duration in
+    the form of `timeout` that bounds the scenarios rung in place of the ladder's fixed limit. Unset or zero, the loop
+    node takes `DefaultScenariosTimeout` (15m), as `attempts` takes `DefaultAttempts`; a negative one is refused, and
+    so is the key on any node or loop part without `scenarios: true` (`refuseStrayKeys`, `ParseLoop`). A loop part's
+    duration parameter may set it, and a graph's parameter sets it on an inline leaf loop or through the loop part's
+    parameter (`tasks.implement.scenarios-timeout`).
   - The built-in source `scenarios` is the feature files of the scenarios the task names; like `screens`, only a loop
     and its reviewers declare it. The source `scenario_steps` is the step patterns file of the web leaf's realm; only an
     agent whose output is `ygg.scenarios/v1` declares it. The binding contract is no built-in source: a node reads it

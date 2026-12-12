@@ -239,7 +239,7 @@ func ParseGraphPart(file string, data []byte) (*GraphPart, error) {
 	if s, ok := top["schema"].(json.Number); ok && s.String() != fmt.Sprint(GraphPartSchema) {
 		return nil, c.fail("a graph part states schema %d, and this one states %s: a graph of schema 2 is a graph pack's", GraphPartSchema, s)
 	}
-	if err := refuseStrayRender(file, data); err != nil {
+	if err := refuseStrayKeys(file, data); err != nil {
 		return nil, err
 	}
 	if err := c.useKeys(top["nodes"], false); err != nil {
@@ -413,6 +413,7 @@ var (
 	graphSets = map[string][]ParamKind{
 		"attempts": {ParamCount}, "max_turns": {ParamCount}, "max_tokens": {ParamTokens}, "timeout": {ParamDuration},
 		"role": {ParamRole}, "returns": {ParamCount}, "parallel": {ParamCount}, "reviews": {ParamCount},
+		"scenarios_timeout": {ParamDuration},
 	}
 	useRefSets = map[string]ParamKind{"step": ParamStep, "loop": ParamLoop, "graph": ParamGraph}
 )

@@ -15,20 +15,22 @@ type LoopReviewer struct {
 // Loop is a loop.yaml (spec §3.3): an implementer run against the check ladder and reviewers. The check ladder is
 // never a field; with Implementer "leaf" it is the realm's.
 type Loop struct {
-	Name        string           `yaml:"name"`
-	Version     string           `yaml:"version"`
-	Implementer string           `yaml:"implementer"` // "leaf", or a step reference
-	Role        string           `yaml:"role"`
-	Input       []string         `yaml:"input"`
-	Output      string           `yaml:"output"`
-	Attempts    int              `yaml:"attempts"`
-	MaxTurns    int              `yaml:"max_turns"`
-	MaxTokens   int              `yaml:"max_tokens"`
-	Timeout     Duration         `yaml:"timeout"`
-	Reviewers   []LoopReviewer   `yaml:"reviewers"`
-	Switches    map[string]bool  `yaml:"switches"`
-	Scenarios   bool             `yaml:"scenarios"` // the loop runs the scenarios that are due as its last rung (change binding-contract-and-scenarios)
-	Params      map[string]Param `yaml:"params"`
+	Name        string          `yaml:"name"`
+	Version     string          `yaml:"version"`
+	Implementer string          `yaml:"implementer"` // "leaf", or a step reference
+	Role        string          `yaml:"role"`
+	Input       []string        `yaml:"input"`
+	Output      string          `yaml:"output"`
+	Attempts    int             `yaml:"attempts"`
+	MaxTurns    int             `yaml:"max_turns"`
+	MaxTokens   int             `yaml:"max_tokens"`
+	Timeout     Duration        `yaml:"timeout"`
+	Reviewers   []LoopReviewer  `yaml:"reviewers"`
+	Switches    map[string]bool `yaml:"switches"`
+	Scenarios   bool            `yaml:"scenarios"` // the loop runs the scenarios that are due as its last rung (change binding-contract-and-scenarios)
+	// ScenariosTimeout bounds the scenarios rung; only with Scenarios. Unset, the flat node takes DefaultScenariosTimeout.
+	ScenariosTimeout Duration         `yaml:"scenarios_timeout"`
+	Params           map[string]Param `yaml:"params"`
 }
 
 // The bounds the flat graph puts on a loop node (graph.schema.json); a part that passes them can't be refused later
@@ -45,20 +47,30 @@ const LoopImplementerLeaf = "leaf"
 // loopFits is what a loop's parameters may set, and the kinds that fit (spec §3.5). Its implementer: leaf is
 // never a parameter: a step parameter holds a reference, and "leaf" is none.
 var loopFits = map[string][]ParamKind{
-	"attempts":        {ParamCount},
-	"max_turns":       {ParamCount},
-	"max_tokens":      {ParamTokens},
-	"timeout":         {ParamDuration},
-	"role":            {ParamRole},
-	"reviewers":       {ParamSteps},
-	"implementer":     {ParamStep},
-	"switches.<name>": {ParamSwitch},
+	"attempts":          {ParamCount},
+	"max_turns":         {ParamCount},
+	"max_tokens":        {ParamTokens},
+	"timeout":           {ParamDuration},
+	"scenarios_timeout": {ParamDuration},
+	"role":              {ParamRole},
+	"reviewers":         {ParamSteps},
+	"implementer":       {ParamStep},
+	"switches.<name>":   {ParamSwitch},
 }
 
 // ParseLoop parses loop.yaml strictly against loop.schema.json, then checks what the schema can't say: the
-// parameters of spec §3.5, the implementer, and the reviewers' ids. The names of switches the engine offers
+// parameters of spec §3.5, the implementer, the reviewers' ids, and that a scenarios_timeout, written or set by a
+// parameter, is on a loop with scenarios: true. The names of switches the engine offers
 // are the resolver's to check.
 func ParseLoop(file string, data []byte) (*Loop, error) {
+	// The schema refuses a stray scenarios_timeout too, with a reason that does not name the key.
+	doc, err := decodeYAML(file, data)
+	if err != nil {
+		return nil, err
+	}
+	if m, _ := doc.(map[string]any); strayScenariosTimeout(m) {
+		return nil, fmt.Errorf("%s: loop %v: %s; this one is %s", file, m["name"], scenariosTimeoutBelongs, withScenarios(m))
+	}
 	var l Loop
 	if err := parseYAML(file, "loop.schema.json", data, &l); err != nil {
 		return nil, err
@@ -76,6 +88,9 @@ func ParseLoop(file string, data []byte) (*Loop, error) {
 	}
 	if err := checkParams(part, l.Params, loopFits, func(f string) bool { return keys[f] }); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if setsField(l.Params, "scenarios_timeout") && !l.Scenarios {
+		return fail("a parameter sets scenarios_timeout, which bounds the scenarios rung: the loop needs scenarios: true")
 	}
 	if !keys["role"] && !setsField(l.Params, "role") {
 		return fail("role is missing")

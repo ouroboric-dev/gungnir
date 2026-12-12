@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // scenariosBody is a graph whose foreach body holds a leaf loop; loop is the loop's own keys after its id.
@@ -127,5 +128,103 @@ func TestOnlyTheScenariosStepReadsTheStepPatterns(t *testing.T) {
 	}
 	if !slices.Contains(BuiltinSources(), SourceScenarioSteps) || SourceScenarioSteps != "scenario_steps" {
 		t.Errorf("BuiltinSources() = %v, want it to hold scenario_steps", BuiltinSources())
+	}
+}
+
+// A loop that runs the scenarios bounds the rung by scenarios_timeout, a duration in the form of its timeout; unset or
+// zero, which Go can't tell apart, it is DefaultScenariosTimeout (change binding-contract-and-scenarios, CS-T11c).
+// Only a loop with scenarios: true takes the key, and a negative duration is refused.
+func TestALeafLoopTakesScenariosTimeout(t *testing.T) {
+	if DefaultScenariosTimeout != Duration(15*time.Minute) {
+		t.Errorf("DefaultScenariosTimeout = %v, want 15m", time.Duration(DefaultScenariosTimeout))
+	}
+	g, err := ParseGraph("graph.yaml", scenariosBody("scenarios: true, scenarios_timeout: 20m, input: [task, scenarios], output: ygg.implement/v1"))
+	if err != nil {
+		t.Fatalf("ParseGraph() = %v", err)
+	}
+	if got := g.Nodes[3].Body[0].ScenariosTimeout; got != Duration(20*time.Minute) {
+		t.Errorf("the loop's ScenariosTimeout = %v, want 20m", time.Duration(got))
+	}
+	for name, keys := range map[string]string{"unset": "", "zero": "scenarios_timeout: 0m, "} {
+		g, err = ParseGraph("graph.yaml", scenariosBody("scenarios: true, "+keys+"input: [task, scenarios], output: ygg.implement/v1"))
+		if err != nil {
+			t.Fatalf("%s: ParseGraph() = %v", name, err)
+		}
+		if got := g.Nodes[3].Body[0].ScenariosTimeout; got != DefaultScenariosTimeout {
+			t.Errorf("%s: ScenariosTimeout = %v, want DefaultScenariosTimeout", name, time.Duration(got))
+		}
+	}
+	g, err = ParseGraph("graph.yaml", scenariosBody("input: [task], output: ygg.implement/v1"))
+	if err != nil || g.Nodes[3].Body[0].ScenariosTimeout != 0 {
+		t.Errorf("a loop that runs no scenarios: %v, ScenariosTimeout %v, want 0", err, g.Nodes[3].Body[0].ScenariosTimeout)
+	}
+	refused := map[string][]byte{
+		"a loop with no scenarios key":   scenariosBody("scenarios_timeout: 20m, input: [task, scenarios], output: ygg.implement/v1"),
+		"a loop with scenarios: false":   scenariosBody("scenarios: false, scenarios_timeout: 20m, input: [task, scenarios], output: ygg.implement/v1"),
+		"a negative duration":            scenariosBody("scenarios: true, scenarios_timeout: -5m, input: [task, scenarios], output: ygg.implement/v1"),
+		"a value that is not a duration": scenariosBody("scenarios: true, scenarios_timeout: soon, input: [task, scenarios], output: ygg.implement/v1"),
+		"an agent":                       typed("  - { id: x, kind: agent, role: planner, prompt: x.md, scratch: true, scenarios_timeout: 20m, input: [brief], output: ygg.spec/v1 }\n"),
+		"a loop of a repo, outside a foreach": typed("  - { id: implement, kind: loop, repo: repos/app, role: implementer, prompt: i.md, checks: [vet], " +
+			"scenarios_timeout: 20m, input: [check_results], output: ygg.implement/v1 }\n"),
+	}
+	for name, y := range refused {
+		if _, err := ParseGraph("graph.yaml", y); err == nil || !strings.Contains(err.Error(), "scenarios_timeout") {
+			t.Errorf("%s: ParseGraph() = %v, want a refusal that names scenarios_timeout", name, err)
+		}
+	}
+	const belongs = "scenarios_timeout bounds the scenarios rung, so only a loop with scenarios: true takes it"
+	for name, c := range map[string]struct {
+		graph []byte
+		want  string
+	}{
+		"no scenarios key": {refused["a loop with no scenarios key"], "node implement: " + belongs + "; its kind is loop, with no scenarios key"},
+		"scenarios: false": {refused["a loop with scenarios: false"], "node implement: " + belongs + "; its kind is loop, with scenarios: false"},
+		"an agent":         {refused["an agent"], "node x: " + belongs + "; its kind is agent, with no scenarios key"},
+	} {
+		if _, err := ParseGraph("graph.yaml", c.graph); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: ParseGraph() = %v, want %q", name, err, c.want)
+		}
+	}
+	if kind, ok := GraphSetKind("scenarios_timeout"); !ok || kind != ParamDuration {
+		t.Errorf("GraphSetKind(scenarios_timeout) = %v, %v, want duration, true", kind, ok)
+	}
+}
+
+// A loop part takes scenarios_timeout, written or set by a duration parameter, only with scenarios: true. A zero is
+// read, and the loop node takes the default for it; a negative is refused.
+func TestALoopPartTakesScenariosTimeout(t *testing.T) {
+	base := string(part(t, "loop.yaml"))
+	l, err := ParseLoop("loop.yaml", []byte(base+"scenarios: true\nscenarios_timeout: 20m\n"))
+	if err != nil {
+		t.Fatalf("ParseLoop() = %v", err)
+	}
+	if l.ScenariosTimeout != Duration(20*time.Minute) {
+		t.Errorf("ScenariosTimeout = %v, want 20m", time.Duration(l.ScenariosTimeout))
+	}
+	if l, err := ParseLoop("loop.yaml", []byte(base+"scenarios: true\nscenarios_timeout: 0s\n")); err != nil || l.ScenariosTimeout != 0 {
+		t.Errorf("a zero scenarios_timeout, which the loop node reads as unset: %v", err)
+	}
+	byParam := base + "  scenarios-timeout: {kind: duration, default: 15m, sets: scenarios_timeout}\nscenarios: true\n"
+	if _, err := ParseLoop("loop.yaml", []byte(byParam)); err != nil {
+		t.Errorf("a scenarios_timeout set by a parameter: ParseLoop() = %v", err)
+	}
+	refused := map[string]string{
+		"written, with no scenarios key":   base + "scenarios_timeout: 20m\n",
+		"written, with scenarios: false":   base + "scenarios: false\nscenarios_timeout: 20m\n",
+		"set by a parameter, no scenarios": base + "  scenarios-timeout: {kind: duration, default: 15m, sets: scenarios_timeout}\n",
+		"a negative duration":              base + "scenarios: true\nscenarios_timeout: -1m\n",
+		"a parameter of another kind":      base + "  scenarios-timeout: {kind: count, default: 3, min: 1, max: 5, sets: scenarios_timeout}\nscenarios: true\n",
+	}
+	for name, y := range refused {
+		if _, err := ParseLoop("loop.yaml", []byte(y)); err == nil || !strings.Contains(err.Error(), "scenarios_timeout") {
+			t.Errorf("%s: ParseLoop() = %v, want a refusal", name, err)
+		}
+	}
+	if _, err := ParseLoop("loop.yaml", []byte(refused["written, with no scenarios key"])); err == nil ||
+		!strings.Contains(err.Error(), "loop implement: scenarios_timeout bounds the scenarios rung, so only a loop with scenarios: true takes it; this one is with no scenarios key") {
+		t.Errorf("a written scenarios_timeout with no scenarios key: ParseLoop() = %v", err)
+	}
+	if _, err := ParseStep("step.yaml", append(part(t, "step.yaml"), "scenarios_timeout: 20m\n"...)); err == nil {
+		t.Errorf("a step with scenarios_timeout is read")
 	}
 }
