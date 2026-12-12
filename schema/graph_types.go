@@ -75,6 +75,11 @@ func BuiltinSources() []string {
 // and the field. ParseGraph calls it after the checks of the graph's shape, which resolve each gate's re-run.
 func (g *Graph) CheckTypes() error {
 	t := &typeCheck{order: map[string]int{}}
+	for _, n := range g.allNodes() {
+		if n.Output == string(ContractProposal) {
+			t.proposals++
+		}
+	}
 	byID := map[string]Node{}
 	for i, n := range g.All() {
 		if slices.Contains(BuiltinSources(), n.ID) {
@@ -123,7 +128,8 @@ func feedsUIFanout(g *Graph, id string) bool {
 // typeCheck holds the walk order of every node id, which tells a node that comes after from one that is out of
 // scope.
 type typeCheck struct {
-	order map[string]int
+	order     map[string]int
+	proposals int // how many nodes of the graph, bodies included, output ygg.proposal/v1
 }
 
 // scope checks the nodes of one scope in order. visible maps the ids of the nodes before them, those of the
@@ -194,7 +200,7 @@ func (t *typeCheck) node(n Node, visible map[string]string, at place) error {
 			return fmt.Errorf("node %s: from %s is not a node before it with an output", n.ID, n.From)
 		}
 		if n.Layout == LayoutChange {
-			if err := checkChangeLayout(n, out, visible); err != nil {
+			if err := checkChangeLayout(n, out, visible, t.proposals); err != nil {
 				return err
 			}
 		}
@@ -217,24 +223,20 @@ func (t *typeCheck) node(n Node, visible map[string]string, at place) error {
 	return nil
 }
 
-// checkChangeLayout checks a publish node with layout: change: it publishes a proposal, a delta or a plan, and
-// exactly one node before it outputs the proposal, whose slug names the change folder (change graph spec §3.7).
-func checkChangeLayout(n Node, out string, visible map[string]string) error {
+// checkChangeLayout checks a publish node with layout: change: it publishes a proposal, a delta or a plan, and the
+// graph holds exactly one node, anywhere, whose output is the proposal, which comes before the publish; its slug
+// names the change folder (change graph spec §3.7). proposals is how many such nodes the graph holds.
+func checkChangeLayout(n Node, out string, visible map[string]string, proposals int) error {
 	if !slices.Contains([]string{string(ContractProposal), string(ContractDelta), string(ContractPlan)}, out) {
 		return fmt.Errorf("node %s: layout: %s publishes %s, %s or %s, not %s", n.ID, LayoutChange, ContractProposal, ContractDelta, ContractPlan, outputName(out))
 	}
-	count := 0
-	for _, o := range visible {
-		if o == string(ContractProposal) {
-			count++
-		}
-	}
-	if count != 1 {
-		found := "there is none"
-		if count > 1 {
-			found = fmt.Sprintf("there are %d", count)
-		}
-		return fmt.Errorf("node %s: layout: %s needs exactly one earlier node whose output is %s; %s", n.ID, LayoutChange, ContractProposal, found)
+	switch {
+	case proposals == 0:
+		return fmt.Errorf("node %s: layout: %s needs exactly one node in the graph whose output is %s; there is none", n.ID, LayoutChange, ContractProposal)
+	case proposals > 1:
+		return fmt.Errorf("node %s: layout: %s needs exactly one node in the graph whose output is %s; there are %d", n.ID, LayoutChange, ContractProposal, proposals)
+	case !slices.Contains(slices.Collect(maps.Values(visible)), string(ContractProposal)):
+		return fmt.Errorf("node %s: layout: %s needs the node whose output is %s before it; it comes after", n.ID, LayoutChange, ContractProposal)
 	}
 	return nil
 }
