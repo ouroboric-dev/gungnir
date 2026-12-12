@@ -366,6 +366,13 @@
         "$ref": "judgement.schema.json"
       }
     },
+    "scenarios_not_run": {
+      "description": "The scenarios of the run that never ran, and why: one item for each such scenario. Absent: the graph has no scenarios node. An empty list: every scenario ran. Odin writes it on every run of a graph with a scenarios node, even when it is empty.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scenario_not_run"
+      }
+    },
     "process": {
       "type": "object",
       "additionalProperties": false,
@@ -906,6 +913,37 @@
         },
         "text": {
           "type": "string"
+        }
+      }
+    },
+    "scenario_not_run": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A scenario that never ran, why, and the task that says so. Reason given-up: a task that names the scenario was given up, so it must not run; task is that task. Reason not-reached: the run ended before the loop of the scenario's last naming task ran, for example a run stopped or abandoned; task is that last naming task, whose loop never ran.",
+      "required": [
+        "id",
+        "reason",
+        "task"
+      ],
+      "properties": {
+        "id": {
+          "description": "The scenario's id, as its id tag names it without the @ (S01); the pattern of a plan task's scenarios.",
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^S[0-9]+$"
+        },
+        "reason": {
+          "description": "Why it never ran: given-up or not-reached, as the item's description says.",
+          "enum": [
+            "given-up",
+            "not-reached"
+          ]
+        },
+        "task": {
+          "description": "The task id: for given-up, the task that was given up; for not-reached, the last naming task, whose loop never ran.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
         }
       }
     },
