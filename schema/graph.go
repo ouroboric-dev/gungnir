@@ -94,6 +94,15 @@ const RenderSkip = "skip"
 // renderBelongs starts the reason for a render that is not on a fanout of UI screens.
 const renderBelongs = "render belongs to a fanout that assembles " + string(ContractUI) + ", whose items hold the prototypes Odin draws"
 
+// PublishLayout says where a publish node's files go: the docs folders (the default) or a change folder (change graph
+// spec §3.7).
+type PublishLayout string
+
+const (
+	LayoutDocs   PublishLayout = "docs"   // today's paths; the default
+	LayoutChange PublishLayout = "change" // <to>/2-engineering/changes/<date>-<slug>/
+)
+
 // Node is one step of a graph. Which fields apply depends on Kind.
 type Node struct {
 	ID        string   `yaml:"id"`
@@ -125,12 +134,13 @@ type Node struct {
 	Acceptance []string   `yaml:"acceptance"` // pointer: pack checks run in the leaf's parent umbrella
 	Generated  []string   `yaml:"generated"`  // pointer: generated files of the parent umbrella, committed with the move under the shrink guard
 
-	Scratch bool   `yaml:"scratch"` // agent: runs in a scratch workspace, not a leaf, and writes its documents to out/ (spec §3.3 rule 1)
-	When    string `yaml:"when"`    // agent: a condition under which it runs, WhenUIRealm; Odin skips it, and what publishes it, when it does not hold
-	Reviews string `yaml:"reviews"` // agent (scratch): an earlier scratch agent whose out/ this one reads, as reviewed/ in its own workspace (spec §4.2, the design-conformance review). On a fanout the key is a number, which ParseGraph moves to ReviewRounds
-	From    string `yaml:"from"`    // publish: the scratch agent whose output is published; tasks: the node whose output is the plan (ygg.plan/v1); init: the leaves file
-	To      string `yaml:"to"`      // publish: the folder of the project its files go to
-	Leaves  string `yaml:"leaves"`  // tasks: the leaves file of the spec stage; its leaves are the layers a task may name, beside the leaves the project has
+	Scratch bool          `yaml:"scratch"`          // agent: runs in a scratch workspace, not a leaf, and writes its documents to out/ (spec §3.3 rule 1)
+	When    string        `yaml:"when"`             // agent: a condition under which it runs, WhenUIRealm; Odin skips it, and what publishes it, when it does not hold
+	Reviews string        `yaml:"reviews"`          // agent (scratch): an earlier scratch agent whose out/ this one reads, as reviewed/ in its own workspace (spec §4.2, the design-conformance review). On a fanout the key is a number, which ParseGraph moves to ReviewRounds
+	From    string        `yaml:"from"`             // publish: the scratch agent whose output is published; tasks: the node whose output is the plan (ygg.plan/v1); init: the leaves file
+	To      string        `yaml:"to"`               // publish: the folder of the project its files go to
+	Layout  PublishLayout `yaml:"layout,omitempty"` // publish: LayoutDocs or LayoutChange; empty is LayoutDocs
+	Leaves  string        `yaml:"leaves"`           // tasks: the leaves file of the spec stage; its leaves are the layers a task may name, beside the leaves the project has
 
 	Recheck Recheck `yaml:"recheck"` // merge, pointer: whether the checks run again on a commit whose checks passed; read it with Rechecks
 

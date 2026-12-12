@@ -61,6 +61,7 @@ var aboutFields = map[string]string{
 	"returns":           "How many times a refusal may send the run back into the node of back_to: from 1 to 5, and 2 when the node sets back_to and not this.",
 	"from":              "What the node reads: on a publish node, the node whose output it publishes; on a tasks node, the node whose output is the plan; on an init node, the leaves file.",
 	"to":                "The folder of the project that the published files go to.",
+	"layout":            "Where a publish node's files go: docs, the default, or change, the change folder of the proposal the graph made.",
 	"leaves":            "The leaves file of the spec stage: a task may name one of its leaves as its layer, as well as a leaf the project has.",
 	"over":              "What the body runs for: on a foreach, always tasks, the ready tasks of the plan; on a fanout, the earlier agent node whose output holds the list.",
 	"nodes":             "The body of the node: the nodes a foreach runs for each task, or the scratch agent a fanout runs for each item and, after it, at most one review node.",
@@ -88,6 +89,7 @@ var aboutSources = map[string]string{
 	SourceScreens:      "The captured pictures of the screens of the task, for a loop and its reviewers.",
 	SourceEarlierUI:    "The screens and the components of the earlier UI designs of the project, for a scratch agent.",
 	SourceRealmRules:   "The rules of the realms of the run: for each realm its name, its version and the AGENTS.md of its template, for a scratch agent.",
+	SourceProject:      "A copy of the project's committed files, for a scratch agent to read.",
 	SourceAPIContract:  "The contract of the leaf that the task's leaf consumes, as the project records it, which Odin copies into the leaf for a loop and its reviewers.",
 
 	SourceScenarios:     "The feature files of the scenarios that the task names, and the ids of those that will run, for a loop and its reviewers.",
