@@ -200,17 +200,23 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   - `Scenarios.CheckAnswer(steps, operations)` is the check of the scenarios step's answer that Odin runs: given the
     web leaf's realm's step patterns and the binding contract's operation ids, it refuses what `Read(steps)` refuses,
     a step line no pattern matches, and an "I call" of an operation the contract lacks, at each line. Without either
-    list it returns `ErrAnswerCheckInputs`, the caller's mistake. Its cases are in `schema/testdata/scenarios/answer/`
-    (a contract, `ok` and `bad` fixtures, `reasons.json`), read with the corpus's `steps.txt`.
+    list (nil or empty) it returns `ErrAnswerCheckInputs`, the caller's mistake. It is `Scenarios.ReadAgainst(steps,
+    operations)` with both lists; `ReadAgainst` skips the rule of a list it is not given, and is the reference of
+    Gleipnir's port, which reads with the files the step's workspace holds. Its cases are in
+    `schema/testdata/scenarios/answer/` (a contract, `ok` and `bad` fixtures, a fixture's own `contract.yaml` when it
+    needs another, `reasons.json`), read with the corpus's `steps.txt`.
   - A loop part and a loop of the task's leaf take `scenarios: true` (`Loop.Scenarios`, `Node.Scenarios`): the loop
-    runs the scenarios that are due as its last rung. Computing them and running them are Odin's.
+    runs the scenarios that are due as its last rung, and declares the input `scenarios`, so its implementer sees what
+    it is checked on (`CheckTypes`); a loop may read them without running them. Computing them and running them are
+    Odin's.
   - The built-in source `scenarios` is the feature files of the scenarios the task names; like `screens`, only a loop
     and its reviewers declare it. The source `scenario_steps` is the step patterns file of the web leaf's realm; only an
     agent whose output is `ygg.scenarios/v1` declares it. The binding contract is no built-in source: a node reads it
     by the id of the contract node.
   - `pack.yaml` `scenarios` (`PackScenarios`): `check`, the command of the acceptance check that runs the scenarios,
-    and `steps`, the step patterns file, a regular file of the realm whose patterns are all of the subset
-    (`StepPatterns`). Only a realm with a leaf recipe and an acceptance stack sets it.
+    and `steps`, the step patterns file, a regular file under `devcontainer/checks/` (`ScenarioStepsDir`), where the
+    guardrails guard the checks, reached through no link, whose patterns are all of the subset (`StepPatterns`). Only a
+    realm with a leaf recipe and an acceptance stack sets it.
   - The implementer's `blocked` takes `contract: true` (`Blocked.Contract`): it finds the binding contract wrong, and
     the escalation is `contract-disputed`. The schema of every other output refuses it.
   - The soft approval point `scenarios` (`GateScenarios`) shows the scenarios beside the binding contract, before the

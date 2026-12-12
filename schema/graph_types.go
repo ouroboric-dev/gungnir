@@ -60,7 +60,8 @@ func BuiltinSources() []string {
 // source, and is listed once; a loop returns the implementation (ygg.implement/v1) and its reviewers the review
 // (ygg.review/v1); change, open_findings, check_results, screens, api_contract and scenarios are sources only for a loop and its reviewers, task only
 // inside a foreach body, record only for a node after the grade, realm_rules only for a scratch agent, and
-// scenario_steps only for an agent whose output is the scenarios (ygg.scenarios/v1); a reviews: node counts as an input; a publish node publishes a node with an
+// scenario_steps only for an agent whose output is the scenarios (ygg.scenarios/v1); a loop with scenarios: true
+// declares the input scenarios, so its implementer sees what it is checked on; a reviews: node counts as an input; a publish node publishes a node with an
 // output, a tasks node reads a plan (ygg.plan/v1), and a gate's deviation_from names a conformance
 // (ygg.conformance/v1). The node a gate re-runs declares rejection, and the node a back_to names declares
 // refusal, so the reason reaches the re-run. In a fanout whose body holds a review node, the review node declares
@@ -167,6 +168,9 @@ func (t *typeCheck) node(n Node, visible map[string]string, at place) error {
 		}
 		if err := t.inputs("node "+n.ID, input, n, visible, at); err != nil {
 			return err
+		}
+		if n.Scenarios && !slices.Contains(n.Input, SourceScenarios) {
+			return fmt.Errorf("node %s: scenarios: true runs the task's scenarios, so the loop declares the input %s, which its implementer reads", n.ID, SourceScenarios)
 		}
 		if n.When == WhenUIRealm && !slices.ContainsFunc(input, func(in string) bool { return visible[in] == string(ContractSpec) }) {
 			return fmt.Errorf("node %s: when: %s needs an input whose output is %s, which names the leaves", n.ID, WhenUIRealm, ContractSpec)

@@ -3,6 +3,7 @@ package schema
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -291,8 +292,29 @@ func (r *PackRecipe) checkContracts(file, dir string) error {
 	return nil
 }
 
+// ScenarioStepsDir is where a realm keeps its step patterns file: with its checks, which the guardrails guard
+// (YG-HV-01). A looser pattern weakens every scenario check, so the file changes only as a check does.
+const ScenarioStepsDir = "devcontainer/checks/"
+
+// regularUnlinked tells whether rel, a slash path inside dir, names a regular file that no link reaches: neither the
+// file nor a folder on its way is a symbolic link, so the file is where its path says.
+func regularUnlinked(dir, rel string) bool {
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	full := filepath.Join(root, filepath.FromSlash(rel))
+	real, err := filepath.EvalSymlinks(full)
+	if err != nil || real != full {
+		return false
+	}
+	st, err := os.Lstat(full)
+	return err == nil && st.Mode().IsRegular()
+}
+
 // checkScenarios checks the scenarios block: the realm has a leaf recipe and an acceptance stack, where the check runs,
-// and the step patterns file is a regular file of the realm whose every pattern is of the subset.
+// and the step patterns file is a regular file under ScenarioStepsDir, reached through no link, whose every pattern is
+// of the subset.
 func (p *Pack) checkScenarios(file, dir string) error {
 	s := p.Scenarios
 	if s == nil {
@@ -301,11 +323,11 @@ func (p *Pack) checkScenarios(file, dir string) error {
 	if p.Leaf == nil || p.Sandbox == nil || p.Sandbox.Acceptance == nil {
 		return fmt.Errorf("%s: scenarios belongs to a build realm that has a leaf recipe and an acceptance stack, where its check runs", file)
 	}
-	if !filepath.IsLocal(s.Steps) || filepath.ToSlash(s.Steps) != s.Steps {
-		return fmt.Errorf("%s: scenarios.steps %q must be a path inside the realm", file, s.Steps)
+	if !strings.HasPrefix(s.Steps, ScenarioStepsDir) || path.Clean(s.Steps) != s.Steps || !filepath.IsLocal(s.Steps) {
+		return fmt.Errorf("%s: scenarios.steps %q must be a path under %s of the realm, where the guarded checks are", file, s.Steps, ScenarioStepsDir)
 	}
-	if st, err := os.Lstat(filepath.Join(dir, s.Steps)); err != nil || !st.Mode().IsRegular() {
-		return fmt.Errorf("%s: scenarios.steps %q must be a regular file of the realm", file, s.Steps)
+	if !regularUnlinked(dir, s.Steps) {
+		return fmt.Errorf("%s: scenarios.steps %q must be a regular file of the realm, reached through no link", file, s.Steps)
 	}
 	if _, err := s.StepPatterns(dir); err != nil {
 		return fmt.Errorf("%s: scenarios.steps %q: %w", file, s.Steps, err)

@@ -27,11 +27,20 @@ func TestALeafLoopTakesScenarios(t *testing.T) {
 	if g, err := ParseGraph("graph.yaml", scenariosBody("input: [task], output: ygg.implement/v1")); err != nil || g.Nodes[3].Body[0].Scenarios {
 		t.Errorf("a loop with no scenarios key: %v", err)
 	}
+	// The loop's implementer sees what the loop is checked on: a loop that runs the scenarios declares them. A loop may
+	// read them without running them.
+	if _, err := ParseGraph("graph.yaml", scenariosBody("scenarios: true, input: [task], output: ygg.implement/v1")); err == nil ||
+		!strings.Contains(err.Error(), "node implement: scenarios: true runs the task's scenarios, so the loop declares the input scenarios, which its implementer reads") {
+		t.Errorf("a loop that runs the scenarios and does not read them: ParseGraph() = %v", err)
+	}
+	if _, err := ParseGraph("graph.yaml", scenariosBody("input: [task, scenarios], output: ygg.implement/v1")); err != nil {
+		t.Errorf("a loop that reads the scenarios and does not run them: ParseGraph() = %v", err)
+	}
 	refused := map[string][]byte{
 		"an agent": typed("  - { id: x, kind: agent, role: planner, prompt: x.md, scratch: true, scenarios: true, input: [brief], output: ygg.spec/v1 }\n"),
 		"a loop of a repo, outside a foreach": typed("  - { id: implement, kind: loop, repo: repos/app, role: implementer, prompt: i.md, checks: [vet], " +
 			"scenarios: true, input: [check_results], output: ygg.implement/v1 }\n"),
-		"a value that is not a boolean": scenariosBody("scenarios: yes please, input: [task], output: ygg.implement/v1"),
+		"a value that is not a boolean": scenariosBody("scenarios: yes please, input: [task, scenarios], output: ygg.implement/v1"),
 	}
 	for name, y := range refused {
 		if _, err := ParseGraph("graph.yaml", y); err == nil || !strings.Contains(err.Error(), "scenarios") {

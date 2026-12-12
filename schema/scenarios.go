@@ -85,11 +85,23 @@ func (s Scenarios) Check() error {
 // needs one id tag (@S01) that no other scenario has, and one level tag, @api or @browser. Other tags are kept. With
 // steps given, every step's text must match one of them; with none (nil), steps are not matched.
 func (s Scenarios) Read(steps []StepPattern) ([]Scenario, error) {
-	return s.read(steps, nil)
+	return s.ReadAgainst(steps, nil)
 }
 
-// read is Read; with operations given (not nil), a step that calls an operation not among them is refused too.
-func (s Scenarios) read(steps []StepPattern, operations []string) ([]Scenario, error) {
+// ReadAgainst is Read given either list, or both, of the scenarios step's checks: the step patterns, which every
+// step's text must match, and the binding contract's operation ids, which every "I call <operation>" step must name.
+// A list that is nil or empty is not given, and its rule is skipped. Each problem is at the line of its step, the
+// Background's included: `the step "<text>" matches no step pattern`, and `the step calls the operation <id>, which
+// is not in the binding contract: call one of <ids>`, the ids in the contract's order, at most 30 of them and then
+// "and <n> more". It is the reference of Gleipnir's port (CS-T09), which reads with the files the step's workspace
+// holds; CheckAnswer is ReadAgainst with both lists.
+func (s Scenarios) ReadAgainst(steps []StepPattern, operations []string) ([]Scenario, error) {
+	if len(steps) == 0 {
+		steps = nil
+	}
+	if len(operations) == 0 {
+		operations = nil
+	}
 	var out []Scenario
 	var problems []string
 	names := map[string]bool{}
@@ -465,10 +477,9 @@ var ErrAnswerCheckInputs = errors.New("the answer check of the scenarios needs t
 
 // CheckAnswer is the check of the scenarios step's answer that knows what its output's own check (Check) does not:
 // the step patterns of the web leaf's realm (its file, pack.yaml scenarios.steps) and the binding contract's operation
-// ids (APIContract.Operations). It refuses what Read(steps) refuses, a step line that matches no pattern among them,
-// and a step "I call <operation>" whose operation the contract lacks, at each line where it is, in one
-// *ValidationError. Without patterns or operations it returns ErrAnswerCheckInputs. A blocked answer is not read.
-// Odin runs it on the answer (change binding-contract-and-scenarios, CS-T16), and Gleipnir's ygg-submit follows it.
+// ids (APIContract.Operations). It is ReadAgainst with both lists, which must not be empty: without either it returns
+// ErrAnswerCheckInputs. A blocked answer is not read. Odin runs it on the answer (change
+// binding-contract-and-scenarios, CS-T16), and Gleipnir's ygg-submit follows ReadAgainst.
 func (s Scenarios) CheckAnswer(steps []StepPattern, operations []string) error {
 	if len(steps) == 0 || len(operations) == 0 {
 		return ErrAnswerCheckInputs
@@ -476,6 +487,6 @@ func (s Scenarios) CheckAnswer(steps []StepPattern, operations []string) error {
 	if s.Blocked != nil {
 		return nil
 	}
-	_, err := s.read(steps, operations)
+	_, err := s.ReadAgainst(steps, operations)
 	return err
 }
