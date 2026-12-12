@@ -172,10 +172,12 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   draft. `APIContract.Operations` returns the operations (`APIOperation`: id, method, path) in the document's order,
   or a `*ValidationError` at pointers under `/openapi` that refuses a text over `MaxAPIContractBytes` (1 MiB, in
   bytes) or that does not parse as one OpenAPI 3.1 document (`openapi` 3.1.x, `info`, `paths`), a path outside
-  `/api/`, a path item given as a `$ref` (the Go realm's authorisation rung cannot read one), no `GET /api/healthz`
-  (`HealthPath`), an operation with no `operationId`, with spaces around it, over `MaxOperationID` (200) characters,
-  other than an ASCII letter then ASCII letters and digits (the pattern of that rung) or with another's, and an error
-  answer (4xx, 5xx, `4XX` or `4xx`, and a `default` with content) whose body has no reason
+  `/api/`, a path item given as a `$ref` or holding a YAML merge key (the Go realm's authorisation rung cannot read
+  them), no `GET /api/healthz` (`HealthPath`), an operation with no `operationId`, with spaces around it, over
+  `MaxOperationID` (200) characters, other than an ASCII letter then ASCII letters and digits (the pattern of that
+  rung), with another's or apart from another's only by the case of its first letter (the rung would name one test
+  after both), an operation with no `responses`, a range key in lower case (`4xx`: the web realm's contract probe reads
+  only `4XX`), and an error answer (4xx, 5xx, `4XX`, and a `default` with content) whose body has no reason
   code: a required string property of the body, or of a required object property of it, whose values are listed with
   `enum` or `const`, as the API template's health route gives its 503. Local `$ref`s of an answer or a schema are
   followed, and an `allOf` is merged, each schema once, with every definition of a property; a `oneOf`
