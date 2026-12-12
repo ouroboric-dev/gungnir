@@ -1,0 +1,76 @@
+{
+  "scenarios": [
+    {
+      "file": "sign-up.feature",
+      "id": "S01",
+      "level": "api",
+      "operations": [
+        "signUp"
+      ],
+      "name": "The API refuses an email already in use, and says why",
+      "tags": [
+        "@api",
+        "@S01"
+      ],
+      "steps": [
+        {
+          "text": "I call \"signUp\" with:",
+          "doc_string": "{\"email\": \"ana+{run}@example.com\", \"password\": \"a-long-password\"}"
+        },
+        {
+          "text": "the answer is 201"
+        },
+        {
+          "text": "I call \"signUp\" with:",
+          "doc_string": "{\"email\": \"ana+{run}@example.com\", \"password\": \"another-password\"}"
+        },
+        {
+          "text": "the answer is 409 \"email_taken\""
+        }
+      ]
+    },
+    {
+      "file": "sign-up.feature",
+      "id": "S02",
+      "level": "browser",
+      "operations": [
+        "signUp"
+      ],
+      "name": "The sign-up form says the email is in use, and keeps it",
+      "tags": [
+        "@browser",
+        "@S02"
+      ],
+      "steps": [
+        {
+          "text": "I call \"signUp\" with:",
+          "doc_string": "{\"email\": \"ana+{run}@example.com\", \"password\": \"a-long-password\"}"
+        },
+        {
+          "text": "the answer is 201"
+        },
+        {
+          "text": "I open the home page"
+        },
+        {
+          "text": "I choose \"Sign up\""
+        },
+        {
+          "text": "I enter \"ana+{run}@example.com\" in \"Email\""
+        },
+        {
+          "text": "I enter \"a-long-password\" in \"Password\""
+        },
+        {
+          "text": "I choose \"Create an account\""
+        },
+        {
+          "text": "the page says \"Email already in use\""
+        },
+        {
+          "text": "\"Email\" still holds \"ana+{run}@example.com\""
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "scenarios": [
+    {
+      "file": "notes.feature",
+      "id": "S01",
+      "level": "api",
+      "operations": [
+        "addNote"
+      ],
+      "name": "A note holds three quotes",
+      "tags": [
+        "@api",
+        "@S01"
+      ],
+      "steps": [
+        {
+          "text": "I call \"addNote\" with:",
+          "doc_string": "Three quotes, escaped: \"\"\" and kept."
+        },
+        {
+          "text": "the answer is 201"
+        }
+      ]
+    }
+  ]
+}
