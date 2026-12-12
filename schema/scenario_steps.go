@@ -27,7 +27,8 @@ const (
 // stepUnquote is the library's transformer of a {string}: an escaped quote of either kind is the quote.
 var stepUnquote = strings.NewReplacer(`\"`, `"`, `\'`, `'`)
 
-// NewStepPattern reads a step pattern, or says why it is outside the subset.
+// NewStepPattern reads a step pattern, or says why it is outside the subset: the error is the reason alone, as the
+// corpus's expressions.json gives it.
 func NewStepPattern(expr string) (StepPattern, error) {
 	p := StepPattern{source: expr}
 	if expr == "" {
@@ -73,7 +74,7 @@ func NewStepPattern(expr string) (StepPattern, error) {
 			rest = rest[end+1:]
 		}
 		if problem != "" {
-			return p, fmt.Errorf("the step pattern %s: %s", expr, problem)
+			return p, errors.New(problem)
 		}
 	}
 	b.WriteString("$")
@@ -135,7 +136,7 @@ func ParseStepPatterns(text string) ([]StepPattern, error) {
 		}
 		p, err := NewStepPattern(line)
 		if err != nil {
-			return nil, fmt.Errorf("line %d: %w", i+1, err)
+			return nil, fmt.Errorf("line %d: the step pattern %s: %w", i+1, line, err)
 		}
 		out = append(out, p)
 	}

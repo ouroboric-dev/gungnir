@@ -11,8 +11,9 @@ import (
 // scenario in a task, name only those, have a task of webLeaf name each @browser scenario, and, in build order
 // (ReadyOrder), never put the last task that names a scenario before a task that builds an operation it calls: the
 // scenario runs from that task's loop on. A task builds the operations it lists (Operations), with a binding contract or
-// without. With WithContract too, a scenario may call only the binding contract's operations. A web leaf that is empty, or not one of CheckReady's leaves when they are given, is the run's mistake:
-// CheckReady then fails with ErrWebLeaf and no *ReadinessError. With no scenarios given, a task's scenarios are not read.
+// without. With WithContract too, a scenario may call only the binding contract's operations. A web leaf that is
+// empty, or not one of CheckReady's leaves when they are given, is the run's mistake: CheckReady then fails with
+// ErrWebLeaf and no *ReadinessError. With no scenarios given, a task's scenarios are not read.
 func WithScenarios(webLeaf string, scenarios []Scenario) ReadyOption {
 	return func(r *readyRun) { r.scenarios = &runScenarios{webLeaf: webLeaf, scenarios: scenarios} }
 }
@@ -45,6 +46,8 @@ func (b *runScenarios) problems(fs []Feature, contract *boundContract) []Problem
 			case listed[id] == 2:
 				ps = append(ps, Problem{f.ID, fmt.Sprintf("lists the scenario %s twice: list it once", id)})
 			case listed[id] > 2:
+			case len(ids) == 0:
+				ps = append(ps, Problem{f.ID, fmt.Sprintf("the scenario %s is not one of the scenarios: the run has no scenario, so leave the field out", id)})
 			case !slices.Contains(ids, id):
 				ps = append(ps, Problem{f.ID, fmt.Sprintf("the scenario %s is not one of the scenarios: use one of %s", id, listIDs(ids))})
 			default:
@@ -73,8 +76,8 @@ func (b *runScenarios) problems(fs []Feature, contract *boundContract) []Problem
 		}
 	}
 	for _, s := range b.scenarios {
-		for _, op := range s.Operations {
-			if contract != nil && !slices.Contains(contractIDs, op) {
+		for i, op := range s.Operations {
+			if contract != nil && !slices.Contains(contractIDs, op) && !slices.Contains(s.Operations[:i], op) {
 				ps = append(ps, Problem{"plan", fmt.Sprintf("the scenario %s calls the operation %s, which is not in the binding contract: call one of %s, or change the scenario",
 					s.ID, op, listIDs(contractIDs))})
 			}

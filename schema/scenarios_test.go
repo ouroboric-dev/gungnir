@@ -162,7 +162,7 @@ func TestTheStepPatternsMatchTheirCorpus(t *testing.T) {
 		}
 	}
 	for _, r := range c.Refused {
-		if _, err := NewStepPattern(r.Pattern); err == nil || !strings.Contains(err.Error(), r.Reason) {
+		if _, err := NewStepPattern(r.Pattern); err == nil || err.Error() != r.Reason {
 			t.Errorf("NewStepPattern(%q) = %v; want %q", r.Pattern, err, r.Reason)
 		}
 	}
@@ -173,7 +173,8 @@ func TestTheStepPatternsFileSkipsCommentsAndNamesTheLineItRefuses(t *testing.T) 
 	if err != nil || len(ps) != 2 || ps[0].String() != "I open the home page" {
 		t.Fatalf("ParseStepPatterns() = %v, %v; want the two patterns, trimmed", ps, err)
 	}
-	if _, err := ParseStepPatterns("I open the home page\nI choose (the) {string}\n"); err == nil || !strings.Contains(err.Error(), "line 2: ") {
+	const want = "line 2: the step pattern I choose (the) {string}: ( ) optional text is outside the step pattern subset"
+	if _, err := ParseStepPatterns("I open the home page\nI choose (the) {string}\n"); err == nil || err.Error() != want {
 		t.Errorf("ParseStepPatterns() = %v; want the refusal at line 2", err)
 	}
 	if ps, err := ParseStepPatterns("# nothing\n"); err == nil {

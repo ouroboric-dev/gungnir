@@ -291,7 +291,8 @@ func (r *gherkinReader) walk() {
 			}
 		case state == description:
 		default:
-			r.stop(n, "the line is not a step, a tag, a comment or a keyword of the subset")
+			r.otherLine(n, trimmed, state == background && len(r.background) == 0 ||
+				state == scenario && len(r.scenarios[len(r.scenarios)-1].Steps) == 0)
 		}
 	}
 	if withAt > 0 {
@@ -301,6 +302,30 @@ func (r *gherkinReader) walk() {
 		r.stop(tagsAt, "the tags are not right above a Scenario")
 	}
 	r.endScenario()
+}
+
+// otherLine refuses a line under a Scenario or a Background that is not a step. Gherkin reads one before the first step
+// as a description, so each kind is refused by name: a step keyword in another case or followed by a tab, and a
+// description. Gherkin refuses one after a step.
+func (r *gherkinReader) otherLine(n int, trimmed string, beforeSteps bool) {
+	word, rest, _ := strings.Cut(trimmed, " ")
+	for _, k := range gherkinStepKeywords {
+		k = strings.TrimSuffix(k, " ")
+		if kw, _, tab := strings.Cut(word, "\t"); strings.EqualFold(kw, k) {
+			switch {
+			case kw != k:
+				r.stop(n, "the step keyword %s is outside the subset: write %s", kw, k)
+			case tab:
+				r.stop(n, "a tab after the step keyword %s is outside the subset: write one space", k)
+			case rest == "":
+				r.stop(n, "the step has no text")
+			}
+		}
+	}
+	if beforeSteps {
+		r.stop(n, "a description under a Scenario or a Background is outside the subset: write steps only")
+	}
+	r.stop(n, "the line is not a step, a tag, a comment or a keyword of the subset")
 }
 
 // gherkinStep returns the text of a step line, with its keyword and the space around it taken away.

@@ -150,3 +150,36 @@ func TestWithNoBindingContractAScenariosCallsAreNotLookedUp(t *testing.T) {
 		t.Errorf("CheckReady() with no binding contract = %v; want nothing new refused", err)
 	}
 }
+
+// Build order, not the plan's order, says which task names a scenario last: a web task listed first that depends on
+// the task that builds what its scenario calls comes after it.
+func TestTheLastNamingTaskIsLastInBuildOrder(t *testing.T) {
+	fs := []Feature{ready("v-T001", "repos/web", "v-T002"), ready("v-T002", "repos/api")}
+	fs[0].Scenarios = []string{"S01"}
+	fs[1].Operations = []string{"getVersion"}
+	scenarios := []Scenario{{ID: "S01", Level: LevelBrowser, Operations: []string{"getVersion"}}}
+	if err := CheckReady(fs, boundLeaves, WithScenarios("repos/web", scenarios)); err != nil {
+		t.Errorf("CheckReady() = %v; v-T001 comes after v-T002 in build order", err)
+	}
+}
+
+// With no scenario at all, a task's scenario id says so, not an empty list of ids.
+func TestATaskNamesAScenarioOfARunWithNone(t *testing.T) {
+	fs := scenarioPlan()[:1]
+	err := CheckReady(fs, boundLeaves, WithScenarios("repos/web", nil))
+	var re *ReadinessError
+	want := []Problem{{"s-T001", "the scenario S01 is not one of the scenarios: the run has no scenario, so leave the field out"}}
+	if !errors.As(err, &re) || !slices.Equal(re.Problems, want) {
+		t.Errorf("CheckReady() = %v; want %+v", err, want)
+	}
+}
+
+// An operation a scenario calls twice outside the binding contract is one problem.
+func TestAScenarioCallingAnUnknownOperationTwiceIsOneProblem(t *testing.T) {
+	scenarios := []Scenario{{ID: "S01", Level: LevelAPI, Operations: []string{"getVersion", "logIn", "logIn"}}, boundScenarios[1]}
+	err := CheckReady(scenarioPlan(), boundLeaves, WithContract("repos/api", boundOps), WithScenarios("repos/web", scenarios))
+	var re *ReadinessError
+	if !errors.As(err, &re) || len(re.Problems) != 1 {
+		t.Errorf("CheckReady() = %v; want one problem", err)
+	}
+}
