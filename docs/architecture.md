@@ -196,6 +196,16 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   match one; `Scenarios.Check`, which a step's `check` and `submit` run, reads with none. The shared corpus
   `schema/testdata/scenarios/` holds the fixtures, the expected pickles, the step patterns and their matches, for
   Gleipnir's port of the reader and the web realm's runner.
+- The change contracts (change change-graph, CG-T01, spec §3.5): `ygg.proposal/v1` (`Proposal`) is the proposal step's
+  answer: `title`, `slug` (`^[a-z0-9][a-z0-9-]{0,59}$`), `why`, `changes`, `unchanged`, `leaves` and `success` (each at
+  least one), `risks`, and `decisions` and `open_questions` in the shapes of `ygg.design/v1`. `ygg.delta/v1` (`Delta`)
+  is the change-spec step's answer: `requirements` (`Requirement`: `id` `R1`..`R999`, `kind` `added`, `modified` or
+  `removed`, `where`, `text`, `was`, `why`) and `leaves`. The schema holds which kind has which field: `added` has
+  `text` and no `was`; `modified` has `text` and `was`; `removed` has `was` and `why` and no `text`. `Proposal.Check`
+  refuses a leaf named twice; `Delta.Check` refuses a requirement id or a leaf named twice, and a leaf that is absolute,
+  `.`, or holds `..`. With `blocked` set, the content fields may be empty, as in `ygg.design/v1`. The shared corpus
+  `schema/testdata/changes/{ok,bad}/<kind>.<case>.json`, with the reasons `<kind>-bad.<case>` in
+  `schema/testdata/reasons.json`, is for Gleipnir's session tool, which must refuse each bad case with the same reason.
 - The loop, the realm and the stop of the scenarios (change binding-contract-and-scenarios, CS-T11):
   - `Scenarios.CheckAnswer(steps, operations)` is the check of the scenarios step's answer that Odin runs: given the
     web leaf's realm's step patterns and the binding contract's operation ids, it refuses what `Read(steps)` refuses,
