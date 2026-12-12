@@ -229,8 +229,9 @@
           "maxLength": 65536
         },
         "operations": {
-          "description": "The operationIds of the binding contract that the task builds, each once. Only a task of the leaf that owns the contract lists them; leave the field out when the run has no binding contract.",
+          "description": "The operationIds of the binding contract that the task builds, each once. Only a task of the leaf that owns the contract lists them; leave the field out when the task builds none or the run has no binding contract.",
           "type": "array",
+          "minItems": 1,
           "maxItems": 100,
           "uniqueItems": true,
           "items": {

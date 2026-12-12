@@ -48,15 +48,17 @@ func TestTheBindingContractRefusesEachWrongPlan(t *testing.T) {
 		want string
 	}{
 		{"an operation no task builds", func(fs []Feature) []Feature { fs[1].Operations = nil; return fs },
-			"plan", "no task builds the operation signUp (POST /api/auth/signup) of the binding contract"},
+			"plan", "no task builds the operation signUp (POST /api/auth/signup) of the binding contract: list it in the operations of one task of repos/api"},
 		{"an operation two tasks build", func(fs []Feature) []Feature { fs[1].Operations = []string{"signUp", "getVersion"}; return fs },
-			"s-T002", "the operation getVersion is built by s-T001 too: one task builds each operation"},
+			"s-T002", "the operation getVersion is built by s-T001 too: one task builds each operation, so list it once"},
 		{"an operation one task lists twice", func(fs []Feature) []Feature { fs[1].Operations = []string{"signUp", "signUp"}; return fs },
-			"s-T002", "lists the operation signUp twice"},
+			"s-T002", "lists the operation signUp twice: list it once"},
+		{"an operation one task lists three times", func(fs []Feature) []Feature { fs[1].Operations = []string{"signUp", "signUp", "signUp"}; return fs },
+			"s-T002", "lists the operation signUp twice: list it once"},
 		{"an id the contract lacks", func(fs []Feature) []Feature { fs[1].Operations = []string{"signUp", "logIn"}; return fs },
-			"s-T002", "the operation logIn is not in the binding contract (getHealth, getVersion, signUp)"},
+			"s-T002", "the operation logIn is not in the binding contract: use one of getVersion, signUp"},
 		{"operations outside the leaf that owns the contract", func(fs []Feature) []Feature { fs[2].Operations = []string{"getVersion"}; return fs },
-			"s-T003", "lists operations, but its layer repos/web does not own the binding contract: only a task of repos/api builds operations"},
+			"s-T003", "lists operations getVersion, but its layer repos/web does not own the binding contract: move them to a task of repos/api, or leave the field out"},
 		{"the health route, which the template builds", func(fs []Feature) []Feature { fs[0].Operations = []string{"getVersion", "getHealth"}; return fs },
 			"s-T001", "the operation getHealth is the template's health route (GET /api/healthz), which the leaf already has: leave it out"},
 	}
@@ -90,6 +92,73 @@ func TestTheBindingContractListsEveryProblem(t *testing.T) {
 	}
 	if want := []string{"s-T001", "s-T003", "plan"}; !slices.Equal(tasks, want) {
 		t.Errorf("problems = %+v; want one of each task in the plan's order, then getVersion that no task builds", re.Problems)
+	}
+}
+
+// A task outside the owning leaf is refused once, naming its ids, and an id only it lists is built by no task.
+func TestATaskOutsideTheLeafBuildsNothing(t *testing.T) {
+	fs := boundPlan()
+	fs[1].Operations = nil
+	fs[2].Operations = []string{"signUp", "getVersion"}
+	err := CheckReady(fs, boundLeaves, WithContract("repos/api", boundOps))
+	var re *ReadinessError
+	if !errors.As(err, &re) {
+		t.Fatalf("CheckReady() = %v", err)
+	}
+	want := []Problem{
+		{"s-T003", "lists operations signUp, getVersion, but its layer repos/web does not own the binding contract: move them to a task of repos/api, or leave the field out"},
+		{"plan", "no task builds the operation signUp (POST /api/auth/signup) of the binding contract: list it in the operations of one task of repos/api"},
+	}
+	if !slices.Equal(re.Problems, want) {
+		t.Errorf("problems = %+v; want %+v", re.Problems, want)
+	}
+}
+
+// A leaf Odin got wrong is Odin's failure, never the planner's: it is a plain error, and no task is blamed.
+func TestAWrongContractLeafIsNotThePlannersProblem(t *testing.T) {
+	for name, c := range map[string]struct {
+		leaf   string
+		leaves []string
+	}{
+		"no leaf":                        {"", boundLeaves},
+		"no leaf and no leaf list":       {"", nil},
+		"a leaf that is not a project's": {"repos/server", boundLeaves},
+	} {
+		err := CheckReady(boundPlan(), c.leaves, WithContract(c.leaf, boundOps))
+		var re *ReadinessError
+		if !errors.Is(err, ErrContractLeaf) || errors.As(err, &re) {
+			t.Errorf("%s: CheckReady() = %v; want ErrContractLeaf and no ReadinessError", name, err)
+		}
+	}
+	if err := CheckReady(boundPlan(), nil, WithContract("repos/api", boundOps)); err != nil {
+		t.Errorf("with no leaf list, the contract's leaf is not looked up: %v", err)
+	}
+}
+
+// The plan's schema lets a task list any operationId that a contract may hold.
+func TestAPlanListsAnOperationIdOfTheMost(t *testing.T) {
+	data, err := os.ReadFile("plan.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Defs struct {
+			Task struct {
+				Properties struct {
+					Operations struct {
+						Items struct {
+							MaxLength int `json:"maxLength"`
+						} `json:"items"`
+					} `json:"operations"`
+				} `json:"properties"`
+			} `json:"task"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(data, &s); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Defs.Task.Properties.Operations.Items.MaxLength; got != MaxOperationID {
+		t.Errorf("an operations entry holds at most %d characters; want MaxOperationID, %d", got, MaxOperationID)
 	}
 }
 

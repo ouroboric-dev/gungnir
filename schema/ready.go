@@ -48,6 +48,9 @@ func CheckReady(fs []Feature, leaves []string, opts ...ReadyOption) error {
 	for _, o := range opts {
 		o(&given)
 	}
+	if c := given.contract; c != nil && (c.leaf == "" || leaves != nil && !slices.Contains(leaves, c.leaf)) {
+		return fmt.Errorf("%w: %q is not a leaf of this project (%s)", ErrContractLeaf, c.leaf, strings.Join(leaves, ", "))
+	}
 	var ps []Problem
 	add := func(f Feature, format string, a ...any) { ps = append(ps, Problem{f.ID, fmt.Sprintf(format, a...)}) }
 	byID := map[string]Feature{}
@@ -122,10 +125,16 @@ type readyRun struct{ contract *boundContract }
 // WithContract gives readiness the run's binding contract (change binding-contract-and-scenarios): ops are its
 // operations, as APIContract.Operations returns them, and leaf is the path in the project of the leaf that owns it,
 // as a task's layer names it. The plan must then build each operation once, in that leaf, except the API template's
-// health route (GET HealthPath), which the leaf has from its template: it counts as built, and no task lists it.
+// health route (GET HealthPath), which the leaf has from its template: it counts as built, and no task lists it. A
+// leaf that is empty, or not one of CheckReady's leaves when they are given, is the run's mistake, not the planner's:
+// CheckReady then fails with ErrContractLeaf and no *ReadinessError.
 func WithContract(leaf string, ops []APIOperation) ReadyOption {
 	return func(r *readyRun) { r.contract = &boundContract{leaf: leaf, ops: ops} }
 }
+
+// ErrContractLeaf is CheckReady's error when the binding contract's leaf is empty or not a leaf of the project: the
+// run's own failure, never the planner's.
+var ErrContractLeaf = errors.New("the binding contract's leaf is wrong")
 
 // boundContract is a binding contract as readiness reads it.
 type boundContract struct {
@@ -138,18 +147,17 @@ const maxListedOperations = 30
 
 // problems refuses, of the tasks' operations: one outside the leaf that owns the contract, one a task lists twice,
 // one the contract lacks, the health route, and one that another task builds too; and, of the contract, an operation
-// that no task builds. A task outside the leaf is refused once, and its operations count as built by no task.
+// that no task builds. A task outside the leaf is refused once, and its operations count as built by no task. Each
+// problem says what to do, since it goes back to the planner.
 func (c *boundContract) problems(fs []Feature) []Problem {
 	var ps []Problem
 	byID := map[string]APIOperation{}
-	var ids []string
+	var buildable []string
 	for _, o := range c.ops {
 		byID[o.ID] = o
-		ids = append(ids, o.ID)
-	}
-	known := strings.Join(ids[:min(len(ids), maxListedOperations)], ", ")
-	if len(ids) > maxListedOperations {
-		known += fmt.Sprintf(" and %d more", len(ids)-maxListedOperations)
+		if !isHealth(o) {
+			buildable = append(buildable, o.ID)
+		}
 	}
 	builder := map[string]string{}
 	for _, f := range fs {
@@ -157,33 +165,46 @@ func (c *boundContract) problems(fs []Feature) []Problem {
 			continue
 		}
 		if f.Layer != c.leaf {
-			ps = append(ps, Problem{f.ID, fmt.Sprintf("lists operations, but its layer %s does not own the binding contract: only a task of %s builds operations", f.Layer, c.leaf)})
+			ps = append(ps, Problem{f.ID, fmt.Sprintf("lists operations %s, but its layer %s does not own the binding contract: move them to a task of %s, or leave the field out",
+				listIDs(f.Operations), f.Layer, c.leaf)})
 			continue
 		}
-		listed := map[string]bool{}
+		listed := map[string]int{}
 		for _, id := range f.Operations {
-			op, ok := byID[id]
-			switch {
-			case listed[id]:
-				ps = append(ps, Problem{f.ID, fmt.Sprintf("lists the operation %s twice", id)})
+			if listed[id]++; listed[id] > 1 {
+				if listed[id] == 2 {
+					ps = append(ps, Problem{f.ID, fmt.Sprintf("lists the operation %s twice: list it once", id)})
+				}
+				continue
+			}
+			switch op, ok := byID[id]; {
 			case !ok:
-				ps = append(ps, Problem{f.ID, fmt.Sprintf("the operation %s is not in the binding contract (%s)", id, known)})
+				ps = append(ps, Problem{f.ID, fmt.Sprintf("the operation %s is not in the binding contract: use one of %s", id, listIDs(buildable))})
 			case isHealth(op):
 				ps = append(ps, Problem{f.ID, fmt.Sprintf("the operation %s is the template's health route (GET %s), which the leaf already has: leave it out", id, HealthPath)})
 			case builder[id] != "":
-				ps = append(ps, Problem{f.ID, fmt.Sprintf("the operation %s is built by %s too: one task builds each operation", id, builder[id])})
+				ps = append(ps, Problem{f.ID, fmt.Sprintf("the operation %s is built by %s too: one task builds each operation, so list it once", id, builder[id])})
 			default:
 				builder[id] = f.ID
 			}
-			listed[id] = true
 		}
 	}
 	for _, o := range c.ops {
 		if builder[o.ID] == "" && !isHealth(o) {
-			ps = append(ps, Problem{"plan", fmt.Sprintf("no task builds the operation %s (%s %s) of the binding contract", o.ID, o.Method, o.Path)})
+			ps = append(ps, Problem{"plan", fmt.Sprintf("no task builds the operation %s (%s %s) of the binding contract: list it in the operations of one task of %s",
+				o.ID, o.Method, o.Path, c.leaf)})
 		}
 	}
 	return ps
+}
+
+// listIDs joins ids with commas, at most maxListedOperations of them: a problem goes back into a prompt.
+func listIDs(ids []string) string {
+	s := strings.Join(ids[:min(len(ids), maxListedOperations)], ", ")
+	if len(ids) > maxListedOperations {
+		s += fmt.Sprintf(" and %d more", len(ids)-maxListedOperations)
+	}
+	return s
 }
 
 // isHealth tells whether o is the API template's health route.

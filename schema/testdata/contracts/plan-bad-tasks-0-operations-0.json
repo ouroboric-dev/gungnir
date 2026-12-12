@@ -1,0 +1,41 @@
+{
+  "title": "Example Studio",
+  "slug": "example-studio",
+  "goal": "Example Studio shows its version.",
+  "decisions": [],
+  "risks": [],
+  "tasks": [
+    {
+      "id": "example-studio-T001",
+      "title": "Show the version",
+      "criteria": [
+        "GET /api/version answers 200 with the version.",
+        "The answer names the build."
+      ],
+      "named_test": "api/version_test.go:TestVersion",
+      "layer": "repos/api",
+      "size": "S",
+      "depends_on": [],
+      "text": "Serve GET /api/version as the binding contract says.",
+      "operations": [
+        "",
+        "getVersion"
+      ]
+    },
+    {
+      "id": "example-studio-T002",
+      "title": "The version page",
+      "criteria": [
+        "The page shows the version.",
+        "The page says so when the API does not answer."
+      ],
+      "named_test": "web/src/version.test.tsx:shows the version",
+      "layer": "repos/web",
+      "size": "S",
+      "depends_on": [
+        "example-studio-T001"
+      ],
+      "text": "Show the answer of GET /api/version on the home page."
+    }
+  ]
+}
