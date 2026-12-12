@@ -1,0 +1,12 @@
+# The step patterns of the scenarios corpus: the factory's generic steps, one Cucumber Expression per line.
+# A pattern holds literal text, {string} and {int} only. Blank lines and lines that start with # are skipped.
+I open the home page
+I choose {string}
+I enter {string} in {string}
+the page says {string}
+{string} still holds {string}
+I call {string}
+I call {string} with:
+the answer is {int}
+the answer is {int} {string}
+I keep {string} as {string}

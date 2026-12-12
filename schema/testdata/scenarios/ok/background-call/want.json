@@ -1,0 +1,58 @@
+{
+  "scenarios": [
+    {
+      "file": "version.feature",
+      "id": "S01",
+      "level": "api",
+      "operations": [
+        "getVersion"
+      ],
+      "name": "The API names its version",
+      "tags": [
+        "@api",
+        "@S01"
+      ],
+      "steps": [
+        {
+          "text": "I call \"getVersion\""
+        },
+        {
+          "text": "the answer is 200"
+        },
+        {
+          "text": "I keep \"version\" as \"v\""
+        },
+        {
+          "text": "the answer is 200"
+        }
+      ]
+    },
+    {
+      "file": "version.feature",
+      "id": "S02",
+      "level": "browser",
+      "operations": [
+        "getVersion"
+      ],
+      "name": "The home page shows the version",
+      "tags": [
+        "@browser",
+        "@S02"
+      ],
+      "steps": [
+        {
+          "text": "I call \"getVersion\""
+        },
+        {
+          "text": "the answer is 200"
+        },
+        {
+          "text": "I open the home page"
+        },
+        {
+          "text": "the page says \"Version\""
+        }
+      ]
+    }
+  ]
+}

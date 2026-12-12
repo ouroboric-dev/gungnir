@@ -1,0 +1,26 @@
+{
+  "scenarios": [
+    {
+      "file": "settings.feature",
+      "id": "S01",
+      "level": "api",
+      "operations": [
+        "updateSettings"
+      ],
+      "name": "The body keeps its own indentation",
+      "tags": [
+        "@api",
+        "@S01"
+      ],
+      "steps": [
+        {
+          "text": "I call \"updateSettings\" with:",
+          "doc_string": "{\n  \"theme\": \"dark\",\n\n  \"tags\": [\"a\", \"b\"]\n}\n}"
+        },
+        {
+          "text": "the answer is 200"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "scenarios": [
+    {
+      "file": "a-home.feature",
+      "id": "S01",
+      "level": "browser",
+      "operations": [],
+      "name": "The home page opens",
+      "tags": [
+        "@browser",
+        "@S01",
+        "@smoke"
+      ],
+      "steps": [
+        {
+          "text": "I open the home page"
+        },
+        {
+          "text": "the page says 'Welcome'"
+        },
+        {
+          "text": "the page says 'Example Studio'"
+        }
+      ]
+    },
+    {
+      "file": "b-version.feature",
+      "id": "S02",
+      "level": "api",
+      "operations": [
+        "getVersion"
+      ],
+      "name": "The API answers with its version",
+      "tags": [
+        "@S02",
+        "@api"
+      ],
+      "steps": [
+        {
+          "text": "I call 'getVersion'"
+        },
+        {
+          "text": "the answer is 200"
+        },
+        {
+          "text": "I keep \"version\" as \"v\""
+        }
+      ]
+    }
+  ]
+}

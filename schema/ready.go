@@ -39,7 +39,8 @@ func (e *ReadinessError) Error() string {
 // given, an OpenAPI document), and dependencies that are tasks of the plan,
 // without a ring; and no two ids are the same node id. leaves, when given, are the paths a layer may
 // name: nil leaves are not looked up, and an empty list, which Odin gives for a project with no leaf (planLeaves),
-// means that no leaf is valid. With WithContract, the plan also builds the binding contract (boundContract.problems). The error is a
+// means that no leaf is valid. With WithContract, the plan also builds the binding contract (boundContract.problems), and
+// with WithScenarios, it names the scenarios (runScenarios.problems). The error is a
 // *ReadinessError that lists everything, not the first problem.
 func CheckReady(fs []Feature, leaves []string, opts ...ReadyOption) error {
 	if len(fs) == 0 {
@@ -51,6 +52,9 @@ func CheckReady(fs []Feature, leaves []string, opts ...ReadyOption) error {
 	}
 	if c := given.contract; c != nil && (c.leaf == "" || leaves != nil && !slices.Contains(leaves, c.leaf)) {
 		return fmt.Errorf("%w: %q is not a leaf of this project (%s)", ErrContractLeaf, c.leaf, strings.Join(leaves, ", "))
+	}
+	if s := given.scenarios; s != nil && (s.webLeaf == "" || leaves != nil && !slices.Contains(leaves, s.webLeaf)) {
+		return fmt.Errorf("%w: %q is not a leaf of this project (%s)", ErrWebLeaf, s.webLeaf, strings.Join(leaves, ", "))
 	}
 	var ps []Problem
 	add := func(f Feature, format string, a ...any) { ps = append(ps, Problem{f.ID, fmt.Sprintf(format, a...)}) }
@@ -107,6 +111,9 @@ func CheckReady(fs []Feature, leaves []string, opts ...ReadyOption) error {
 	if given.contract != nil {
 		ps = append(ps, given.contract.problems(fs)...)
 	}
+	if given.scenarios != nil {
+		ps = append(ps, given.scenarios.problems(fs, given.contract)...)
+	}
 	if len(ps) == 0 {
 		if _, err := ReadyOrder(fs); err != nil {
 			ps = append(ps, Problem{"plan", err.Error()})
@@ -121,7 +128,10 @@ func CheckReady(fs []Feature, leaves []string, opts ...ReadyOption) error {
 // ReadyOption gives readiness what the run holds beside the plan. With none, CheckReady reads the plan alone.
 type ReadyOption func(*readyRun)
 
-type readyRun struct{ contract *boundContract }
+type readyRun struct {
+	contract  *boundContract
+	scenarios *runScenarios
+}
 
 // WithContract gives readiness the run's binding contract (change binding-contract-and-scenarios): ops are its
 // operations, as APIContract.Operations returns them, and leaf is the path in the project of the leaf that owns it,

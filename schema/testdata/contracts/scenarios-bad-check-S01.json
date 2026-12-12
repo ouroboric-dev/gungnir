@@ -1,0 +1,12 @@
+{
+  "files": [
+    {
+      "name": "home.feature",
+      "text": "Feature: The home page\n\n  @browser @S01\n  Scenario: The home page opens\n    When I open the home page\n"
+    },
+    {
+      "name": "version.feature",
+      "text": "Feature: The version\n\n  @api @S01\n  Scenario: The API names its version\n    When I call \"getVersion\"\n"
+    }
+  ]
+}

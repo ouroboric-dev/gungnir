@@ -1,0 +1,12 @@
+{
+  "files": [
+    {
+      "name": "version.feature",
+      "text": "Feature: The version\n\n  @api @S01\n  Scenario: The API names its version\n    When I call \"getVersion\"\n"
+    },
+    {
+      "name": "version.feature",
+      "text": "Feature: The version\n\n  @api @S02\n  Scenario: The API answers\n    When I call \"getVersion\"\n"
+    }
+  ]
+}

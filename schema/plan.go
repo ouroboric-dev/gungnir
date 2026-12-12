@@ -32,6 +32,9 @@ type PlanTask struct {
 	// Operations are the operationIds of the binding contract the task builds, each once. The field is optional: a
 	// plan with no binding contract leaves it out, and readiness reads it only when the run has one.
 	Operations []string `json:"operations,omitzero"`
+	// Scenarios are the ids of the scenarios the task unblocks (S01): a scenario runs from the loop of the last task
+	// that names it. The field is optional, and readiness reads it only when the run has scenarios.
+	Scenarios []string `json:"scenarios,omitzero"`
 }
 
 // MaxViews is the most views one task lists.
@@ -59,6 +62,7 @@ func FeaturesFromPlan(p Plan) []Feature {
 		out = append(out, Feature{
 			ID: t.ID, Title: t.Title, Criteria: t.Criteria, Test: t.NamedTest, Layer: t.Layer, Size: t.Size,
 			DependsOn: t.DependsOn, Text: t.Text, Contract: t.Contract, Screens: t.Screens, Operations: t.Operations,
+			Scenarios: t.Scenarios,
 		})
 	}
 	return out

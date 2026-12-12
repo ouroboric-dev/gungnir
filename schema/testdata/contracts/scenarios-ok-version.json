@@ -1,0 +1,11 @@
+{
+  "files": [
+    {
+      "name": "version.feature",
+      "text": "Feature: The version\n\n  @api @S01\n  Scenario: The API names its version\n    When I call \"getVersion\"\n    Then the answer is 200\n\n  @browser @S02\n  Scenario: The home page shows the version\n    When I open the home page\n    Then the page says \"Version\"\n"
+    }
+  ],
+  "notes": [
+    "One scenario for each level."
+  ]
+}

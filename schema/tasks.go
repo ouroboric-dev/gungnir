@@ -23,6 +23,9 @@ type Feature struct {
 	// Operations are the operationIds of the binding contract the task builds (change binding-contract-and-scenarios).
 	// Readiness reads them only when the run has a binding contract (WithContract).
 	Operations []string `json:"operations,omitzero"`
+	// Scenarios are the ids of the scenarios the task unblocks (change binding-contract-and-scenarios). Readiness reads
+	// them only when the run has scenarios (WithScenarios).
+	Scenarios []string `json:"scenarios,omitzero"`
 }
 
 // Task sizes of the Definition of Ready.
