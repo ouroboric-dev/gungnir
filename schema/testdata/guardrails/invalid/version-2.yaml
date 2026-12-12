@@ -1,0 +1,4 @@
+version: 2
+guarded:
+  - path: a.go
+    why: x

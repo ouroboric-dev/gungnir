@@ -1,0 +1,2 @@
+guarded: [standards/**]
+mode: strict

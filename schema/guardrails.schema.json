@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/guardrails.schema.json",
+  "title": "guardrails.yaml",
+  "description": "A repo's guarded paths: a change to one stops at guardrail-change. Glob dialect: segments split on /; * ? and [...] match within one segment as path.Match does; a segment that is exactly ** matches zero or more segments; {a,b,c} inside a segment means any of the alternatives, not nested; { and } are plain characters inside [...], and there are no \\ escapes. A ** inside a longer segment is refused. No leading /, no ./, no .., no empty segment. A pattern with no wildcard matches that exact path, which may be a submodule. Globs match paths relative to the repo root. The Go parser also checks every glob and every tests regexp.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "guarded"],
+  "properties": {
+    "version": { "const": 1 },
+    "guarded": {
+      "type": "array",
+      "description": "guarded paths, in order; the first entry whose glob matches names the why",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "why"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "description": "a glob of the dialect above" },
+          "why": { "type": "string", "minLength": 1, "description": "shown to the person who approves a change to the path" }
+        }
+      }
+    },
+    "suite": {
+      "type": "array",
+      "description": "the security suite, which must not shrink (spec 15.4)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "tests"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "description": "a glob of the dialect above, naming the test files" },
+          "tests": { "type": "string", "minLength": 1, "description": "a Go regexp matching the names of the tests that count" }
+        }
+      }
+    }
+  }
+}

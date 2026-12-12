@@ -1,0 +1,6 @@
+version: 1
+guarded:
+  - path: a.go
+    why: x
+suite:
+  - path: a_test.go
