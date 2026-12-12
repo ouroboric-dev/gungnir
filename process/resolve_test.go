@@ -3,6 +3,7 @@ package process
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -476,5 +477,59 @@ func TestResolveIsDeterministic(t *testing.T) {
 		if !equal(again.Files, first.Files) || !equal(again.Record, first.Record) {
 			t.Fatalf("Files or Record differ:\n%+v\n%+v", first.Record, again.Record)
 		}
+	}
+}
+
+// designed is jormungandr with an implement loop that reads a ui-design, and so do two of its three reviewers.
+var designed = jormungandr.with(tree{
+	"loops/implement/loop.yaml": strings.NewReplacer(
+		"input: [task, open_findings,", "input: [task, ui-design, open_findings,",
+		"  - { id: quality, step: jormungandr/quality }\n", "  - { id: quality, step: jormungandr/quality }\n  - { id: simplicity, step: jormungandr/simplicity }\n",
+	).Replace(jormungandr["loops/implement/loop.yaml"]),
+	"steps/spec-compliance/step.yaml": strings.Replace(jormungandr["steps/spec-compliance/step.yaml"], "[task, change,", "[task, ui-design, change,", 1),
+	"steps/quality/step.yaml":         strings.Replace(jormungandr["steps/quality/step.yaml"], "[task, change]", "[task, change, ui-design]", 1),
+	"steps/simplicity/step.yaml":      "name: simplicity\nversion: 1.0.0\nrole: reviewer\nprompt: prompt.md\ninput: [task, change]\noutput: ygg.review/v1\n",
+	"steps/simplicity/prompt.md":      "Judge the simplicity of the `change`.\n",
+})
+
+func TestAUseMayLeaveAnInputUnbound(t *testing.T) {
+	use := func(bind string) map[string]tree {
+		g := strings.Replace(software, "        loop: jormungandr/implement\n", "        loop: jormungandr/implement\n"+bind, 1)
+		return map[string]tree{"jormungandr": designed, "voluspa": voluspa("unbound", g)}
+	}
+	res := mustResolve(t, request("voluspa/unbound", use("        bind: { ui-design: null }\n")))
+	loop := res.Flat.Nodes[len(res.Flat.Nodes)-1].Body[0]
+	if !equal(loop.Input, []string{"task", "open_findings", "check_results", "rejection", "refusal"}) || !equal(loop.Unbound, []string{"ui-design"}) {
+		t.Errorf("the loop: input %v unbound %v", loop.Input, loop.Unbound)
+	}
+	for _, r := range loop.Reviewers {
+		want := []string{"ui-design"}
+		if r.ID == "simplicity" {
+			want = nil
+		}
+		if slices.Contains(r.Input, "ui-design") || !equal(r.Unbound, want) {
+			t.Errorf("reviewer %s: input %v unbound %v, want unbound %v", r.ID, r.Input, r.Unbound, want)
+		}
+	}
+	if len(loop.Reviewers) != 3 || !strings.Contains(string(res.FlatYAML), "unbound:") {
+		t.Errorf("%d reviewers; the flat graph writes no unbound:\n%s", len(loop.Reviewers), res.FlatYAML)
+	}
+	// Without the bind, the same graph is refused as before, and a graph that leaves nothing unbound writes no key.
+	_, err := Resolve(request("voluspa/unbound", use("")))
+	wantErr(t, "an unread input", err, "input name ui-design", "binds to no node")
+	if plain := mustResolve(t, request("voluspa/software", map[string]tree{"jormungandr": jormungandr, "voluspa": voluspa("software", software)})); strings.Contains(string(plain.FlatYAML), "unbound") {
+		t.Errorf("a graph that leaves nothing unbound writes unbound:\n%s", plain.FlatYAML)
+	}
+
+	for _, c := range []struct {
+		name, bind string
+		want       []string
+	}{
+		{"a built-in source", "        bind: { ui-design: null, task: null }\n", []string{"task", "built-in source"}},
+		{"a name the part does not read", "        bind: { ui-design: null, nothing: null }\n", []string{"nothing", "not an input name of loop jormungandr/implement"}},
+		{"an empty string", "        bind: { ui-design: '' }\n", []string{"bind ui-design", "not a node id"}},
+	} {
+		_, err := Resolve(request("voluspa/unbound", use(c.bind)))
+		wantErr(t, c.name, err, c.want...)
 	}
 }

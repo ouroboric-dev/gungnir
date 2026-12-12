@@ -308,3 +308,14 @@ func TestOnlyALoopAndItsReviewersReadTheAPIContract(t *testing.T) {
 		t.Errorf("PromptInputs() = %v, want [api_contract]", got)
 	}
 }
+
+func TestCheckTypesRefusesANameBothReadAndUnbound(t *testing.T) {
+	g := &Graph{Nodes: []Node{
+		{ID: "design", Kind: KindAgent, Role: "planner", Prompt: "p.md", Input: []string{SourceBrief}, Output: string(ContractDesign)},
+		{ID: "build", Kind: KindLoop, RealmFrom: RealmLeaf, Role: "implementer", Input: []string{"design"}, Unbound: []string{"design"}, Output: string(ContractImplement)},
+	}}
+	err := g.CheckTypes()
+	if err == nil || !strings.Contains(err.Error(), "design") || !strings.Contains(err.Error(), "unbound") {
+		t.Errorf("CheckTypes = %v, want a refusal naming design and unbound", err)
+	}
+}

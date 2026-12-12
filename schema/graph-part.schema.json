@@ -20,6 +20,7 @@
   "$defs": {
     "with": { "type": "object", "propertyNames": { "$ref": "graph.schema.json#/$defs/id" }, "additionalProperties": {}, "description": "values of the used part's parameters, by name" },
     "bind": { "type": "object", "propertyNames": { "$ref": "graph.schema.json#/$defs/id" }, "additionalProperties": { "$ref": "graph.schema.json#/$defs/id" }, "description": "an input name of the used part: the node of this graph it reads" },
+    "unbindable": { "type": "object", "propertyNames": { "$ref": "graph.schema.json#/$defs/id" }, "additionalProperties": { "oneOf": [{ "$ref": "graph.schema.json#/$defs/id" }, { "type": "null" }] }, "description": "as bind; a null value leaves the input unbound, which the graph gives no node for (a step or a loop only)" },
     "reference": { "type": "string", "minLength": 1, "description": "<library>/<part>; ParseGraphPart checks it" },
     "stepUse": {
       "type": "object",
@@ -29,7 +30,7 @@
         "id": { "$ref": "graph.schema.json#/$defs/id" },
         "step": { "$ref": "#/$defs/reference" },
         "with": { "$ref": "#/$defs/with" },
-        "bind": { "$ref": "#/$defs/bind" },
+        "bind": { "$ref": "#/$defs/unbindable" },
         "reviews": { "$ref": "graph.schema.json#/$defs/id" },
         "repo": { "$ref": "graph.schema.json#/$defs/repo" }
       }
@@ -42,7 +43,7 @@
         "id": { "$ref": "graph.schema.json#/$defs/id" },
         "loop": { "$ref": "#/$defs/reference" },
         "with": { "$ref": "#/$defs/with" },
-        "bind": { "$ref": "#/$defs/bind" },
+        "bind": { "$ref": "#/$defs/unbindable" },
         "repo": { "$ref": "graph.schema.json#/$defs/repo" }
       }
     },

@@ -119,10 +119,13 @@ func (x *expander) include(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 			return fail(fmt.Errorf("%s: input %s is also the id of one of its nodes: a node inside could not tell which it reads", inc, in))
 		}
 	}
-	if err := bindsOnly(n.Bind, inc, gp.Inputs); err != nil {
+	if err := bindsOnly(n, inc, gp.Inputs); err != nil {
 		return fail(err)
 	}
-	ids, _, err := x.bind(f, n.Bind, gp.Inputs, sc)
+	if len(n.Unbind) > 0 {
+		return fail(fmt.Errorf("bind %s: null: only a step or a loop may leave an input unbound; %s binds every input to a node", n.Unbind[0], inc))
+	}
+	ids, _, _, err := x.bind(f, n, gp.Inputs, sc)
 	if err != nil {
 		return fail(err)
 	}
