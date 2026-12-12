@@ -11,7 +11,7 @@ import (
 // scenario in a task, name only those, have a task of webLeaf name each @browser scenario, and, in build order
 // (ReadyOrder), never put the last task that names a scenario before a task that builds an operation it calls: the
 // scenario runs from that task's loop on. A task builds the operations it lists (Operations), with a binding contract or
-// without. A web leaf that is empty, or not one of CheckReady's leaves when they are given, is the run's mistake:
+// without. With WithContract too, a scenario may call only the binding contract's operations. A web leaf that is empty, or not one of CheckReady's leaves when they are given, is the run's mistake:
 // CheckReady then fails with ErrWebLeaf and no *ReadinessError. With no scenarios given, a task's scenarios are not read.
 func WithScenarios(webLeaf string, scenarios []Scenario) ReadyOption {
 	return func(r *readyRun) { r.scenarios = &runScenarios{webLeaf: webLeaf, scenarios: scenarios} }
@@ -29,8 +29,9 @@ type runScenarios struct {
 
 // problems refuses, of the tasks' scenarios: an id a task lists twice and one that is not a scenario; and, of the
 // scenarios: one no task names, a @browser one no web task names, and one whose last naming task comes before a task
-// that builds an operation it calls. With a ring of dependencies there is no build order, and the last is not read.
-func (b *runScenarios) problems(fs []Feature) []Problem {
+// that builds an operation it calls; given the binding contract, one that calls an operation the contract lacks. With
+// a ring of dependencies there is no build order, and the last is not read.
+func (b *runScenarios) problems(fs []Feature, contract *boundContract) []Problem {
 	var ps []Problem
 	var ids []string
 	for _, s := range b.scenarios {
@@ -65,7 +66,19 @@ func (b *runScenarios) problems(fs []Feature) []Problem {
 			}
 		}
 	}
+	var contractIDs []string
+	if contract != nil {
+		for _, o := range contract.ops {
+			contractIDs = append(contractIDs, o.ID)
+		}
+	}
 	for _, s := range b.scenarios {
+		for _, op := range s.Operations {
+			if contract != nil && !slices.Contains(contractIDs, op) {
+				ps = append(ps, Problem{"plan", fmt.Sprintf("the scenario %s calls the operation %s, which is not in the binding contract: call one of %s, or change the scenario",
+					s.ID, op, listIDs(contractIDs))})
+			}
+		}
 		ns := namers[s.ID]
 		if len(ns) == 0 {
 			ps = append(ps, Problem{"plan", fmt.Sprintf("no task names the scenario %s: list it in the scenarios of the last task it needs", s.ID)})

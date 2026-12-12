@@ -52,6 +52,9 @@ func TestTheScenariosRefuseEachWrongPlan(t *testing.T) {
 		{"a scenario named before an operation it calls is built", func(fs []Feature) []Feature { return fs },
 			[]Scenario{{ID: "S01", Level: LevelAPI, Operations: []string{"getVersion", "signUp"}}, boundScenarios[1]},
 			Problem{"s-T001", "is the last task to name the scenario S01, which calls signUp, but s-T002 builds signUp after it: name S01 in s-T002 or a task after it"}},
+		{"a scenario that calls an operation the contract lacks", func(fs []Feature) []Feature { return fs },
+			[]Scenario{{ID: "S01", Level: LevelAPI, Operations: []string{"getVersion", "logIn"}}, boundScenarios[1]},
+			Problem{"plan", "the scenario S01 calls the operation logIn, which is not in the binding contract: call one of getHealth, getVersion, signUp, or change the scenario"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -137,5 +140,13 @@ func TestAPlanTaskCarriesItsScenariosToFeaturesJSON(t *testing.T) {
 	}
 	if err := CheckReady(fs, []string{"repos/api", "repos/web"}, WithScenarios("repos/web", scenarios)); err != nil {
 		t.Errorf("the fixture's plan is not ready with its scenarios: %v", err)
+	}
+}
+
+// With no binding contract, the operations a scenario calls are not looked up: only the plan's builders are read.
+func TestWithNoBindingContractAScenariosCallsAreNotLookedUp(t *testing.T) {
+	scenarios := []Scenario{{ID: "S01", Level: LevelAPI, Operations: []string{"getVersion", "logIn"}}, boundScenarios[1]}
+	if err := CheckReady(scenarioPlan(), boundLeaves, WithScenarios("repos/web", scenarios)); err != nil {
+		t.Errorf("CheckReady() with no binding contract = %v; want nothing new refused", err)
 	}
 }

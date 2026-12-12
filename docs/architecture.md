@@ -77,7 +77,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   lacks, and `operations` on a task outside the leaf that owns the contract; the template's health route counts as
   built. Given the run's scenarios and web leaf (`WithScenarios`, CS-T10), it refuses a scenario no task names, a
   task's `scenarios` id that is not a scenario, a `@browser` scenario no task of the web leaf names, and a scenario
-  whose last naming task, in build order, comes before a task that builds an operation it calls.
+  whose last naming task, in build order, comes before a task that builds an operation it calls; with `WithContract`
+  too, a scenario that calls an operation the binding contract lacks.
 - Describes a sandbox (`SandboxSpec`): the leaf or scratch folder it holds, the stack layer of the
   leaf's realm, and the services it starts beside the work container (each with an optional command, for
   an image that does nothing without one). A leaf's sandbox may be read-only (`ReadOnly`): a loop's reviewer

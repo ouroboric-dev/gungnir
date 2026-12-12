@@ -112,7 +112,7 @@ func CheckReady(fs []Feature, leaves []string, opts ...ReadyOption) error {
 		ps = append(ps, given.contract.problems(fs)...)
 	}
 	if given.scenarios != nil {
-		ps = append(ps, given.scenarios.problems(fs)...)
+		ps = append(ps, given.scenarios.problems(fs, given.contract)...)
 	}
 	if len(ps) == 0 {
 		if _, err := ReadyOrder(fs); err != nil {
