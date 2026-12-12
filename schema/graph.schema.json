@@ -42,6 +42,7 @@
         "timeout": { "$ref": "#/$defs/duration" },
         "input": { "$ref": "#/$defs/input" },
         "input_names": { "$ref": "#/$defs/inputNames" },
+        "unbound": { "$ref": "#/$defs/names", "uniqueItems": true, "description": "input names of the used part that the graph leaves unbound (bind: {name: null}): not in input" },
         "output": { "$ref": "#/$defs/output" }
       }
     },
@@ -80,6 +81,7 @@
             "reviews": { "$ref": "#/$defs/id" },
             "input": { "$ref": "#/$defs/input" },
             "input_names": { "$ref": "#/$defs/inputNames" },
+            "unbound": { "$ref": "#/$defs/names", "uniqueItems": true, "description": "input names of the used part that the graph leaves unbound (bind: {name: null}): not in input" },
             "output": { "$ref": "#/$defs/output" }
           }
         },
@@ -143,6 +145,7 @@
             "attempts": { "type": "integer", "minimum": 1, "maximum": 10 },
             "input": { "$ref": "#/$defs/input" },
             "input_names": { "$ref": "#/$defs/inputNames" },
+            "unbound": { "$ref": "#/$defs/names", "uniqueItems": true, "description": "input names of the used part that the graph leaves unbound (bind: {name: null}): not in input" },
             "output": { "$ref": "#/$defs/output" },
             "checks": { "$ref": "#/$defs/names", "minItems": 1, "uniqueItems": true },
             "reviewers": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "$ref": "#/$defs/reviewer" } }
@@ -245,6 +248,7 @@
             "timeout": { "$ref": "#/$defs/duration" },
             "input": { "$ref": "#/$defs/input" },
             "input_names": { "$ref": "#/$defs/inputNames" },
+            "unbound": { "$ref": "#/$defs/names", "uniqueItems": true, "description": "input names of the used part that the graph leaves unbound (bind: {name: null}): not in input" },
             "output": { "$ref": "#/$defs/output" }
           }
         },
@@ -305,6 +309,7 @@
             "attempts": { "type": "integer", "minimum": 1, "maximum": 10 },
             "input": { "$ref": "#/$defs/input" },
             "input_names": { "$ref": "#/$defs/inputNames" },
+            "unbound": { "$ref": "#/$defs/names", "uniqueItems": true, "description": "input names of the used part that the graph leaves unbound (bind: {name: null}): not in input" },
             "output": { "$ref": "#/$defs/output" },
             "reviewers": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "$ref": "#/$defs/reviewer" } }
           },

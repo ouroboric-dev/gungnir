@@ -50,6 +50,10 @@ type PartNode struct {
 	Graph string
 	With  map[string]any    // the used part's parameters, by name
 	Bind  map[string]string // an input name of the used part: the node of this graph it reads
+
+	// Unbind names the inputs of the used part that the use leaves unbound on purpose (bind: {name: null}); a name is
+	// in Bind or in Unbind, never both (change graph spec §3.4).
+	Unbind []string
 }
 
 // partNodeOwn are the keys of a PartNode that are not a Node's.
@@ -75,12 +79,12 @@ func (n *PartNode) UnmarshalYAML(v *yaml.Node) error {
 		to.Content = append(to.Content, pairs[i], pairs[i+1])
 	}
 	var fields struct {
-		Body  []PartNode        `yaml:"nodes"`
-		Step  string            `yaml:"step"`
-		Loop  string            `yaml:"loop"`
-		Graph string            `yaml:"graph"`
-		With  map[string]any    `yaml:"with"`
-		Bind  map[string]string `yaml:"bind"`
+		Body  []PartNode         `yaml:"nodes"`
+		Step  string             `yaml:"step"`
+		Loop  string             `yaml:"loop"`
+		Graph string             `yaml:"graph"`
+		With  map[string]any     `yaml:"with"`
+		Bind  map[string]*string `yaml:"bind"` // a null value leaves the name unbound
 	}
 	if err := own.Decode(&fields); err != nil {
 		return err
@@ -96,7 +100,17 @@ func (n *PartNode) UnmarshalYAML(v *yaml.Node) error {
 	if err := dec.Decode(&n.Node); err != nil {
 		return fmt.Errorf("line %d: %w", v.Line, err)
 	}
-	n.Body, n.Step, n.Loop, n.Graph, n.With, n.Bind = fields.Body, fields.Step, fields.Loop, fields.Graph, fields.With, fields.Bind
+	n.Body, n.Step, n.Loop, n.Graph, n.With, n.Bind, n.Unbind = fields.Body, fields.Step, fields.Loop, fields.Graph, fields.With, nil, nil
+	for _, name := range slices.Sorted(maps.Keys(fields.Bind)) {
+		if to := fields.Bind[name]; to == nil {
+			n.Unbind = append(n.Unbind, name)
+		} else {
+			if n.Bind == nil {
+				n.Bind = map[string]string{}
+			}
+			n.Bind[name] = *to
+		}
+	}
 	return nil
 }
 
@@ -335,7 +349,7 @@ func (c *partCheck) useKeys(nodes any, body bool) error {
 				if !partName.MatchString(name) {
 					return c.fail("%s: %s: %q is not a name: it must match %s", who, k, name, partName)
 				}
-				if s, ok := names[name].(string); k == "bind" && (!ok || !partName.MatchString(s)) {
+				if s, ok := names[name].(string); k == "bind" && names[name] != nil && (!ok || !partName.MatchString(s)) {
 					return c.fail("%s: bind %s: %v is not a node id: it must match %s", who, name, names[name], partName)
 				}
 			}
@@ -366,7 +380,7 @@ func (c *partCheck) nodes(nodes []PartNode) error {
 			if _, err := ParseRef(ref); err != nil {
 				return c.fail("node %s: %v", n.ID, err)
 			}
-			for _, name := range sortedKeys(n.Bind) {
+			for _, name := range append(sortedKeys(n.Bind), n.Unbind...) {
 				if strings.Contains(name, "--") {
 					return c.reserved(fmt.Sprintf("node %s: the bind name %s", n.ID, name))
 				}
