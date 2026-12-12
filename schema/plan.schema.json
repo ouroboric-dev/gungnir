@@ -228,6 +228,17 @@
           "minLength": 1,
           "maxLength": 65536
         },
+        "operations": {
+          "description": "The operationIds of the binding contract that the task builds, each once. Only a task of the leaf that owns the contract lists them; leave the field out when the run has no binding contract.",
+          "type": "array",
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
         "screens": {
           "description": "The views of the UI design that the task builds: at most 3. A view is a screen id, alone or with one of its states and the answer of the contract that brings the state about.",
           "type": "array",

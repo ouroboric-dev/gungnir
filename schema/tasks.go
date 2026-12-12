@@ -20,6 +20,9 @@ type Feature struct {
 	Text      string   `json:"text,omitempty"`     // the planner's words for the task, whole (a plan document's task)
 	Contract  string   `json:"contract,omitempty"` // the OpenAPI text the task adds or calls, verbatim
 	Screens   []View   `json:"screens,omitzero"`   // the views of the UI design the task builds, at most MaxViews
+	// Operations are the operationIds of the binding contract the task builds (change binding-contract-and-scenarios).
+	// Readiness reads them only when the run has a binding contract (WithContract).
+	Operations []string `json:"operations,omitzero"`
 }
 
 // Task sizes of the Definition of Ready.

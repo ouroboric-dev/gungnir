@@ -72,7 +72,10 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   not declare the item's node in its input, and an item's node, in a body with a review node, that does not declare
   `rejection`.
 - Reads a plan's `tasks.md` exactly into `Feature`s, applies the Definition of Ready (`CheckReady`),
-  and defines `features.json`, which Odin alone writes.
+  and defines `features.json`, which Odin alone writes. Given a run's binding contract (`WithContract`, change
+  binding-contract-and-scenarios), readiness also refuses an operation no task builds or two build, an id the contract
+  lacks, and `operations` on a task outside the leaf that owns the contract; the template's health route counts as
+  built.
 - Describes a sandbox (`SandboxSpec`): the leaf or scratch folder it holds, the stack layer of the
   leaf's realm, and the services it starts beside the work container (each with an optional command, for
   an image that does nothing without one). A leaf's sandbox may be read-only (`ReadOnly`): a loop's reviewer
