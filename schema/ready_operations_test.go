@@ -135,6 +135,27 @@ func TestAWrongContractLeafIsNotThePlannersProblem(t *testing.T) {
 	}
 }
 
+// nil leaves are not looked up, but an empty list is Odin's word for a project with no leaf (planLeaves): no leaf is
+// valid, so the contract's leaf is the run's mistake, and every task's layer is refused. Treating an empty list as no
+// list would let any layer through.
+func TestAnEmptyLeafListHoldsNoLeaf(t *testing.T) {
+	err := CheckReady(boundPlan(), []string{}, WithContract("repos/api", boundOps))
+	var re *ReadinessError
+	if !errors.Is(err, ErrContractLeaf) || errors.As(err, &re) {
+		t.Errorf("CheckReady() with an empty leaf list = %v; want ErrContractLeaf and no ReadinessError", err)
+	}
+	fs := boundPlan()
+	err = CheckReady(fs, []string{})
+	if !errors.As(err, &re) || len(re.Problems) != len(fs) {
+		t.Fatalf("CheckReady() with an empty leaf list and no contract = %v; want one problem for each task", err)
+	}
+	for i, p := range re.Problems {
+		if p.Task != fs[i].ID || !strings.Contains(p.Text, "is not a leaf of this project") {
+			t.Errorf("problem %d = %+v; want the layer of %s refused", i, p, fs[i].ID)
+		}
+	}
+}
+
 // The plan's schema lets a task list any operationId that a contract may hold.
 func TestAPlanListsAnOperationIdOfTheMost(t *testing.T) {
 	data, err := os.ReadFile("plan.schema.json")
