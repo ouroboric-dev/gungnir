@@ -56,13 +56,18 @@ func (c APIContract) Check() error {
 
 // Operations reads the document and returns its operations in the document's order. It refuses, with a
 // *ValidationError that lists every problem at a JSON pointer under /openapi: a text over MaxAPIContractBytes or
-// that does not parse as one OpenAPI 3.1 document, a path outside /api/, no GET /api/healthz, an operation with no
-// operationId, with spaces around it, over MaxOperationID characters or with one that another operation has, and
-// an error answer (4xx, 5xx, or a default with content) whose body has no reason code. A reason code is a required string property of the body, or of
-// a required object property of it, whose values are listed with enum or const, as the template's health route gives
-// its 503. A local $ref is followed, of a path item, an answer or a schema, and the members of an allOf are merged;
-// a oneOf or an anyOf is not read. The pointer of an operation is under its path, even when a $ref holds it. It
-// resolves no file and takes no example as a schema.
+// that does not parse as one OpenAPI 3.1 document, a path outside /api/, a path item given as a $ref or holding a
+// YAML merge key (<<), no GET /api/healthz, an operation with no operationId, with spaces around it, over
+// MaxOperationID characters, other than an ASCII letter then ASCII letters and digits, with one that another
+// operation has, or with one that differs from another's only in the case of its first letter, an operation with no
+// responses, an answer key for a range in lower case (4xx for 4XX), and an error answer (4XX, 5XX, or a default with
+// content) whose body has no reason code. These rules follow what the realms' checks read: the Go realm's
+// authorisation rung (helheim-go devcontainer/checks/lib/authz) and the web realm's contract probe (midgard-react
+// devcontainer/checks/lib/probe.mjs), so a contract that binds every task passes them. A path item given by a YAML
+// alias is read, as they read it. A reason code is a required string property of the body, or of a required object
+// property of it, whose values are listed with enum or const, as the template's health route gives its 503. A local
+// $ref is followed, of an answer or a schema, and the members of an allOf are merged; a oneOf or an anyOf is not
+// read. It resolves no file and takes no example as a schema.
 func (c APIContract) Operations() ([]APIOperation, error) {
 	r := &contractReader{}
 	ops := r.read(c.OpenAPI)
@@ -79,7 +84,13 @@ var openAPIMethods = []string{"get", "put", "post", "delete", "options", "head",
 
 var (
 	openAPIVersion31   = regexp.MustCompile(`^3\.1\.[0-9]+$`)
-	openAPIErrorStatus = regexp.MustCompile(`^[45]([0-9][0-9]|[xX][xX])$`)
+	openAPIErrorStatus = regexp.MustCompile(`^[45]([0-9][0-9]|XX)$`)
+	// openAPIRange is an answer key for a range of statuses, in any case. The web realm's contract probe reads only
+	// 1XX to 5XX (midgard-react devcontainer/checks/lib/probe.mjs, declared), so a range in lower case is refused.
+	openAPIRange = regexp.MustCompile(`^[1-5][xX][xX]$`)
+	// operationIDPattern is the operationId the Go realm's authorisation rung takes (helheim-go
+	// devcontainer/checks/lib/authz): an ASCII letter, then ASCII letters and digits.
+	operationIDPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
 )
 
 // maxRefHops is the most $refs one reference is followed through, and the deepest allOf that is merged.
@@ -149,6 +160,9 @@ func (r *contractReader) read(text string) []APIOperation {
 	}
 	var ops []APIOperation
 	owner := map[string]APIOperation{}
+	// byTestName holds each id by the name the Go realm gives its test, TestCrossTenant and the id with its first
+	// letter in upper case: two ids apart only by that letter's case would name one test.
+	byTestName := map[string]APIOperation{}
 	health := false
 	for i := 0; i+1 < len(paths.Content); i += 2 {
 		path := paths.Content[i].Value
@@ -156,13 +170,17 @@ func (r *contractReader) read(text string) []APIOperation {
 		if !strings.HasPrefix(path, "/api/") {
 			r.fail(pat, "the path %s is outside /api/; every path of the contract starts with /api/", path)
 		}
-		item, why := r.follow(paths.Content[i+1])
-		if why != "" {
-			r.fail(pat, "the path item cannot be read: %s", why)
+		item := yamlDeref(paths.Content[i+1])
+		if ref := yamlGet(item, "$ref"); ref != nil {
+			r.fail(pat, "the path item of %s is a $ref to %s; write the path item in place, so that the realm's checks can read its routes", path, yamlText(ref))
 			continue
 		}
 		if item == nil || item.Kind != yaml.MappingNode {
 			r.fail(pat, "the path item is not a mapping")
+			continue
+		}
+		if slices.ContainsFunc(item.Content, func(k *yaml.Node) bool { return k.Kind == yaml.ScalarNode && k.Value == "<<" }) {
+			r.fail(pat, "the path item of %s holds a YAML merge key (<<); write the path item in place, so that the realm's checks can read its routes", path)
 			continue
 		}
 		for j := 0; j+1 < len(item.Content); j += 2 {
@@ -187,12 +205,19 @@ func (r *contractReader) read(text string) []APIOperation {
 				r.fail(oat+"/operationId", "the operationId %q has spaces around it", id.Value)
 			case utf8.RuneCountInString(id.Value) > MaxOperationID:
 				r.fail(oat+"/operationId", "the operationId is %d characters; the most is %d, as a plan task lists it", utf8.RuneCountInString(id.Value), MaxOperationID)
+			case !operationIDPattern.MatchString(id.Value):
+				r.fail(oat+"/operationId", "the operationId %s is not a letter then letters and digits; write it in camelCase, such as listGalleries", id.Value)
 			case owner[id.Value].ID != "":
 				first := owner[id.Value]
 				r.fail(oat+"/operationId", "the operationId %s is used twice: by %s %s and by %s %s", id.Value, first.Method, first.Path, method, path)
+			case byTestName[testName(id.Value)].ID != "":
+				first := byTestName[testName(id.Value)]
+				r.fail(oat+"/operationId", "the operationId %s differs from %s (%s %s) only in the case of its first letter; the realm names one test after both (TestCrossTenant%s), so rename one",
+					id.Value, first.ID, first.Method, first.Path, testName(id.Value))
 			default:
 				o := APIOperation{ID: id.Value, Method: method, Path: path}
 				owner[id.Value] = o
+				byTestName[testName(o.ID)] = o
 				ops = append(ops, o)
 			}
 			r.errorAnswers(op, oat, method+" "+path)
@@ -204,19 +229,32 @@ func (r *contractReader) read(text string) []APIOperation {
 	return ops
 }
 
-// errorAnswers checks that each error answer of the operation at oat has a reason code in its body: a 4xx or 5xx
-// answer, and a default answer that has content or cannot be read.
+// testName is an operationId with its first letter in upper case, as the Go realm's authorisation rung names its
+// test. The id is ASCII.
+func testName(id string) string { return strings.ToUpper(id[:1]) + id[1:] }
+
+// errorAnswers checks the answers of the operation at oat: there is at least one, a range is written in upper case,
+// and each error answer has a reason code in its body: a 4XX or 5XX answer, and a default answer that has content or
+// cannot be read.
 func (r *contractReader) errorAnswers(op *yaml.Node, oat, name string) {
 	responses := yamlGet(op, "responses")
-	if responses == nil {
+	switch {
+	case responses == nil:
+		r.fail(oat, "the operation %s has no responses; declare each answer it gives, as the realm's checks read them", name)
 		return
-	}
-	if responses.Kind != yaml.MappingNode {
+	case responses.Kind != yaml.MappingNode:
 		r.fail(oat+"/responses", "is not a mapping of answers")
+		return
+	case len(responses.Content) == 0:
+		r.fail(oat+"/responses", "the operation %s has no responses; declare each answer it gives, as the realm's checks read them", name)
 		return
 	}
 	for i := 0; i+1 < len(responses.Content); i += 2 {
 		status := responses.Content[i].Value
+		if openAPIRange.MatchString(status) && status != strings.ToUpper(status) {
+			r.fail(oat+"/responses/"+escPointer(status), "the answer %s of %s is a range in lower case; write %s, as the realm's checks read it", status, name, strings.ToUpper(status))
+			continue
+		}
 		answer, why := r.follow(responses.Content[i+1])
 		switch {
 		case openAPIErrorStatus.MatchString(status):

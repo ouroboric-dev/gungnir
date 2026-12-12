@@ -100,8 +100,26 @@ func TestTheAPIContractRefusesWhatItCannotRead(t *testing.T) {
 		{"just /api", "/api/version:", "/api:", "/openapi/paths/~1api: the path /api is outside /api/"},
 		{"an empty operationId", "operationId: getVersion", "operationId: \"\"", "/openapi/paths/~1api~1version/get: the operation GET /api/version has no operationId"},
 		{"an operationId with spaces", "operationId: getVersion", "operationId: \" getVersion\"", "/openapi/paths/~1api~1version/get/operationId: the operationId \" getVersion\" has spaces around it"},
-		{"an operationId over the most", "operationId: getVersion", "operationId: " + strings.Repeat("é", MaxOperationID+1),
+		{"an operationId over the most", "operationId: getVersion", "operationId: " + strings.Repeat("a", MaxOperationID+1),
 			"/openapi/paths/~1api~1version/get/operationId: the operationId is 201 characters; the most is 200, as a plan task lists it"},
+		{"an operationId with a dash", "operationId: getVersion", "operationId: get-version",
+			"/openapi/paths/~1api~1version/get/operationId: the operationId get-version is not a letter then letters and digits; write it in camelCase, such as listGalleries"},
+		{"an operationId with an underscore", "operationId: getVersion", "operationId: get_version", "the operationId get_version is not a letter then letters and digits"},
+		{"an operationId that starts with a digit", "operationId: getVersion", "operationId: 2version", "the operationId 2version is not a letter then letters and digits"},
+		{"an operationId with a letter not in ASCII", "operationId: getVersion", "operationId: getVersión", "the operationId getVersión is not a letter then letters and digits"},
+		{"an operation with no responses", "      responses:\n        \"200\": {description: The server's version.}\n        \"503\":", "      x-answers:\n        \"503\":",
+			"/openapi/paths/~1api~1version/get: the operation GET /api/version has no responses; declare each answer it gives, as the realm's checks read them"},
+		{"an operation with empty responses", "      responses:\n        \"200\": {description: The server's version.}\n        \"503\":", "      responses: {}\n      x-answers:\n        \"503\":",
+			"/openapi/paths/~1api~1version/get/responses: the operation GET /api/version has no responses; declare each answer it gives"},
+		{"a lowercase 5xx", "\"503\":", "5xx:",
+			"/openapi/paths/~1api~1version/get/responses/5xx: the answer 5xx of GET /api/version is a range in lower case; write 5XX, as the realm's checks read it"},
+		{"a lowercase 2xx", "\"200\": {description: The server's version.}", "2xx: {description: The server's version.}",
+			"/openapi/paths/~1api~1version/get/responses/2xx: the answer 2xx of GET /api/version is a range in lower case; write 2XX"},
+		{"a mixed-case 4Xx", "\"503\":", "4Xx:", "the answer 4Xx of GET /api/version is a range in lower case; write 4XX"},
+		{"a merge key in a path item", "  /api/version:\n    get:", "  /api/version:\n    <<: {post: {operationId: bad-id}}\n    get:",
+			"/openapi/paths/~1api~1version: the path item of /api/version holds a YAML merge key (<<); write the path item in place, so that the realm's checks can read its routes"},
+		{"two operationIds apart only by the first letter's case", "  /api/version:\n", "  /api/version/latest:\n    get:\n      operationId: GetVersion\n      responses:\n        \"200\": {description: The latest.}\n  /api/version:\n",
+			"/openapi/paths/~1api~1version/get/operationId: the operationId getVersion differs from GetVersion (GET /api/version/latest) only in the case of its first letter; the realm names one test after both (TestCrossTenantGetVersion), so rename one"},
 		{"a POST-only health route", "  /api/healthz:\n    get:", "  /api/healthz:\n    post:", "/openapi/paths: the operation GET /api/healthz is missing"},
 		{"a 5XX with no body", "\"503\":\n          description: The version is not known yet.\n          content:", "5XX:\n          description: Down.\n          x-content:",
 			"/openapi/paths/~1api~1version/get/responses/5XX: the error answer 5XX of GET /api/version has no reason code: it has no content"},
@@ -144,7 +162,7 @@ func TestTheAPIContractRefusesWhatItCannotRead(t *testing.T) {
 
 // An operationId of MaxOperationID characters, counted as the plan's schema counts them, is read.
 func TestTheAPIContractTakesAnOperationIdOfTheMost(t *testing.T) {
-	id := strings.Repeat("é", MaxOperationID)
+	id := strings.Repeat("a", MaxOperationID)
 	ops, err := (&APIContract{OpenAPI: strings.Replace(contractDoc, "operationId: getVersion", "operationId: "+id, 1)}).Operations()
 	if err != nil || len(ops) != 2 || ops[1].ID != id {
 		t.Errorf("Operations() = %+v, %v; want the id of %d characters", ops, err, MaxOperationID)
@@ -191,21 +209,28 @@ func TestTheAPIContractFollowsRefsAndMergesAllOf(t *testing.T) {
 		health                  bool     // the paths hold their own health route
 		want                    []string // empty: the contract is valid
 	}{
+		// A path item is written in place: the Go realm's authorisation rung reads the routes of each path item and
+		// refuses a $ref, so a contract that binds every task holds none.
 		{name: "a path item by $ref", paths: "  /api/x: {$ref: \"#/components/pathItems/X\"}\n",
-			components: "  pathItems:\n    X:\n      post:\n        responses:\n          \"400\": {description: Bad.}\n",
-			want: []string{"/openapi/paths/~1api~1x/post: the operation POST /api/x has no operationId",
-				"/openapi/paths/~1api~1x/post/responses/400: the error answer 400 of POST /api/x has no reason code: it has no content"}},
+			components: "  pathItems:\n    X:\n      post:\n        operationId: makeX\n",
+			want:       []string{"/openapi/paths/~1api~1x: the path item of /api/x is a $ref to #/components/pathItems/X; write the path item in place, so that the realm's checks can read its routes"}},
 		{name: "a path item by $ref to nothing", paths: "  /api/x: {$ref: \"#/components/pathItems/Y\"}\n",
-			want: []string{"/openapi/paths/~1api~1x: the path item cannot be read: the $ref #/components/pathItems/Y is not in this document"}},
+			want: []string{"/openapi/paths/~1api~1x: the path item of /api/x is a $ref to #/components/pathItems/Y; write the path item in place"}},
+		{name: "a path item by $ref beside an operation", paths: "  /api/x:\n    $ref: \"#/components/pathItems/X\"\n    get:\n      operationId: getX\n",
+			components: "  pathItems:\n    X:\n      post:\n        operationId: makeX\n",
+			want:       []string{"/openapi/paths/~1api~1x: the path item of /api/x is a $ref to #/components/pathItems/X; write the path item in place"}},
 		{name: "the health route by $ref", health: true,
 			paths:      "  /api/healthz: {$ref: \"#/components/pathItems/Health\"}\n",
-			components: "  pathItems:\n    Health:\n      get:\n        operationId: getHealth\n        responses:\n          \"200\": {description: Up.}\n"},
+			components: "  pathItems:\n    Health:\n      get:\n        operationId: getHealth\n        responses:\n          \"200\": {description: Up.}\n",
+			want:       []string{"/openapi/paths/~1api~1healthz: the path item of /api/healthz is a $ref to #/components/pathItems/Health; write the path item in place"}},
 		{name: "a default with a body and no reason", paths: errorAnswer("default", jsonBody("                type: object\n                properties:\n                  message: {type: string}\n")),
 			want: []string{"/openapi/paths/~1api~1x/get/responses/default: the error answer default of GET /api/x has no reason code: the schema of application/json has no required string property"}},
 		{name: "a default with a reason", paths: errorAnswer("default", jsonBody(reason))},
 		{name: "a default with no body", paths: errorAnswer("default", "          description: Unexpected.\n")},
+		{name: "an uppercase 4XX", paths: errorAnswer("4XX", "          description: Bad.\n"),
+			want: []string{"the error answer 4XX of GET /api/x has no reason code: it has no content"}},
 		{name: "a lowercase 4xx", paths: errorAnswer("4xx", "          description: Bad.\n"),
-			want: []string{"the error answer 4xx of GET /api/x has no reason code: it has no content"}},
+			want: []string{"the answer 4xx of GET /api/x is a range in lower case; write 4XX"}},
 		{name: "a type list", paths: errorAnswer("\"409\"", jsonBody("                type: object\n                required: [code]\n                properties:\n                  code: {type: [string], enum: [taken]}\n"))},
 		{name: "a $ref in a circle", paths: errorAnswer("\"409\"", jsonBody("                $ref: \"#/components/schemas/A\"\n")),
 			components: "  schemas:\n    A: {$ref: \"#/components/schemas/B\"}\n    B: {$ref: \"#/components/schemas/A\"}\n",
@@ -252,9 +277,16 @@ func TestTheAPIContractFollowsRefsAndMergesAllOf(t *testing.T) {
 			}
 		})
 	}
-	ops, err := (&APIContract{OpenAPI: contractHead + healthPath + "  /api/x: {$ref: \"#/components/pathItems/X\"}\ncomponents:\n  pathItems:\n    X:\n      post:\n        operationId: makeX\n"}).Operations()
-	if err != nil || len(ops) != 2 || ops[1] != (APIOperation{ID: "makeX", Method: "POST", Path: "/api/x"}) {
-		t.Errorf("Operations() = %+v, %v; want the operation of the path item behind its $ref", ops, err)
+	// An operation given by a YAML alias is read: here its id is then used twice.
+	ops, err := (&APIContract{OpenAPI: contractHead + healthPath + "  /api/x:\n    post: &make\n      operationId: makeX\n      responses: {\"201\": {description: Made.}}\n  /api/y:\n    put: *make\n"}).Operations()
+	if err == nil || !strings.Contains(err.Error(), "the operationId makeX is used twice") {
+		t.Errorf("Operations() = %+v, %v; want the operation behind the alias read, and its id refused as used twice", ops, err)
+	}
+	// A whole path item given by a YAML alias is read and taken: the realm's checks decode YAML, which resolves the
+	// alias, so they read the routes it holds. Only a $ref and a merge key are refused.
+	ops, err = (&APIContract{OpenAPI: "openapi: 3.1.0\ninfo: {title: Example Studio API, version: 0.1.0}\nx-items:\n  y: &y\n    get:\n      operationId: getY\n      responses: {\"200\": {description: Y.}}\npaths:\n" + healthPath + "  /api/y: *y\n"}).Operations()
+	if err != nil || len(ops) != 2 || ops[1] != (APIOperation{ID: "getY", Method: "GET", Path: "/api/y"}) {
+		t.Errorf("Operations() = %+v, %v; want getY from the path item behind the alias", ops, err)
 	}
 }
 
