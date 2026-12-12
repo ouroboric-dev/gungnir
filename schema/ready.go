@@ -38,7 +38,8 @@ func (e *ReadinessError) Error() string {
 // test, a layer, a size of S or M (L means split it), a text and a contract within their bounds (the contract, when
 // given, an OpenAPI document), and dependencies that are tasks of the plan,
 // without a ring; and no two ids are the same node id. leaves, when given, are the paths a layer may
-// name. With WithContract, the plan also builds the binding contract (boundProblems). The error is a
+// name: nil leaves are not looked up, and an empty list, which Odin gives for a project with no leaf (planLeaves),
+// means that no leaf is valid. With WithContract, the plan also builds the binding contract (boundContract.problems). The error is a
 // *ReadinessError that lists everything, not the first problem.
 func CheckReady(fs []Feature, leaves []string, opts ...ReadyOption) error {
 	if len(fs) == 0 {
@@ -127,7 +128,8 @@ type readyRun struct{ contract *boundContract }
 // as a task's layer names it. The plan must then build each operation once, in that leaf, except the API template's
 // health route (GET HealthPath), which the leaf has from its template: it counts as built, and no task lists it. A
 // leaf that is empty, or not one of CheckReady's leaves when they are given, is the run's mistake, not the planner's:
-// CheckReady then fails with ErrContractLeaf and no *ReadinessError.
+// CheckReady then fails with ErrContractLeaf and no *ReadinessError. An empty, non-nil list of leaves counts as given:
+// it holds no leaf, so every leaf fails it. Only nil leaves are not looked up.
 func WithContract(leaf string, ops []APIOperation) ReadyOption {
 	return func(r *readyRun) { r.contract = &boundContract{leaf: leaf, ops: ops} }
 }
