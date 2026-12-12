@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -84,6 +85,11 @@ func (s Scenarios) Check() error {
 // needs one id tag (@S01) that no other scenario has, and one level tag, @api or @browser. Other tags are kept. With
 // steps given, every step's text must match one of them; with none (nil), steps are not matched.
 func (s Scenarios) Read(steps []StepPattern) ([]Scenario, error) {
+	return s.read(steps, nil)
+}
+
+// read is Read; with operations given (not nil), a step that calls an operation not among them is refused too.
+func (s Scenarios) read(steps []StepPattern, operations []string) ([]Scenario, error) {
 	var out []Scenario
 	var problems []string
 	names := map[string]bool{}
@@ -93,7 +99,7 @@ func (s Scenarios) Read(steps []StepPattern) ([]Scenario, error) {
 			problems = append(problems, fmt.Sprintf("/files/%d/name: the file name %s is used twice: give each file its own name", i, f.Name))
 		}
 		names[f.Name] = true
-		r := gherkinReader{at: fmt.Sprintf("/files/%d/text", i), file: f.Name, steps: steps, ids: ids}
+		r := gherkinReader{at: fmt.Sprintf("/files/%d/text", i), file: f.Name, steps: steps, operations: operations, ids: ids}
 		out = append(out, r.read(f.Text)...)
 		problems = append(problems, r.problems...)
 	}
@@ -137,10 +143,11 @@ type errGherkinStop struct{}
 
 // gherkinReader reads one feature file and keeps its problems.
 type gherkinReader struct {
-	at, file string
-	steps    []StepPattern
-	ids      map[string]bool // the ids of the files read before, and of this one
-	problems []string
+	at, file   string
+	steps      []StepPattern
+	operations []string        // the binding contract's operation ids; nil, a call is not checked
+	ids        map[string]bool // the ids of the files read before, and of this one
+	problems   []string
 
 	lines      []string
 	background []ScenarioStep
@@ -436,10 +443,39 @@ func (r *gherkinReader) endScenario() {
 	}
 }
 
-// matchStep refuses a step whose text matches none of the given step patterns.
+// matchStep refuses a step whose text matches none of the given step patterns, and, given the contract's operations,
+// a step that calls an operation not among them.
 func (r *gherkinReader) matchStep(n int, text string) {
+	if r.operations != nil {
+		for _, p := range callSteps {
+			if args, ok := p.Match(text); ok && !slices.Contains(r.operations, args[0]) {
+				r.fail(n, "the step calls the operation %s, which is not in the binding contract: call one of %s", args[0], listIDs(r.operations))
+			}
+		}
+	}
 	if r.steps == nil || slices.ContainsFunc(r.steps, func(p StepPattern) bool { _, ok := p.Match(text); return ok }) {
 		return
 	}
 	r.fail(n, `the step "%s" matches no step pattern`, text)
+}
+
+// ErrAnswerCheckInputs is CheckAnswer's error when it is not given the step patterns or the contract's operations: the
+// caller's own failure, never the scenarios step's.
+var ErrAnswerCheckInputs = errors.New("the answer check of the scenarios needs the step patterns and the binding contract's operations")
+
+// CheckAnswer is the check of the scenarios step's answer that knows what its output's own check (Check) does not:
+// the step patterns of the web leaf's realm (its file, pack.yaml scenarios.steps) and the binding contract's operation
+// ids (APIContract.Operations). It refuses what Read(steps) refuses, a step line that matches no pattern among them,
+// and a step "I call <operation>" whose operation the contract lacks, at each line where it is, in one
+// *ValidationError. Without patterns or operations it returns ErrAnswerCheckInputs. A blocked answer is not read.
+// Odin runs it on the answer (change binding-contract-and-scenarios, CS-T16), and Gleipnir's ygg-submit follows it.
+func (s Scenarios) CheckAnswer(steps []StepPattern, operations []string) error {
+	if len(steps) == 0 || len(operations) == 0 {
+		return ErrAnswerCheckInputs
+	}
+	if s.Blocked != nil {
+		return nil
+	}
+	_, err := s.read(steps, operations)
+	return err
 }

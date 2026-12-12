@@ -27,6 +27,7 @@ type Loop struct {
 	Timeout     Duration         `yaml:"timeout"`
 	Reviewers   []LoopReviewer   `yaml:"reviewers"`
 	Switches    map[string]bool  `yaml:"switches"`
+	Scenarios   bool             `yaml:"scenarios"` // the loop runs the scenarios that are due as its last rung (change binding-contract-and-scenarios)
 	Params      map[string]Param `yaml:"params"`
 }
 

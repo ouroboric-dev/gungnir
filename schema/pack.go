@@ -41,6 +41,26 @@ type Pack struct {
 	// DesignInput says that a run of this graph pack needs a design input: a folder in the shape of a company's
 	// identity (spec §4.1). Only a pack with a graph may set it.
 	DesignInput bool `yaml:"design_input"`
+	// Scenarios is how a build realm runs the scenarios of a graph with scenarios (change
+	// binding-contract-and-scenarios). Nil, the realm runs none.
+	Scenarios *PackScenarios `yaml:"scenarios"`
+}
+
+// PackScenarios is the scenarios block of a build realm: the acceptance check that runs the scenarios, on the realm's
+// acceptance stack, and the file of the step patterns every step of a scenario must match, which Odin gives the
+// scenarios step as its input scenario_steps.
+type PackScenarios struct {
+	Check []string `yaml:"check"` // the command, as a check of the pack's checks is
+	Steps string   `yaml:"steps"` // the step patterns file, relative to the pack (ParseStepPatterns)
+}
+
+// StepPatterns reads the realm's step patterns file; dir is the realm's folder.
+func (s *PackScenarios) StepPatterns(dir string) ([]StepPattern, error) {
+	data, err := os.ReadFile(filepath.Join(dir, s.Steps))
+	if err != nil {
+		return nil, err
+	}
+	return ParseStepPatterns(string(data))
 }
 
 // Provider returns the service of this pack that meets the need, and false when the pack provides none.
@@ -271,6 +291,28 @@ func (r *PackRecipe) checkContracts(file, dir string) error {
 	return nil
 }
 
+// checkScenarios checks the scenarios block: the realm has a leaf recipe and an acceptance stack, where the check runs,
+// and the step patterns file is a regular file of the realm whose every pattern is of the subset.
+func (p *Pack) checkScenarios(file, dir string) error {
+	s := p.Scenarios
+	if s == nil {
+		return nil
+	}
+	if p.Leaf == nil || p.Sandbox == nil || p.Sandbox.Acceptance == nil {
+		return fmt.Errorf("%s: scenarios belongs to a build realm that has a leaf recipe and an acceptance stack, where its check runs", file)
+	}
+	if !filepath.IsLocal(s.Steps) || filepath.ToSlash(s.Steps) != s.Steps {
+		return fmt.Errorf("%s: scenarios.steps %q must be a path inside the realm", file, s.Steps)
+	}
+	if st, err := os.Lstat(filepath.Join(dir, s.Steps)); err != nil || !st.Mode().IsRegular() {
+		return fmt.Errorf("%s: scenarios.steps %q must be a regular file of the realm", file, s.Steps)
+	}
+	if _, err := s.StepPatterns(dir); err != nil {
+		return fmt.Errorf("%s: scenarios.steps %q: %w", file, s.Steps, err)
+	}
+	return nil
+}
+
 // LoadPack reads dir/pack.yaml. The graph and every template must stay inside dir, and every
 // first-commit file must be a regular file inside its template.
 func LoadPack(dir string) (*Pack, error) {
@@ -290,6 +332,9 @@ func LoadPack(dir string) (*Pack, error) {
 		return nil, fmt.Errorf("%s: design_input belongs to a graph pack, and this pack names no graph", file)
 	}
 	if err := p.checkRecipe(file, dir); err != nil {
+		return nil, err
+	}
+	if err := p.checkScenarios(file, dir); err != nil {
 		return nil, err
 	}
 	if p.Product != nil {

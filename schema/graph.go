@@ -140,6 +140,10 @@ type Node struct {
 	Render    string `yaml:"render"`   // fanout that assembles ygg.ui/v1: RenderSkip switches the rendered check off; empty, Odin draws each prototype
 	RealmFrom string `yaml:"realm"`    // loop, merge, pointer in a foreach body: "leaf", the realm of the task's leaf supplies the prompt and the checks
 
+	// Scenarios is a loop's in a foreach body: it runs the scenarios that are due as its last rung, after the leaf's checks
+	// (change binding-contract-and-scenarios).
+	Scenarios bool `yaml:"scenarios"`
+
 	// ReviewRounds is a fanout's reviews: how many times one item is reviewed at most. ParseGraph sets it from the
 	// key reviews (0 to MaxReviews); DefaultReviews when the body holds a review node and the key is unset; 0 is no
 	// review. The key is Reviews on an agent, a node id, so the number has a field of its own.

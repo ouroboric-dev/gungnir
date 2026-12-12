@@ -50,8 +50,8 @@ func TestHardGatesAreTheSpecList(t *testing.T) {
 			t.Errorf("%s.Known() = false", g)
 		}
 	}
-	if len(Gates()) != 18 {
-		t.Errorf("len(Gates()) = %d, want 18", len(Gates()))
+	if len(Gates()) != 19 {
+		t.Errorf("len(Gates()) = %d, want 19", len(Gates()))
 	}
 	if Gate("nope").Known() || Gate("nope").Hard() {
 		t.Error(`Gate("nope") is known or hard`)

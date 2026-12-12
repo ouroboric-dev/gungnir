@@ -161,6 +161,22 @@ func TestFactoryUIGateOverride(t *testing.T) {
 	}
 }
 
+// The scenarios gate passes on its own in unattended mode (spec §7.1), so an override may only set stop, as for plan.
+func TestFactoryScenariosGateOverride(t *testing.T) {
+	parse := func(mode, gates string) error {
+		_, err := ParseFactory("factory.yaml", []byte("mode: "+mode+"\ngates: "+gates+"\n"+scriptedRoles+fullCaps))
+		return err
+	}
+	for _, mode := range []string{"step-by-step", "key-points", "unattended"} {
+		if err := parse(mode, "{ scenarios: auto }"); err == nil || !strings.Contains(err.Error(), "gates.scenarios: an override can only set stop") {
+			t.Errorf("scenarios: auto in %s mode: %v, want it refused as plan: auto is", mode, err)
+		}
+		if err := parse(mode, "{ scenarios: stop }"); err != nil {
+			t.Errorf("scenarios: stop in %s mode: %v", mode, err)
+		}
+	}
+}
+
 // An unknown agent is reported as unknown, not as a paid API that needs a spend limit: the operator
 // would set usd only to learn the agent doesn't exist.
 func TestFactoryNamesAnUnknownAgentBeforeAskingForASpendLimit(t *testing.T) {

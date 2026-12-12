@@ -271,6 +271,8 @@ var agentOutputs = []Contract{
 	ContractAPI, ContractScenarios,
 }
 
+// The implementer's blocked alone also takes contract, a boolean: the implementer finds the binding contract wrong
+// (change binding-contract-and-scenarios). Taken away, its blocked is every other output's.
 func TestEveryAgentOutputHasTheSameBlockedAndNotes(t *testing.T) {
 	var first map[string]json.RawMessage
 	for _, c := range agentOutputs {
@@ -297,6 +299,9 @@ func TestEveryAgentOutputHasTheSameBlockedAndNotes(t *testing.T) {
 			}
 			defs[k] = doc.Defs[k]
 		}
+		if c == ContractImplement {
+			defs["blocked"] = withoutContract(t, defs["blocked"])
+		}
 		if first == nil {
 			first = defs
 			continue
@@ -307,6 +312,25 @@ func TestEveryAgentOutputHasTheSameBlockedAndNotes(t *testing.T) {
 			}
 		}
 	}
+}
+
+// withoutContract returns the implementer's blocked with its property contract, a boolean, taken away.
+func withoutContract(t *testing.T, def json.RawMessage) json.RawMessage {
+	t.Helper()
+	var d map[string]any
+	if err := json.Unmarshal(def, &d); err != nil {
+		t.Fatal(err)
+	}
+	props, _ := d["properties"].(map[string]any)
+	if c, _ := props["contract"].(map[string]any); c["type"] != "boolean" {
+		t.Errorf("implement.schema.json: $defs/blocked/properties/contract is %v; want a boolean", props["contract"])
+	}
+	delete(props, "contract")
+	out, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // jsonEqual reports whether a and b hold the same JSON value.

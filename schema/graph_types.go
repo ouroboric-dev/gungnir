@@ -33,26 +33,34 @@ const (
 	SourceAPIContract  = "api_contract"  // the contract of the leaf the task's leaf consumes, at the commit the project records (spec §4.2), which Odin copies into the leaf
 )
 
+// The built-in sources of a graph with scenarios (change binding-contract-and-scenarios). The binding contract is no
+// built-in source: a node reads it by the id of the contract node.
+const (
+	SourceScenarios     = "scenarios"      // the feature files of the scenarios the task names, and the ids that will run, for a loop and its reviewers
+	SourceScenarioSteps = "scenario_steps" // the step patterns file of the web leaf's realm (pack.yaml scenarios.steps), for the scenarios step: an agent whose output is ygg.scenarios/v1
+)
+
 // loopSources are the built-in sources a loop itself produces: its findings, its check results and its change;
-// screens, the pictures of the attempt, which only a loop and its reviewers read; and api_contract, a file Odin
-// writes into the loop's leaf.
+// screens, the pictures of the attempt, which only a loop and its reviewers read; api_contract, a file Odin
+// writes into the loop's leaf; and scenarios, the feature files of the task's scenarios.
 // Only a loop's implementer and reviewers read them, wherever the loop is; task is the one source that exists
 // only inside a foreach body.
-var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults, SourceScreens, SourceAPIContract}
+var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults, SourceScreens, SourceAPIContract, SourceScenarios}
 
 // BuiltinSources lists the built-in sources of input, in a fixed order.
 func BuiltinSources() []string {
 	return []string{SourceBrief, SourceDecisions, SourceTask, SourceChange, SourceOpenFindings, SourceCheckResults,
 		SourceRejection, SourceRefusal, SourceRecord, SourceDate, SourceDesignInput, SourceEarlierUI, SourceScreens,
-		SourceRealmRules, SourceAPIContract}
+		SourceRealmRules, SourceAPIContract, SourceScenarios, SourceScenarioSteps}
 }
 
 // CheckTypes checks that the graph's joins type-check: every agent node, every loop (its implementer) and every
 // reviewer declares one output, a contract of Contracts(); every input is a node before it (in its scope: the
 // graph, or the nodes before a foreach and those before it in its body) that has an output, or a built-in
 // source, and is listed once; a loop returns the implementation (ygg.implement/v1) and its reviewers the review
-// (ygg.review/v1); change, open_findings, check_results, screens and api_contract are sources only for a loop and its reviewers, task only
-// inside a foreach body, record only for a node after the grade, and realm_rules only for a scratch agent; a reviews: node counts as an input; a publish node publishes a node with an
+// (ygg.review/v1); change, open_findings, check_results, screens, api_contract and scenarios are sources only for a loop and its reviewers, task only
+// inside a foreach body, record only for a node after the grade, realm_rules only for a scratch agent, and
+// scenario_steps only for an agent whose output is the scenarios (ygg.scenarios/v1); a reviews: node counts as an input; a publish node publishes a node with an
 // output, a tasks node reads a plan (ygg.plan/v1), and a gate's deviation_from names a conformance
 // (ygg.conformance/v1). The node a gate re-runs declares rejection, and the node a back_to names declares
 // refusal, so the reason reaches the re-run. In a fanout whose body holds a review node, the review node declares
@@ -257,6 +265,8 @@ func (t *typeCheck) inputs(who string, input []string, n Node, visible map[strin
 			return fmt.Errorf("%s: input %s is a source only for a node after the grade", who, in)
 		case in == SourceRealmRules && !(n.Kind == KindAgent && n.Scratch):
 			return fmt.Errorf("%s: input %s is a source only for a scratch agent", who, in)
+		case in == SourceScenarioSteps && !(n.Kind == KindAgent && n.Output == string(ContractScenarios)):
+			return fmt.Errorf("%s: input %s is a source only for an agent whose output is %s", who, in, ContractScenarios)
 		}
 		if out, ok := visible[in]; ok {
 			if out == "" {
