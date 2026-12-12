@@ -366,6 +366,13 @@
         "$ref": "judgement.schema.json"
       }
     },
+    "scenarios_not_run": {
+      "description": "The scenarios of the run that had not run when the record was built, and why: one item for each such scenario, in the order of the scenarios as their ids first appear in the plan. Absent: the graph has no scenarios node. An empty list: no scenario is waiting or given up. The list is final only once the run's status is done: a run that is running, stopped, failed or paused can resume, and a scenario it has not reached may still run. Odin writes it on every run of a graph with a scenarios node, even when it is empty.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scenario_not_run"
+      }
+    },
     "process": {
       "type": "object",
       "additionalProperties": false,
@@ -906,6 +913,37 @@
         },
         "text": {
           "type": "string"
+        }
+      }
+    },
+    "scenario_not_run": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A scenario that had not run when the record was built, why, and the task that says so. Reason given-up: a task that names the scenario was given up, so it must not run; task is that task. Reason not-reached: the loop of the scenario's last naming task had not run when the record was built; task is that last naming task. So that one run always gives one record: when a naming task was given up and the last naming task's loop had not run either, given-up wins; when two or more naming tasks were given up, task is the first of them in plan order.",
+      "required": [
+        "id",
+        "reason",
+        "task"
+      ],
+      "properties": {
+        "id": {
+          "description": "The scenario's id, as its id tag names it without the @ (S01); the pattern of a plan task's scenarios.",
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^S[0-9]+$"
+        },
+        "reason": {
+          "description": "Why it had not run: given-up or not-reached, as the item's description says.",
+          "enum": [
+            "given-up",
+            "not-reached"
+          ]
+        },
+        "task": {
+          "description": "The task id: for given-up, the task that was given up (the first of them in plan order); for not-reached, the last naming task, whose loop had not run when the record was built.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
         }
       }
     },
