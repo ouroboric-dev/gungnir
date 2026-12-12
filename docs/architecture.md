@@ -169,19 +169,20 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   contract step's answer, the API's whole contract as the text of one OpenAPI 3.1 document (`openapi`), which Odin
   publishes byte for byte. It is not the built-in source `api_contract`, a consumed leaf's own contract file. No node
   kind reads it: its rules are the contract's own, in `APIContract.Check`, so a step's `check` and `submit` refuse a
-  draft. `APIContract.Operations` returns the operations (`APIOperation`: id, method, path) in the document's order,
-  or a `*ValidationError` at pointers under `/openapi` that refuses a text over `MaxAPIContractBytes` (1 MiB, in
-  bytes) or that does not parse as one OpenAPI 3.1 document (`openapi` 3.1.x, `info`, `paths`), a YAML merge key
-  (`<<`) anywhere, refused before any other rule (a rule would read the mapping without what the merge brings in), a
-  path outside `/api/`, a path item given as a `$ref` (the Go realm's authorisation rung cannot read one), no `GET /api/healthz` (`HealthPath`), an operation with no `operationId`, with spaces around it, over
-  `MaxOperationID` (200) characters, other than an ASCII letter then ASCII letters and digits (the pattern of that
-  rung), with another's or apart from another's only by the case of its first letter (the rung would name one test
-  after both), an operation with no `responses`, a range key in lower case (`4xx`: the web realm's contract probe reads
-  only `4XX`), and an error answer (4xx, 5xx, `4XX`, and a `default` with content) whose body has no reason
-  code: a required string property of the body, or of a required object property of it, whose values are listed with
-  `enum` or `const`, as the API template's health route gives its 503. Local `$ref`s of an answer or a schema are
-  followed, and an `allOf` is merged, each schema once, with every definition of a property; a `oneOf`
-  or `anyOf` is not read, and the refusal says to put the reason code in `properties`. Another file is not read.
+  draft. `APIContract.Operations` returns the operations (`APIOperation`: id, method, path) in the document's order, or
+  a `*ValidationError` at pointers under `/openapi` that refuses a text over `MaxAPIContractBytes` (1 MiB, in bytes) or
+  that does not parse as one OpenAPI 3.1 document (`openapi` 3.1.x, `info`, `paths`), a YAML merge key (`<<`) anywhere,
+  refused before any other rule (a rule would read the mapping without what the merge brings in), a path outside
+  `/api/`, a path item given as a `$ref` (the Go realm's authorisation rung cannot read one), no `GET /api/healthz`
+  (`HealthPath`), an operation with no `operationId`, with spaces around it, over `MaxOperationID` (200) characters,
+  other than an ASCII letter then ASCII letters and digits (the pattern of that rung), with another's or apart from
+  another's only by the case of its first letter (the rung would name one test after both), an operation with no
+  `responses`, a range key in lower case (`4xx`: the web realm's contract probe reads only `4XX`), and an error answer
+  (4xx, 5xx, `4XX`, and a `default` with content) whose body has no reason code: a required string property of the body,
+  or of a required object property of it, whose values are listed with `enum` or `const`, as the API template's health
+  route gives its 503. Local `$ref`s of an answer or a schema are followed, and an `allOf` is merged, each schema once,
+  with every definition of a property; a `oneOf` or `anyOf` is not read, and the refusal says to put the reason code in
+  `properties`. Another file is not read.
 - The resolver (process library, PL-T06, spec §3.7): package `process` (`Resolve`) reads a graph part and the parts it uses
   through each library's `fs.FS` and gives the flat schema-2 graph Odin runs: an inline node as written, a step use as an
   agent node, a loop use (`implementer: leaf`) as a `realm: leaf` loop with its reviewers from their steps. Input names bind by

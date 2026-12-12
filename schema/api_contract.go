@@ -54,20 +54,20 @@ func (c APIContract) Check() error {
 	return err
 }
 
-// Operations reads the document and returns its operations in the document's order. It refuses, with a
-// *ValidationError that lists every problem at a JSON pointer under /openapi: a text over MaxAPIContractBytes or
-// that does not parse as one OpenAPI 3.1 document, a YAML merge key (<<) anywhere, refused before any other rule, a
-// path outside /api/, a path item given as a $ref, no GET /api/healthz, an operation with no operationId, with spaces
-// around it, over MaxOperationID characters, other than an ASCII letter then ASCII letters and digits, with one that another
-// operation has, or with one that differs from another's only in the case of its first letter, an operation with no
-// responses, an answer key for a range in lower case (4xx for 4XX), and an error answer (4XX, 5XX, or a default with
-// content) whose body has no reason code. These rules follow what the realms' checks read: the Go realm's
-// authorisation rung (helheim-go devcontainer/checks/lib/authz) and the web realm's contract probe (midgard-react
+// Operations reads the document and returns its operations in the document's order. It refuses, with a *ValidationError
+// that lists every problem at a JSON pointer under /openapi: a text over MaxAPIContractBytes or that does not parse as
+// one OpenAPI 3.1 document, a YAML merge key (<<) anywhere, refused before any other rule, a path outside /api/, a path
+// item given as a $ref, no GET /api/healthz, an operation with no operationId, with spaces around it, over
+// MaxOperationID characters, other than an ASCII letter then ASCII letters and digits, with one that another operation
+// has, or with one that differs from another's only in the case of its first letter, an operation with no responses, an
+// answer key for a range in lower case (4xx for 4XX), and an error answer (4XX, 5XX, or a default with content) whose
+// body has no reason code. These rules follow what the realms' checks read: the Go realm's authorisation rung
+// (helheim-go devcontainer/checks/lib/authz) and the web realm's contract probe (midgard-react
 // devcontainer/checks/lib/probe.mjs), so a contract that binds every task passes them. A path item given by a YAML
 // alias is read, as they read it. A reason code is a required string property of the body, or of a required object
 // property of it, whose values are listed with enum or const, as the template's health route gives its 503. A local
-// $ref is followed, of an answer or a schema, and the members of an allOf are merged; a oneOf or an anyOf is not
-// read. It resolves no file and takes no example as a schema.
+// $ref is followed, of an answer or a schema, and the members of an allOf are merged; a oneOf or an anyOf is not read.
+// It resolves no file and takes no example as a schema.
 func (c APIContract) Operations() ([]APIOperation, error) {
 	r := &contractReader{}
 	ops := r.read(c.OpenAPI)
@@ -246,7 +246,7 @@ func (r *contractReader) mergeKeys(n *yaml.Node, at string, segs []string) {
 		}
 	case n.Kind == yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {
-			k := n.Content[i]
+			k := n.Content[i] // keys are not walked: yaml.v3 refuses a mapping as a key ("invalid map key") before this
 			if k.Kind == yaml.ScalarNode && k.ShortTag() == "!!merge" {
 				what := "the mapping"
 				switch {
