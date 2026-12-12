@@ -157,9 +157,11 @@ func TestARealmNamesItsScenariosCheckAndStepPatterns(t *testing.T) {
 		"no acceptance stack": {recipe + "sandbox:\n  stack: " + pgImage + "\n" + block, steps,
 			"scenarios belongs to a build realm that has a leaf recipe and an acceptance stack"},
 		"steps outside the realm": {recipe + stack + strings.Replace(block, "steps: devcontainer", "steps: ../devcontainer", 1), steps,
-			"scenarios.steps \"../devcontainer/checks/steps.txt\" must be a path inside the realm"},
+			"scenarios.steps \"../devcontainer/checks/steps.txt\" must be a path under devcontainer/checks/ of the realm, where the guarded checks are"},
+		"steps that climb out of the checks": {recipe + stack + strings.Replace(block, "steps: devcontainer/checks/steps.txt", "steps: devcontainer/checks/../../devcontainer/checks/steps.txt", 1), steps,
+			"scenarios.steps \"devcontainer/checks/../../devcontainer/checks/steps.txt\" must be a path under devcontainer/checks/ of the realm"},
 		"steps the realm lacks": {recipe + stack + strings.Replace(block, "steps.txt", "patterns.txt", 1), steps,
-			"scenarios.steps \"devcontainer/checks/patterns.txt\" must be a regular file of the realm"},
+			"scenarios.steps \"devcontainer/checks/patterns.txt\" must be a regular file of the realm, reached through no link"},
 		"a pattern outside the subset": {recipe + stack + block, "I open the home page\nI choose (the) {string}\n",
 			"scenarios.steps \"devcontainer/checks/steps.txt\": line 2: the step pattern I choose (the) {string}: ( ) optional text is outside the step pattern subset"},
 		"a file with no pattern": {recipe + stack + block, "# nothing yet\n",
@@ -173,5 +175,50 @@ func TestARealmNamesItsScenariosCheckAndStepPatterns(t *testing.T) {
 		if _, err := LoadPack(withSteps(t, c.pack, c.steps)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: LoadPack() = %v, want an error naming %q", name, err, c.want)
 		}
+	}
+
+	// The step patterns are a check's input: a looser pattern weakens every scenario check, so the file lives under
+	// devcontainer/checks/, which the guardrails guard (YG-HV-01), and is reached through no link. pack.yaml itself is not
+	// guarded, so a file elsewhere in the realm is refused.
+	write := func(t *testing.T, dir, f, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := func(f string) string {
+		return recipe + stack + strings.Replace(block, "devcontainer/checks/steps.txt", f, 1)
+	}
+	for name, f := range map[string]string{"at the realm's root": "steps.txt", "beside the checks": "devcontainer/steps.txt", "in another folder": "checks/steps.txt"} {
+		dir := recipeRealm(t, at(f))
+		write(t, dir, f, steps)
+		want := "scenarios.steps \"" + f + "\" must be a path under devcontainer/checks/ of the realm, where the guarded checks are"
+		if _, err := LoadPack(dir); err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("steps %s: LoadPack() = %v, want %q", name, err, want)
+		}
+	}
+	const linked = "scenarios.steps \"devcontainer/checks/steps.txt\" must be a regular file of the realm, reached through no link"
+	parent := recipeRealm(t, recipe+stack+block)
+	outside := t.TempDir()
+	write(t, outside, "checks/steps.txt", steps)
+	if err := os.Symlink(outside, filepath.Join(parent, "devcontainer")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadPack(parent); err == nil || !strings.HasSuffix(err.Error(), linked) {
+		t.Errorf("devcontainer, a link to a folder outside the realm: LoadPack() = %v, want %q", err, linked)
+	}
+	last := recipeRealm(t, recipe+stack+block)
+	write(t, last, "patterns.txt", steps)
+	if err := os.MkdirAll(filepath.Join(last, "devcontainer/checks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(last, "patterns.txt"), filepath.Join(last, "devcontainer/checks/steps.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadPack(last); err == nil || !strings.HasSuffix(err.Error(), linked) {
+		t.Errorf("steps.txt, a link to a file of the realm: LoadPack() = %v, want %q", err, linked)
 	}
 }

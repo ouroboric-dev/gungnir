@@ -1,0 +1,253 @@
+# The binding contract of this case: Example Studio's API with 32 operations, more than a problem lists (30).
+openapi: 3.1.0
+info:
+  title: Example Studio API
+  version: 0.1.0
+  description: The contract of this API. It is the source of truth for every consumer (spec §9.2).
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/healthz:
+    get:
+      operationId: getHealth
+      summary: Is the server up
+      responses:
+        "200":
+          description: The server is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+        "503":
+          description: The server is up but its database does not answer.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [database unavailable]
+  /api/photos/01:
+    get:
+      operationId: getPhoto01
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/02:
+    get:
+      operationId: getPhoto02
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/03:
+    get:
+      operationId: getPhoto03
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/04:
+    get:
+      operationId: getPhoto04
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/05:
+    get:
+      operationId: getPhoto05
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/06:
+    get:
+      operationId: getPhoto06
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/07:
+    get:
+      operationId: getPhoto07
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/08:
+    get:
+      operationId: getPhoto08
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/09:
+    get:
+      operationId: getPhoto09
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/10:
+    get:
+      operationId: getPhoto10
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/11:
+    get:
+      operationId: getPhoto11
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/12:
+    get:
+      operationId: getPhoto12
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/13:
+    get:
+      operationId: getPhoto13
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/14:
+    get:
+      operationId: getPhoto14
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/15:
+    get:
+      operationId: getPhoto15
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/16:
+    get:
+      operationId: getPhoto16
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/17:
+    get:
+      operationId: getPhoto17
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/18:
+    get:
+      operationId: getPhoto18
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/19:
+    get:
+      operationId: getPhoto19
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/20:
+    get:
+      operationId: getPhoto20
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/21:
+    get:
+      operationId: getPhoto21
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/22:
+    get:
+      operationId: getPhoto22
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/23:
+    get:
+      operationId: getPhoto23
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/24:
+    get:
+      operationId: getPhoto24
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/25:
+    get:
+      operationId: getPhoto25
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/26:
+    get:
+      operationId: getPhoto26
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/27:
+    get:
+      operationId: getPhoto27
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/28:
+    get:
+      operationId: getPhoto28
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/29:
+    get:
+      operationId: getPhoto29
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/30:
+    get:
+      operationId: getPhoto30
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.
+  /api/photos/31:
+    get:
+      operationId: getPhoto31
+      summary: One photo of the gallery
+      responses:
+        "200":
+          description: The photo.

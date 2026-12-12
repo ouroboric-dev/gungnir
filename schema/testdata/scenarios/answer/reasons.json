@@ -1,5 +1,6 @@
 {
   "unknown-operation": "/files/0/text: line 4: the step calls the operation getVersions, which is not in the binding contract: call one of getHealth, getVersion",
   "unknown-operation-in-background": "/files/0/text: line 3: the step calls the operation getStatus, which is not in the binding contract: call one of getHealth, getVersion",
+  "unknown-operation-of-many": "/files/0/text: line 4: the step calls the operation getVersion, which is not in the binding contract: call one of getHealth, getPhoto01, getPhoto02, getPhoto03, getPhoto04, getPhoto05, getPhoto06, getPhoto07, getPhoto08, getPhoto09, getPhoto10, getPhoto11, getPhoto12, getPhoto13, getPhoto14, getPhoto15, getPhoto16, getPhoto17, getPhoto18, getPhoto19, getPhoto20, getPhoto21, getPhoto22, getPhoto23, getPhoto24, getPhoto25, getPhoto26, getPhoto27, getPhoto28, getPhoto29 and 2 more",
   "unknown-step": "/files/0/text: line 5: the step \"the version is shown\" matches no step pattern"
 }
