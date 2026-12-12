@@ -179,6 +179,9 @@ func (t *typeCheck) node(n Node, visible map[string]string, at place) error {
 		if err := t.inputs("node "+n.ID, input, n, visible, at); err != nil {
 			return err
 		}
+		if err := checkUnbound("node "+n.ID, n.Unbound, n.Input, n.InputNames); err != nil {
+			return err
+		}
 		if n.Scenarios && !slices.Contains(n.Input, SourceScenarios) {
 			return fmt.Errorf("node %s: scenarios: true runs the task's scenarios, so the loop declares the input %s, which its implementer reads", n.ID, SourceScenarios)
 		}
@@ -191,6 +194,9 @@ func (t *typeCheck) node(n Node, visible map[string]string, at place) error {
 				return err
 			}
 			if err := t.inputs(who, r.Input, n, visible, at); err != nil {
+				return err
+			}
+			if err := checkUnbound(who, r.Unbound, r.Input, r.InputNames); err != nil {
 				return err
 			}
 		}
@@ -467,6 +473,19 @@ func (c promptCheck) session(who, prompt string, input []string) error {
 	for _, name := range PromptInputs(string(data), c.outputs) {
 		if !slices.Contains(input, name) {
 			return fmt.Errorf("%s: %s: %s names the input `%s`, which the session does not declare", c.file, who, prompt, name)
+		}
+	}
+	return nil
+}
+
+// checkUnbound refuses a name that is both read (an entry of input, under its prompt name) and unbound: the use
+// either binds the input or leaves it unbound (change graph spec §3.4). who names the node, and the reviewer.
+func checkUnbound(who string, unbound, input []string, names map[string]string) error {
+	for _, name := range unbound {
+		for _, id := range input {
+			if id == name || inputName(names, id) == name {
+				return fmt.Errorf("%s: %s is both in its input and unbound: a use binds an input or leaves it unbound", who, name)
+			}
 		}
 	}
 	return nil

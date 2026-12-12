@@ -363,17 +363,17 @@ func (x *expander) stepUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 	if err != nil {
 		return fail(err)
 	}
-	if err := bindsOnly(n.Bind, s, st.Input); err != nil {
+	if err := bindsOnly(n, s, st.Input); err != nil {
 		return fail(err)
 	}
-	input, names, err := x.bind(f, n.Bind, st.Input, sc)
+	input, names, unbound, err := x.bind(f, n, st.Input, sc)
 	if err != nil {
 		return fail(err)
 	}
 	out := schema.Node{
 		ID: flatID(f.prefix, n.ID), Kind: schema.KindAgent, Role: st.Role, Prompt: prompt, ReadOnly: st.ReadOnly,
 		MaxTurns: st.MaxTurns, MaxTokens: st.MaxTokens, Skills: slices.Clone(st.Skills), Input: input, Output: st.Output,
-		InputNames: names, Timeout: st.Timeout, Repo: n.Repo, Scratch: st.Scratch, When: st.When,
+		InputNames: names, Unbound: unbound, Timeout: st.Timeout, Repo: n.Repo, Scratch: st.Scratch, When: st.When,
 	}
 	read := input
 	if n.Reviews != "" {
@@ -451,10 +451,10 @@ func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 			}
 		}
 	}
-	if err := bindsOnly(n.Bind, lp, names); err != nil {
+	if err := bindsOnly(n, lp, names); err != nil {
 		return fail(err)
 	}
-	input, inNames, err := x.bind(f, n.Bind, l.Input, sc)
+	input, inNames, unbound, err := x.bind(f, n, l.Input, sc)
 	if err != nil {
 		return fail(err)
 	}
@@ -463,12 +463,12 @@ func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 	}
 	out := schema.Node{
 		ID: flatID(f.prefix, n.ID), Kind: schema.KindLoop, RealmFrom: schema.RealmLeaf, Role: l.Role, MaxTurns: l.MaxTurns,
-		MaxTokens: l.MaxTokens, Input: input, Output: l.Output, InputNames: inNames, Timeout: l.Timeout, Repo: n.Repo,
+		MaxTokens: l.MaxTokens, Input: input, Output: l.Output, InputNames: inNames, Unbound: unbound, Timeout: l.Timeout, Repo: n.Repo,
 		Attempts: l.Attempts, Scenarios: l.Scenarios, ScenariosTimeout: l.ScenariosTimeout,
 	}
 	src := f.from(lp, n.ID)
 	for _, r := range reviewers {
-		rin, rnames, err := x.bind(f, n.Bind, r.step.Input, sc)
+		rin, rnames, runbound, err := x.bind(f, n, r.step.Input, sc)
 		if err == nil {
 			err = distinctNames(rin, rnames)
 		}
@@ -477,7 +477,7 @@ func (x *expander) loopUse(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 		}
 		out.Reviewers = append(out.Reviewers, schema.Reviewer{
 			ID: r.id, Role: r.step.Role, Prompt: r.prompt, Skills: slices.Clone(r.step.Skills), MaxTurns: r.step.MaxTurns,
-			MaxTokens: r.step.MaxTokens, Timeout: r.step.Timeout, Input: rin, Output: r.step.Output, InputNames: rnames,
+			MaxTokens: r.step.MaxTokens, Timeout: r.step.Timeout, Input: rin, Output: r.step.Output, InputNames: rnames, Unbound: runbound,
 		})
 		x.keys[out.SessionKey(out.Reviewers[len(out.Reviewers)-1])] = src.reviewer(r.part)
 	}
@@ -595,9 +595,10 @@ func reviewerStep(s *part, st schema.Step) error {
 	return fmt.Errorf("%s sets %s: a reviewer's step sets no scratch, read_only or when; the loop runs it in the leaf", s, field)
 }
 
-// bindsOnly refuses a bind entry that names no input name of the used part (names, its reviewers' included).
-func bindsOnly(binds map[string]string, p *part, names []string) error {
-	for _, name := range slices.Sorted(maps.Keys(binds)) {
+// bindsOnly refuses a bind entry, bound or null, that names no input name of the used part (names, its reviewers'
+// included).
+func bindsOnly(n schema.PartNode, p *part, names []string) error {
+	for _, name := range slices.Sorted(maps.Keys(boundNames(n))) {
 		if !slices.Contains(names, name) {
 			return fmt.Errorf("bind %s: %s is not an input name of %s (its input: %s)", name, name, p, strings.Join(names, ", "))
 		}
@@ -605,34 +606,54 @@ func bindsOnly(binds map[string]string, p *part, names []string) error {
 	return nil
 }
 
+// boundNames is the set of the names a use's bind writes, null ones included.
+func boundNames(n schema.PartNode) map[string]bool {
+	out := map[string]bool{}
+	for name := range n.Bind {
+		out[name] = true
+	}
+	for _, name := range n.Unbind {
+		out[name] = true
+	}
+	return out
+}
+
 // bind turns the input names of a part a node of f's part uses into flat node ids (spec §3.4): a name the use binds
-// reads the node it names, a built-in source is itself, and any other name reads what sc maps it to. It returns the
-// ids, in order, and for each id that differs from its name, the name (spec §3.6).
-func (x *expander) bind(f *frame, binds map[string]string, names []string, sc scope) ([]string, map[string]string, error) {
+// reads the node it names, a name the use binds to null reads none, a built-in source is itself, and any other name
+// reads what sc maps it to. It returns the ids, in order, for each id that differs from its name, the name (spec
+// §3.6), and the names left unbound, in the order of names.
+func (x *expander) bind(f *frame, n schema.PartNode, names []string, sc scope) ([]string, map[string]string, []string, error) {
 	input := make([]string, 0, len(names))
 	var inputNames map[string]string
+	var unbound []string
 	nameOf := map[string]string{}
 	for _, name := range names {
 		var id string
 		var ok bool
-		target, bound := binds[name]
+		target, bound := n.Bind[name]
 		builtin := slices.Contains(schema.BuiltinSources(), name)
 		switch {
+		case slices.Contains(n.Unbind, name):
+			if builtin {
+				return nil, nil, nil, fmt.Errorf("bind %s: %s is a built-in source, which Odin gives; a bind cannot change it", name, name)
+			}
+			unbound = append(unbound, name)
+			continue
 		case bound && builtin:
-			return nil, nil, fmt.Errorf("bind %s: %s is a built-in source, which Odin gives; a bind cannot change it", name, name)
+			return nil, nil, nil, fmt.Errorf("bind %s: %s is a built-in source, which Odin gives; a bind cannot change it", name, name)
 		case bound:
 			if id, ok = sc[target]; !ok {
-				return nil, nil, x.unbound(f, fmt.Sprintf("bind %s: %s is not a node before it in its scope", name, target), target)
+				return nil, nil, nil, x.unbound(f, fmt.Sprintf("bind %s: %s is not a node before it in its scope", name, target), target)
 			}
 		case builtin:
 			id = name
 		default:
 			if id, ok = sc[name]; !ok {
-				return nil, nil, x.unbound(f, fmt.Sprintf("the input name %s binds to no node: no node %s comes before it in its scope, and the use binds none (bind: {%s: <node id>})", name, name, name), name)
+				return nil, nil, nil, x.unbound(f, fmt.Sprintf("the input name %s binds to no node: no node %s comes before it in its scope, and the use binds none (bind: {%s: <node id>})", name, name, name), name)
 			}
 		}
 		if other, dup := nameOf[id]; dup {
-			return nil, nil, fmt.Errorf("the input names %s and %s both bind to node %s", other, name, id)
+			return nil, nil, nil, fmt.Errorf("the input names %s and %s both bind to node %s", other, name, id)
 		}
 		nameOf[id] = name
 		input = append(input, id)
@@ -643,7 +664,7 @@ func (x *expander) bind(f *frame, binds map[string]string, names []string, sc sc
 			inputNames[id] = name
 		}
 	}
-	return input, inputNames, nil
+	return input, inputNames, unbound, nil
 }
 
 // unbound is a refusal of a name that reads no node, saying so when the name is a node an include hides.

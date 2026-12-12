@@ -121,6 +121,10 @@ type Node struct {
 	// the id: the resolver prefixes the ids of an included graph, and its prompts keep the short names (spec §3.6).
 	InputNames map[string]string `yaml:"input_names,omitempty"`
 
+	// Unbound names the inputs of the used part that the graph leaves unbound on purpose (bind: {name: null}): they
+	// are not in Input, and Odin tells the agent the graph gives none (spec §3.4). Loops and steps only.
+	Unbound []string `yaml:"unbound,omitempty"`
+
 	Timeout Duration     `yaml:"timeout"` // exec, agent, loop (each session), merge and pointer
 	Gate    gungnir.Gate `yaml:"gate"`    // gate: the approval point
 	Reruns  string       `yaml:"reruns"`  // gate: the agent node a rejection re-runs; set by ParseGraph
@@ -184,6 +188,7 @@ type Reviewer struct {
 	Output    string   `yaml:"output"` // the one contract its session returns
 
 	InputNames map[string]string `yaml:"input_names,omitempty"` // as a node's InputNames, for an entry of Input
+	Unbound    []string          `yaml:"unbound,omitempty"`     // as a node's Unbound
 }
 
 // InputName returns the name the node's prompt uses for the input id: its InputNames entry, or id.
