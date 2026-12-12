@@ -1,0 +1,8 @@
+version: 1
+guarded:
+  - path: gate.go
+    why: the approval points and their kinds
+  - path: sandbox*.go
+    why: what a sandbox may do
+  - path: schema/**
+    why: every contract and file format
