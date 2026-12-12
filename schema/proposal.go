@@ -24,8 +24,15 @@ type Proposal struct {
 	Notes         []string         `json:"notes,omitzero"`
 }
 
-// Check refuses a proposal that names a leaf twice, which the JSON Schema cannot say.
+// Check refuses a proposal that names a leaf or an open question id twice, which the JSON Schema cannot say.
 func (p Proposal) Check() error {
+	seen := map[string]bool{}
+	for _, q := range p.OpenQuestions {
+		if seen[q.ID] {
+			return fmt.Errorf("the open question id %s is used twice", q.ID)
+		}
+		seen[q.ID] = true
+	}
 	return uniqueLeaves(p.Leaves)
 }
 

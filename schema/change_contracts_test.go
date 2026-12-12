@@ -3,6 +3,7 @@ package schema
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -68,6 +69,14 @@ func TestTheChangeContractsCorpus(t *testing.T) {
 	for key := range reasons {
 		if (strings.HasPrefix(key, "proposal-bad.") || strings.HasPrefix(key, "delta-bad.")) && !seen[key] {
 			t.Errorf("reasons.json gives a reason for %s, which is no case", key)
+		}
+	}
+}
+
+func TestTheChangeContractsAreAgentOutputs(t *testing.T) {
+	for _, c := range []Contract{ContractProposal, ContractDelta} {
+		if !slices.Contains(Contracts(), c) || !slices.Contains(agentOutputs, c) {
+			t.Errorf("Contracts() and agentOutputs must list %s", c)
 		}
 	}
 }
