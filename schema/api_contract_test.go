@@ -116,8 +116,6 @@ func TestTheAPIContractRefusesWhatItCannotRead(t *testing.T) {
 		{"a lowercase 2xx", "\"200\": {description: The server's version.}", "2xx: {description: The server's version.}",
 			"/openapi/paths/~1api~1version/get/responses/2xx: the answer 2xx of GET /api/version is a range in lower case; write 2XX"},
 		{"a mixed-case 4Xx", "\"503\":", "4Xx:", "the answer 4Xx of GET /api/version is a range in lower case; write 4XX"},
-		{"a merge key in a path item", "  /api/version:\n    get:", "  /api/version:\n    <<: {post: {operationId: bad-id}}\n    get:",
-			"/openapi/paths/~1api~1version: the path item of /api/version holds a YAML merge key (<<); write the path item in place, so that the realm's checks can read its routes"},
 		{"two operationIds apart only by the first letter's case", "  /api/version:\n", "  /api/version/latest:\n    get:\n      operationId: GetVersion\n      responses:\n        \"200\": {description: The latest.}\n  /api/version:\n",
 			"/openapi/paths/~1api~1version/get/operationId: the operationId getVersion differs from GetVersion (GET /api/version/latest) only in the case of its first letter; the realm names one test after both (TestCrossTenantGetVersion), so rename one"},
 		{"a POST-only health route", "  /api/healthz:\n    get:", "  /api/healthz:\n    post:", "/openapi/paths: the operation GET /api/healthz is missing"},
@@ -157,6 +155,42 @@ func TestTheAPIContractRefusesWhatItCannotRead(t *testing.T) {
 				t.Errorf("the error does not hold %q: %v", c.want, err)
 			}
 		})
+	}
+}
+
+// A YAML merge key (<<) is refused wherever it is, before any other rule: the realms' checks may read a merged mapping
+// otherwise than this check does, so a merge could make a false refusal or a false pass. Each case gives one problem.
+func TestTheAPIContractRefusesAMergeKeyAnywhere(t *testing.T) {
+	const anchors = "x-shared:\n  op: &op {operationId: getVersion, responses: {\"200\": {description: V.}}}\n  bad: &bad {\"400\": {description: Bad.}}\n  reason: &reason {required: [reason]}\n"
+	cases := []struct{ name, old, new, want string }{
+		{"in a path item", "  /api/version:\n    get:", "  /api/version:\n    <<: {post: {operationId: bad-id}}\n    get:",
+			"/openapi/paths/~1api~1version: the path item of /api/version holds a YAML merge key (<<); write it in place, so that the realm's checks read what it holds"},
+		{"in an operation that it completes", "  /api/healthz:\n    get:\n      operationId: getHealth\n      responses:\n        \"200\": {description: The server is up.}\n  /api/version:\n    get:\n      operationId: getVersion\n      responses:\n        \"200\": {description: The server's version.}\n",
+			"  /api/healthz:\n    get:\n      operationId: getHealth\n      responses:\n        \"200\": {description: The server is up.}\n  /api/version:\n    get:\n      <<: *op\n      x-old:\n        \"200\": {description: The server's version.}\n",
+			"/openapi/paths/~1api~1version/get: the operation GET /api/version holds a YAML merge key (<<); write it in place"},
+		{"in responses, with an error answer that has no reason", "        \"200\": {description: The server's version.}\n", "        \"200\": {description: The server's version.}\n        <<: *bad\n",
+			"/openapi/paths/~1api~1version/get/responses: the mapping holds a YAML merge key (<<); write it in place"},
+		{"in a schema", "                required: [reason]\n", "                <<: *reason\n",
+			"/openapi/paths/~1api~1version/get/responses/503/content/application~1json/schema: the mapping holds a YAML merge key (<<); write it in place"},
+		{"at the root", "info: {title: Example Studio API, version: 0.1.0}\n", "<<: {info: {title: Example Studio API, version: 0.1.0}}\n",
+			"/openapi: the mapping holds a YAML merge key (<<); write it in place"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if !strings.Contains(contractDoc, c.old) {
+				t.Fatalf("the base document holds no %q", c.old)
+			}
+			doc := anchors + strings.Replace(contractDoc, c.old, c.new, 1)
+			_, err := (&APIContract{OpenAPI: doc}).Operations()
+			var ve *ValidationError
+			if !errors.As(err, &ve) || len(ve.Errors) != 1 || !strings.Contains(ve.Errors[0], c.want) {
+				t.Fatalf("Operations() = %v; want one problem holding %q\n%s", err, c.want, doc)
+			}
+		})
+	}
+	// A quoted "<<" is a key like any other, not a merge.
+	if _, err := (&APIContract{OpenAPI: "x-keys: {\"<<\": 1}\n" + contractDoc}).Operations(); err != nil {
+		t.Errorf("a quoted << is refused: %v", err)
 	}
 }
 
@@ -283,7 +317,7 @@ func TestTheAPIContractFollowsRefsAndMergesAllOf(t *testing.T) {
 		t.Errorf("Operations() = %+v, %v; want the operation behind the alias read, and its id refused as used twice", ops, err)
 	}
 	// A whole path item given by a YAML alias is read and taken: the realm's checks decode YAML, which resolves the
-	// alias, so they read the routes it holds. Only a $ref and a merge key are refused.
+	// alias, so they read the routes it holds. Only a $ref and a merge key (TestTheAPIContractRefusesAMergeKeyAnywhere) are refused.
 	ops, err = (&APIContract{OpenAPI: "openapi: 3.1.0\ninfo: {title: Example Studio API, version: 0.1.0}\nx-items:\n  y: &y\n    get:\n      operationId: getY\n      responses: {\"200\": {description: Y.}}\npaths:\n" + healthPath + "  /api/y: *y\n"}).Operations()
 	if err != nil || len(ops) != 2 || ops[1] != (APIOperation{ID: "getY", Method: "GET", Path: "/api/y"}) {
 		t.Errorf("Operations() = %+v, %v; want getY from the path item behind the alias", ops, err)
