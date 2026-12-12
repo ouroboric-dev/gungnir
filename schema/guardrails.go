@@ -87,7 +87,8 @@ func LoadBaseline(file string) (*Baseline, error) {
 	return &b, nil
 }
 
-// Match returns the first guarded entry whose glob matches the repo-relative path.
+// Match returns the first guarded entry whose glob matches p, which must be repo-relative and clean
+// (see MatchGlob).
 func (g *Guardrails) Match(p string) (GuardedPath, bool) {
 	for _, e := range g.Guarded {
 		if MatchGlob(e.Path, p) {
@@ -98,22 +99,33 @@ func (g *Guardrails) Match(p string) (GuardedPath, bool) {
 }
 
 // expandSegment expands the one {a,b,c} group of a segment into its alternatives. A segment with no
-// group is its own only alternative.
+// group is its own only alternative. A { or } inside [...] is a plain character.
 func expandSegment(seg string) ([]string, error) {
-	open := strings.IndexAny(seg, "{}")
+	open, end := -1, -1
+	inClass := false
+	for i := 0; i < len(seg); i++ {
+		switch c := seg[i]; {
+		case inClass:
+			inClass = c != ']'
+		case c == '[':
+			inClass = true
+		case c == '{':
+			if open >= 0 {
+				return nil, fmt.Errorf("segment %q: only one {a,b} group is allowed in a segment, and it may not nest", seg)
+			}
+			open = i
+		case c == '}':
+			if open < 0 || end >= 0 {
+				return nil, fmt.Errorf("segment %q: } without {", seg)
+			}
+			end = i
+		}
+	}
 	if open < 0 {
 		return []string{seg}, nil
 	}
-	if seg[open] == '}' {
-		return nil, fmt.Errorf("segment %q: } without {", seg)
-	}
-	end := strings.IndexAny(seg[open+1:], "{}")
-	if end < 0 || seg[open+1+end] == '{' {
-		return nil, fmt.Errorf("segment %q: a { group must close with } and may not nest", seg)
-	}
-	end += open + 1
-	if strings.ContainsAny(seg[end+1:], "{}") {
-		return nil, fmt.Errorf("segment %q: only one {a,b} group is allowed in a segment", seg)
+	if end < 0 {
+		return nil, fmt.Errorf("segment %q: a { group must close with }", seg)
 	}
 	var out []string
 	for _, alt := range strings.Split(seg[open+1:end], ",") {
@@ -125,7 +137,11 @@ func expandSegment(seg string) ([]string, error) {
 	return out, nil
 }
 
-// ValidGlob reports why a pattern is not a glob of the dialect written in the schemas.
+// ValidGlob reports why a pattern is not a glob of the dialect: segments split on /; *, ? and [...]
+// match within one segment as path.Match does; a segment that is exactly ** matches zero or more
+// segments, and ** inside a longer segment is refused; {a,b,c} inside a segment means any of the
+// alternatives, not nested, and { and } are plain characters inside [...]; there are no \ escapes.
+// No leading /, no ./, no .., no empty segment.
 func ValidGlob(pattern string) error {
 	if pattern == "" {
 		return fmt.Errorf("glob is empty")
@@ -140,6 +156,12 @@ func ValidGlob(pattern string) error {
 		case ".", "..":
 			return fmt.Errorf("glob %q: no %s segment", pattern, seg)
 		}
+		if strings.Contains(seg, "**") && seg != "**" {
+			return fmt.Errorf("glob %q: ** must be a whole segment", pattern)
+		}
+		if strings.Contains(seg, `\`) {
+			return fmt.Errorf("glob %q: no \\ escapes", pattern)
+		}
 		alts, err := expandSegment(seg)
 		if err != nil {
 			return fmt.Errorf("glob %q: %w", pattern, err)
@@ -153,10 +175,17 @@ func ValidGlob(pattern string) error {
 	return nil
 }
 
-// MatchGlob reports whether a repo-relative path matches the pattern. An invalid pattern matches nothing.
+// MatchGlob reports whether a path matches the pattern (dialect: see ValidGlob). The path must be
+// repo-relative and clean: no ./ or .., no leading /, no trailing /, no empty segment. An unclean path
+// and an invalid pattern match nothing.
 func MatchGlob(pattern, p string) bool {
-	if ValidGlob(pattern) != nil {
+	if ValidGlob(pattern) != nil || p == "" {
 		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
 	}
 	return matchSegments(strings.Split(pattern, "/"), strings.Split(p, "/"))
 }

@@ -24,6 +24,14 @@ func TestMatchGlob(t *testing.T) {
 		{"products/yggdrasil", "products/yggdrasil", true},
 		{"products/yggdrasil", "products/yggdrasil/odin", false},
 		{"internal/engine/*_test.go", "internal/engine/a/b_test.go", false},
+		{"a/**", "a", true},
+		{"a/**/b", "a/b", true},
+		{"a/**/b", "a/x/y/b", true},
+		{"a/b", "./a/b", false},
+		{"a/b", "/a/b", false},
+		{"a/b", "a/b/", false},
+		{"a/**", "a/b/", false},
+		{"a/[{]x", "a/{x", true},
 	} {
 		if got := MatchGlob(c.pattern, c.path); got != c.want {
 			t.Errorf("MatchGlob(%q, %q) = %v, want %v", c.pattern, c.path, got, c.want)
@@ -32,7 +40,7 @@ func TestMatchGlob(t *testing.T) {
 }
 
 func TestValidGlob(t *testing.T) {
-	for _, bad := range []string{"", "/abs", "./x", "a/../b", "a//b", "a/", "a/{b", "{a,{b}}", "[", "a}", "a/{}"} {
+	for _, bad := range []string{"", "/abs", "./x", "a/../b", "a//b", "a/", "a/{b", "{a,{b}}", "[", "a}", "a/{}", "internal/**.go", "a**", "**_test.go", `a\*`} {
 		if err := ValidGlob(bad); err == nil {
 			t.Errorf("ValidGlob(%q) = nil, want an error", bad)
 		}
@@ -40,7 +48,7 @@ func TestValidGlob(t *testing.T) {
 	for _, ok := range []string{
 		"standards/**", "products/yggdrasil", "umbrella.yaml", ".gitmodules", "go.work", "gate.go", "sandbox*.go",
 		"schema/**", "sandbox/**", "checks/**", "scan/**", "*/graph.yaml", "devcontainer/checks/**",
-		"devcontainer/Containerfile", "internal/{gate,ledger,lock}/**", "**/graph.yaml", "a/[a-c]?.go",
+		"devcontainer/Containerfile", "internal/{gate,ledger,lock}/**", "**/graph.yaml", "a/[a-c]?.go", "a/[{]x",
 	} {
 		if err := ValidGlob(ok); err != nil {
 			t.Errorf("ValidGlob(%q) = %v", ok, err)
@@ -58,7 +66,7 @@ func writeGuardrails(t *testing.T, text string) string {
 }
 
 func TestLoadGuardrails(t *testing.T) {
-	g, err := LoadGuardrails(filepath.Join("testdata", "guardrails", "valid-odin"))
+	_, err := LoadGuardrails(filepath.Join("testdata", "guardrails", "valid-odin"))
 	if err == nil || !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("a missing file: err = %v, want fs.ErrNotExist", err)
 	}
@@ -70,7 +78,7 @@ func TestLoadGuardrails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "guardrails.yaml"), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	g, err = LoadGuardrails(dir)
+	g, err := LoadGuardrails(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,6 +120,15 @@ func TestLoadBaseline(t *testing.T) {
 	}
 	if len(ygg.Guarded) != 4 || ygg.Images == nil || ygg.Images.MinAgeDays != 14 {
 		t.Errorf("yggdrasil = %+v", ygg)
+	}
+	for name, text := range map[string]string{"empty": "", "duplicate key": "guarded: [a]\nguarded: [b]\n"} {
+		f := filepath.Join(t.TempDir(), "baseline.yaml")
+		if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadBaseline(f); err == nil {
+			t.Errorf("%s: loaded, want an error", name)
+		}
 	}
 	for _, name := range []string{"baseline-age-0.yaml", "baseline-unknown.yaml", "baseline-empty-glob.yaml"} {
 		if _, err := LoadBaseline(filepath.Join("testdata", "guardrails", "invalid", name)); err == nil {
