@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/baseline.schema.json",
+  "title": "baseline.yaml",
+  "description": "The rules of one level of the standards that can be data. A lower level may only add to the list and tighten a limit. Glob dialect: segments split on /; * ? and [...] match within one segment as path.Match does; a segment that is exactly ** matches zero or more segments; {a,b,c} inside a segment means any of the alternatives, not nested; { and } are plain characters inside [...], and there are no \\ escapes. A ** inside a longer segment is refused. No leading /, no ./, no .., no empty segment. A pattern with no wildcard matches that exact path, which may be a submodule. Globs match paths relative to the repo root. The Go parser also checks every glob.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["guarded"],
+  "properties": {
+    "guarded": {
+      "type": "array",
+      "description": "globs guarded in every repo below this level",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min_age_days"],
+      "properties": {
+        "min_age_days": { "type": "integer", "minimum": 1, "description": "the least age in days of a base image (RR-13)" }
+      }
+    }
+  }
+}

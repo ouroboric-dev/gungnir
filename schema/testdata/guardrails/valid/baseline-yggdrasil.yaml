@@ -1,0 +1,2 @@
+guarded: [.github/workflows/**, guardrails.yaml, standards/**, devcontainer/checks/**]
+images: {min_age_days: 14}   # RR-13
