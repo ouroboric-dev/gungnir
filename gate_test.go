@@ -1,6 +1,7 @@
 package gungnir
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -10,6 +11,21 @@ import (
 func TestUIIsASoftApprovalPoint(t *testing.T) {
 	if GateUI != "ui" || !GateUI.Known() || GateUI.Hard() {
 		t.Errorf("ui: %q known %v, hard %v; want a known, soft approval point", GateUI, GateUI.Known(), GateUI.Hard())
+	}
+}
+
+// The scenarios gate (change binding-contract-and-scenarios, spec §7.1) is a soft approval point: it stops in
+// step-by-step and key-points and passes on its own in unattended mode, a row Odin's table holds. It adds a stop and
+// changes no other.
+func TestScenariosIsASoftApprovalPoint(t *testing.T) {
+	if GateScenarios != "scenarios" || !GateScenarios.Known() || GateScenarios.Hard() {
+		t.Errorf("scenarios: %q known %v, hard %v; want a known, soft approval point", GateScenarios, GateScenarios.Known(), GateScenarios.Hard())
+	}
+	want := []Gate{GateDesign, GateSpec, GateUI, GateScenarios, GatePlan, GateFeature, GateMerge, GatePointer, GatePointerContract, GateEscalation,
+		GateDeployProd, GateStoreSubmit, GateRealSecrets, GateBudgetCap, GateExternalInput, GatePolicyViolation, GateShrinkGuard,
+		GateGuardrailChange, GateRepoAdmin}
+	if got := Gates(); !slices.Equal(got, want) {
+		t.Errorf("Gates() = %v, want %v: the scenarios point added after ui, and no other changed", got, want)
 	}
 }
 

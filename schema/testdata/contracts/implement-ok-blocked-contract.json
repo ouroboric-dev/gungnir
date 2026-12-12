@@ -1,0 +1,6 @@
+{
+  "blocked": {
+    "reason": "The contract's getVersion answers 200 with no body, and the task needs the version in it.",
+    "contract": true
+  }
+}

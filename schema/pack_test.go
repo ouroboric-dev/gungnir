@@ -122,3 +122,56 @@ func TestARealmNamesTheContractItOwnsAndTheCopyItKeeps(t *testing.T) {
 		}
 	}
 }
+
+// A realm's scenarios block names the acceptance check that runs the scenarios, a command list, and the file of its
+// step patterns, a regular file of the realm whose every pattern is of the subset (change
+// binding-contract-and-scenarios). The scenarios run on the realm's acceptance stack, so only a realm with a leaf
+// recipe and an acceptance stack sets it.
+func TestARealmNamesItsScenariosCheckAndStepPatterns(t *testing.T) {
+	const stack = "sandbox:\n  stack: " + pgImage + "\n  acceptance:\n    stack: " + pgImage + "\n"
+	const block = "scenarios:\n  check: [accept-scenarios.sh, --tags]\n  steps: devcontainer/checks/steps.txt\n"
+	withSteps := func(t *testing.T, pack, steps string) string {
+		dir := recipeRealm(t, pack)
+		if err := os.MkdirAll(filepath.Join(dir, "devcontainer/checks"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "devcontainer/checks/steps.txt"), []byte(steps), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	const steps = "# the generic steps\nI open the home page\nI call {string}\n"
+	p, err := LoadPack(withSteps(t, recipe+stack+block, steps))
+	if err != nil {
+		t.Fatalf("LoadPack() = %v", err)
+	}
+	if s := p.Scenarios; s == nil || !slices.Equal(s.Check, []string{"accept-scenarios.sh", "--tags"}) || s.Steps != "devcontainer/checks/steps.txt" {
+		t.Errorf("Scenarios = %+v", p.Scenarios)
+	}
+	if p, err := LoadPack(recipeRealm(t, recipe)); err != nil || p.Scenarios != nil {
+		t.Errorf("a realm with no scenarios block: %v, %+v", err, p)
+	}
+	refused := map[string]struct{ pack, steps, want string }{
+		"no leaf recipe": {"name: x\nversion: 0.1.0\n" + stack + block, steps,
+			"scenarios belongs to a build realm that has a leaf recipe and an acceptance stack"},
+		"no acceptance stack": {recipe + "sandbox:\n  stack: " + pgImage + "\n" + block, steps,
+			"scenarios belongs to a build realm that has a leaf recipe and an acceptance stack"},
+		"steps outside the realm": {recipe + stack + strings.Replace(block, "steps: devcontainer", "steps: ../devcontainer", 1), steps,
+			"scenarios.steps \"../devcontainer/checks/steps.txt\" must be a path inside the realm"},
+		"steps the realm lacks": {recipe + stack + strings.Replace(block, "steps.txt", "patterns.txt", 1), steps,
+			"scenarios.steps \"devcontainer/checks/patterns.txt\" must be a regular file of the realm"},
+		"a pattern outside the subset": {recipe + stack + block, "I open the home page\nI choose (the) {string}\n",
+			"scenarios.steps \"devcontainer/checks/steps.txt\": line 2: the step pattern I choose (the) {string}: ( ) optional text is outside the step pattern subset"},
+		"a file with no pattern": {recipe + stack + block, "# nothing yet\n",
+			"scenarios.steps \"devcontainer/checks/steps.txt\": the file holds no step pattern"},
+		"no check":       {recipe + stack + strings.Replace(block, "  check: [accept-scenarios.sh, --tags]\n", "", 1), steps, "check"},
+		"an empty check": {recipe + stack + strings.Replace(block, "[accept-scenarios.sh, --tags]", "[]", 1), steps, "check"},
+		"no steps":       {recipe + stack + strings.Replace(block, "  steps: devcontainer/checks/steps.txt\n", "", 1), steps, "steps"},
+		"another key":    {recipe + stack + block + "  timeout: 15m\n", steps, "timeout"},
+	}
+	for name, c := range refused {
+		if _, err := LoadPack(withSteps(t, c.pack, c.steps)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: LoadPack() = %v, want an error naming %q", name, err, c.want)
+		}
+	}
+}
