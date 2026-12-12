@@ -28,8 +28,9 @@ func TestARecordListsTheScenariosThatNeverRan(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, item := range map[string]map[string]any{
-		"given up":    {"id": "S01", "reason": "given-up", "task": "notes-T002"},
-		"not reached": {"id": "S120", "reason": "not-reached", "task": "notes-T010"},
+		"given up":      {"id": "S01", "reason": "given-up", "task": "notes-T002"},
+		"not reached":   {"id": "S120", "reason": "not-reached", "task": "notes-T010"},
+		"a task of 100": {"id": "S02", "reason": "given-up", "task": strings.Repeat("t", 100)},
 	} {
 		if err := Validate(ContractRecord, recordWith(t, []any{item})); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -43,13 +44,14 @@ func TestARecordRefusesAScenarioNotRunThatIsWrong(t *testing.T) {
 		where string // the JSON pointer and the word the refusal must hold
 		word  string
 	}{
-		"an id with no S":          {map[string]any{"id": "01", "reason": "given-up", "task": "notes-T002"}, "/scenarios_not_run/0/id", "S"},
-		"an id written as its tag": {map[string]any{"id": "@S01", "reason": "given-up", "task": "notes-T002"}, "/scenarios_not_run/0/id", "S"},
-		"an id too long":           {map[string]any{"id": "S" + strings.Repeat("1", 16), "reason": "given-up", "task": "notes-T002"}, "/scenarios_not_run/0/id", "16"},
+		"an id with no S":          {map[string]any{"id": "01", "reason": "given-up", "task": "notes-T002"}, "/scenarios_not_run/0/id", "pattern"},
+		"an id written as its tag": {map[string]any{"id": "@S01", "reason": "given-up", "task": "notes-T002"}, "/scenarios_not_run/0/id", "pattern"},
+		"an id too long":           {map[string]any{"id": "S" + strings.Repeat("1", 16), "reason": "given-up", "task": "notes-T002"}, "/scenarios_not_run/0/id", "maxLength"},
 		"an unknown reason":        {map[string]any{"id": "S01", "reason": "not-named", "task": "notes-T002"}, "/scenarios_not_run/0/reason", "given-up"},
 		"given up with no task":    {map[string]any{"id": "S01", "reason": "given-up"}, "/scenarios_not_run/0", "task"},
 		"not reached with no task": {map[string]any{"id": "S01", "reason": "not-reached"}, "/scenarios_not_run/0", "task"},
-		"an empty task":            {map[string]any{"id": "S01", "reason": "given-up", "task": ""}, "/scenarios_not_run/0/task", "1"},
+		"an empty task":            {map[string]any{"id": "S01", "reason": "given-up", "task": ""}, "/scenarios_not_run/0/task", "minLength"},
+		"a task too long":          {map[string]any{"id": "S01", "reason": "given-up", "task": strings.Repeat("t", 101)}, "/scenarios_not_run/0/task", "maxLength"},
 		"no reason":                {map[string]any{"id": "S01", "task": "notes-T002"}, "/scenarios_not_run/0", "reason"},
 		"no id":                    {map[string]any{"reason": "given-up", "task": "notes-T002"}, "/scenarios_not_run/0", "id"},
 		"an extra key":             {map[string]any{"id": "S01", "reason": "given-up", "task": "notes-T002", "why": "x"}, "/scenarios_not_run/0", "why"},
@@ -138,5 +140,34 @@ func TestTheReasonsAreTheSchemasOwn(t *testing.T) {
 	want := []string{string(ScenarioGivenUp), string(ScenarioNotReached)}
 	if !slices.Equal(got, want) {
 		t.Errorf("the schema's reasons are %v, Go's %v", got, want)
+	}
+}
+
+// The list is read while a run can still resume (stopped, failed, paused, running), so its words must not say the run
+// ended, and they must say how one run always gives one list (review of gungnir#99).
+func TestTheRecordSaysWhenTheListIsFinalAndHowItIsBuilt(t *testing.T) {
+	record := readSchemaFile(t, "run-record.schema.json")
+	list := record["properties"].(map[string]any)["scenarios_not_run"].(map[string]any)["description"].(string)
+	item := recordItemSchema(t)
+	words := list + " " + item["description"].(string)
+	for _, p := range item["properties"].(map[string]any) {
+		words += " " + p.(map[string]any)["description"].(string)
+	}
+	for _, want := range []string{
+		"final only once the run's status is done", // I1
+		"no scenario is waiting or given up",       // I1: []
+		"when the record was built",                // I1: not-reached
+		"first of them in plan order",              // M1: two naming tasks given up
+		"given-up wins",                            // M1: given up and not reached
+		"as their ids first appear in the plan",    // M3: the order
+	} {
+		if !strings.Contains(words, want) {
+			t.Errorf("the descriptions do not say %q", want)
+		}
+	}
+	for _, gone := range []string{"abandoned", "never ran", "run ended"} {
+		if strings.Contains(words, gone) {
+			t.Errorf("the descriptions still say %q", gone)
+		}
 	}
 }
