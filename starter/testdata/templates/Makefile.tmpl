@@ -1,0 +1,15 @@
+# {{.Project}}: a fixture of the renderer's tests, not the runtime realm's template.
+.DEFAULT_GOAL := help
+
+help:
+	@echo "lint test"
+
+lint:
+{{- range .Leaves}}
+	docker run --rm -v "$(CURDIR)/{{.Dir}}:/work" -w /work {{.Image}} sh -c {{makeEscape (shell .Lint)}}
+{{- end}}
+
+test:
+{{- range .Leaves}}
+	docker run --rm -v "$(CURDIR)/{{.Dir}}:/work" -w /work {{.Image}} sh -c {{makeEscape (shell .Test)}}
+{{- end}}

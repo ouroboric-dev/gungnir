@@ -1,0 +1,6 @@
+{
+  "name": {{json .Project}},
+  "dockerComposeFile": ["../compose.yaml"],
+  "service": "work",
+  "runServices": [{{range $i, $l := .Leaves}}{{if $i}}, {{end}}{{json $l.Service}}{{end}}]
+}
