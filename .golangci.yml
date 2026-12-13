@@ -1,0 +1,164 @@
+# The realm's lint config, loosened for code written before the realm existed.
+# From `version: "2"` to `generated: disable`, this is a byte copy of nidavellir-go's
+# devcontainer/checks/config/golangci.yml (main d5fd9c6, nidavellir-go 0.1.0). The rest turns off what failed on
+# gungnir when the realm came (CG-T07): golangci-lint 2.14.0 found 105 findings on the realm's config alone
+# (with --uniq-by-line=false). Each exclusion is debt to remove (backlog B-407): fix its findings, then take it out.
+# A task must not add exclusions: the realm's static rung refuses a change to this file.
+version: "2"
+run:
+  # exclusion paths are relative to the folder the linter runs in, not the folder of this file
+  relative-path-mode: wd
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+  exclusions:
+    # A "Code generated" header proves nothing, the agent can write one: no file is skipped for it.
+    generated: disable
+    # A rule that no longer matches a finding is reported, so the debt list stays true.
+    warn-unused: true
+    rules:
+      # errcheck in production code, an error return value not checked: 13 findings in 5 files.
+      - linters: [errcheck]
+        text: '^Error return value of `(f\.Close|fmt\.Fprintf|fmt\.Fprintln|os\.Remove|tmp\.Close)`'
+        path: "^(\
+          cmd/guardrails/main|\
+          process/read|\
+          schema/features|\
+          schema/hashtree|\
+          schema/stack\
+          )[.]go$"
+      # errcheck in tests: 1 finding in 1 file.
+      - linters: [errcheck]
+        path: "^schema/features_test[.]go$"
+      # errorlint in production code, an error compared or asserted, not with errors.Is or As: 3 findings in 2 files.
+      - linters: [errorlint]
+        text: '^(non-wrapping format verb for fmt\.Errorf)'
+        path: "^(\
+          process/expand|\
+          process/params\
+          )[.]go$"
+      # errorlint in tests: 1 finding in 1 file.
+      - linters: [errorlint]
+        path: "^schema/plan_test[.]go$"
+      # gosec G101, a string that looks like a credential: 2 findings in 1 file.
+      - linters: [gosec]
+        text: '^G101\b'
+        path: "^schema/ui_review_test[.]go$"
+      # gosec G104, an error not handled: 3 findings in 2 files.
+      - linters: [gosec]
+        text: '^G104\b'
+        path: "^(\
+          schema/features|\
+          schema/features_test\
+          )[.]go$"
+      # gosec G122, a file operation in a WalkDir callback on a path that may race: 1 finding in 1 file.
+      - linters: [gosec]
+        text: '^G122\b'
+        path: "^schema/stack[.]go$"
+      # gosec G204, a subprocess started with variable arguments: 3 findings in 2 files.
+      - linters: [gosec]
+        text: '^G204\b'
+        path: "^(\
+          cmd/guardrails/main|\
+          cmd/guardrails/main_test\
+          )[.]go$"
+      # gosec G301, a folder made with permissions above 0750: 15 findings in 10 files.
+      - linters: [gosec]
+        text: '^G301\b'
+        path: "^(\
+          cmd/guardrails/main_test|\
+          process/helpers_test|\
+          schema/graph_prompts_test|\
+          schema/graph_test|\
+          schema/hashtree_test|\
+          schema/pack_needs_test|\
+          schema/pack_product_test|\
+          schema/pack_recipe_test|\
+          schema/pack_stack_test|\
+          schema/pack_test\
+          )[.]go$"
+      # gosec G302, a file opened with permissions above 0600: 1 finding in 1 file.
+      - linters: [gosec]
+        text: '^G302\b'
+        path: "^schema/hashtree_test[.]go$"
+      # gosec G304, a file read from a path in a variable: 25 findings in 22 files.
+      - linters: [gosec]
+        text: '^G304\b'
+        path: "^(\
+          process/imports_test|\
+          schema/api_contract_test|\
+          schema/change_contracts_test|\
+          schema/factory|\
+          schema/features|\
+          schema/features_test|\
+          schema/graph|\
+          schema/graph_types|\
+          schema/guardrails|\
+          schema/guardrails_test|\
+          schema/operator_test|\
+          schema/pack|\
+          schema/parts_test|\
+          schema/plan_test|\
+          schema/ready_operations_test|\
+          schema/run_record_process_test|\
+          schema/scenarios_answer_test|\
+          schema/scenarios_test|\
+          schema/stack|\
+          schema/stages_test|\
+          schema/umbrella|\
+          schema/umbrella_test\
+          )[.]go$"
+      # gosec G306, a file written with permissions above 0600: 23 findings in 14 files.
+      - linters: [gosec]
+        text: '^G306\b'
+        path: "^(\
+          cmd/guardrails/main_test|\
+          process/helpers_test|\
+          schema/features_test|\
+          schema/graph_prompts_test|\
+          schema/graph_test|\
+          schema/guardrails_test|\
+          schema/pack_design_input_test|\
+          schema/pack_needs_test|\
+          schema/pack_product_test|\
+          schema/pack_recipe_test|\
+          schema/pack_sandbox_test|\
+          schema/pack_stack_test|\
+          schema/pack_test|\
+          schema/umbrella\
+          )[.]go$"
+      # gosec G401, a weak hash (sha1): 1 finding in 1 file.
+      - linters: [gosec]
+        text: '^G401\b'
+        path: "^process/helpers_test[.]go$"
+      # gosec G505, the crypto/sha1 import: 1 finding in 1 file.
+      - linters: [gosec]
+        text: '^G505\b'
+        path: "^process/helpers_test[.]go$"
+      # gosec G702, a command from a tainted value: 2 findings in 1 file.
+      - linters: [gosec]
+        text: '^G702\b'
+        path: "^cmd/guardrails/main[.]go$"
+      # gosec G703, a path from a tainted value: 2 findings in 2 files.
+      - linters: [gosec]
+        text: '^G703\b'
+        path: "^(\
+          cmd/guardrails/main|\
+          schema/guardrails_test\
+          )[.]go$"
+      # staticcheck QF1001, a negation De Morgan's law could simplify: 7 findings in 4 files.
+      - linters: [staticcheck]
+        text: '^QF1001\b'
+        path: "^(\
+          schema/graph_types|\
+          schema/models_test|\
+          schema/ui_prototype|\
+          schema/ui_prototype_static\
+          )[.]go$"
+      # staticcheck SA4006, a value assigned and never used: 1 finding in 1 file.
+      - linters: [staticcheck]
+        text: '^SA4006\b'
+        path: "^schema/graph_max_tokens_test[.]go$"
