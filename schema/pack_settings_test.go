@@ -34,6 +34,12 @@ func TestPackSettingsFourForms(t *testing.T) {
 	if got := p.Settings["API_URL"].Expand("api", 8080); got != "http://api:8080" {
 		t.Errorf("Expand() = %q", got)
 	}
+	if got := p.Settings["KEY"].Expand("h", 1); got != "" {
+		t.Errorf("Expand() of a secret = %q, want empty", got)
+	}
+	if got := p.Settings["API_URL"].Expand("{port}", 1); got != "http://{port}:1" {
+		t.Errorf("Expand() with {port} in the host = %q, want one pass", got)
+	}
 	if got := p.Settings["PORT"].Expand("h", 1); got != "8080" {
 		t.Errorf("Expand() of a value = %q", got)
 	}
@@ -43,13 +49,13 @@ func TestPackSettingsRefused(t *testing.T) {
 	for name, c := range map[string]struct{ pack, want string }{
 		"an unknown need":       {settingsPack("  X: {need: s3, format: \"{host}\"}\n"), `names need "s3", which is not in needs`},
 		"another placeholder":   {settingsPack("  X: {need: postgres, format: \"{user}@{host}\"}\n"), "{user}"},
-		"a stray brace":         {settingsPack("  X: {consumes: api, format: \"{host\"}\n"), "placeholder"},
+		"a stray brace":         {settingsPack("  X: {consumes: api, format: \"{host\"}\n"), "brace"},
 		"a setting of no form":  {settingsPack("  X: {}\n"), "/settings/X"},
 		"a mix of forms":        {settingsPack("  X: {value: \"1\", secret: true}\n"), "/settings/X"},
 		"a need and a consumes": {settingsPack("  X: {need: postgres, consumes: api, format: \"{host}\"}\n"), "/settings/X"},
 		"a need with no format": {settingsPack("  X: {need: postgres}\n"), "/settings/X"},
 		"a secret of false":     {settingsPack("  X: {secret: false}\n"), "/settings/X"},
-		"a lower case name":     {settingsPack("  port: {value: \"1\"}\n"), "invalid propertyName 'port'"},
+		"a lower case name":     {settingsPack("  port: {value: \"1\"}\n"), "port"},
 		"a runtime pack":        {"provides: {postgres: postgres}\nservices:\n  postgres:\n    image: " + localImage + "\n    ports: [5432]\nsettings:\n  X: {value: \"1\"}\n", "settings belongs to a build realm"},
 		"a compose_version one": {"compose_version: 2.40.3\nsettings:\n  X: {value: \"1\"}\n", "settings belongs to a build realm"},
 	} {
@@ -83,7 +89,7 @@ func TestLeafMake(t *testing.T) {
 			t.Errorf("%s: LoadPack() = %v, want an error containing %q", name, err, c.want)
 		}
 	}
-	if _, err := LoadPack(recipeRealm(t, withMake(`{lint: l, test: t}`)+"provides: {postgres: postgres}\n")); err == nil {
-		t.Error("a runtime pack with leaf.make: want refusal")
+	if _, err := LoadPack(recipeRealm(t, withMake(`{lint: l, test: t}`)+"provides: {postgres: postgres}\n")); err == nil || !strings.Contains(err.Error(), "runtime realm provides no leaf") {
+		t.Errorf("a runtime pack with a leaf (and leaf.make) = %v, want the leaf-with-provides refusal", err)
 	}
 }

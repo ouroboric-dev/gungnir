@@ -358,12 +358,9 @@ func (p *Pack) checkRecipe(file, dir string) error {
 		}
 	}
 	if m := p.leafMake(); m != nil {
-		if len(p.Provides) > 0 || p.Product != nil {
-			return fmt.Errorf("%s: leaf.make belongs to a build realm, and this pack provides services or a product", file)
-		}
-		for what, c := range map[string]string{"lint": m.Lint, "test": m.Test} {
-			if !oneCommandLine.MatchString(c) {
-				return fmt.Errorf("%s: leaf.make.%s must be one command line", file, what)
+		for _, c := range []struct{ what, cmd string }{{"lint", m.Lint}, {"test", m.Test}} {
+			if !oneCommandLine.MatchString(c.cmd) {
+				return fmt.Errorf("%s: leaf.make.%s must be one command line", file, c.what)
 			}
 		}
 	}
