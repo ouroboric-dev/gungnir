@@ -13,6 +13,20 @@
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
     "graph": { "type": "string", "minLength": 1, "description": "the pack's graph, relative to the pack; a realm that offers no graph has none" },
+    "compose_version": { "type": "string", "pattern": "^2\\.[0-9]+\\.[0-9]+$", "description": "a runtime realm: the Docker Compose version (2.x.y) its product's files need; a build realm's pack has none" },
+    "settings": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Z][A-Z0-9_]*$" },
+      "description": "a build realm: the runtime settings of its leaf, each in exactly one form; a runtime realm's pack has none",
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "object", "additionalProperties": false, "required": ["value"], "properties": { "value": { "type": "string" } }, "description": "a fixed value" },
+          { "type": "object", "additionalProperties": false, "required": ["need", "format"], "properties": { "need": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }, "format": { "type": "string", "minLength": 1 } }, "description": "wired from a service in needs; the loader checks the need and that the only placeholders are {host} and {port}" },
+          { "type": "object", "additionalProperties": false, "required": ["consumes", "format"], "properties": { "consumes": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" }, "format": { "type": "string", "minLength": 1 } }, "description": "wired from the leaf of that directory name that the leaf consumes; the only placeholders are {host} and {port}" },
+          { "type": "object", "additionalProperties": false, "required": ["secret"], "properties": { "secret": { "const": true } }, "description": "a secret the local run generates" }
+        ]
+      }
+    },
     "design_input": { "type": "boolean", "description": "a graph pack: its runs need a design input, a folder in the shape of a company's identity" },
     "roles": {
       "type": "object",
@@ -69,6 +83,16 @@
         "captures": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "the check of leaf.checks that photographs screens; the loader checks it is one of them" },
         "renders": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "the check of the pack's checks that draws prototype pages, for the rendered check of a UI design; the loader checks that the pack defines it, that it is not in leaf.checks and that ui is true" },
         "contract": { "type": "string", "minLength": 1, "description": "the contract file the leaf owns, relative to the leaf, such as openapi.yaml: what a leaf that consumes it copies; the loader checks it is a regular file of the template" },
+        "make": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lint", "test"],
+          "description": "the commands a product's make lint and make test run in the leaf's folder; each is one shell command line (the loader refuses a newline)",
+          "properties": {
+            "lint": { "type": "string", "minLength": 1 },
+            "test": { "type": "string", "minLength": 1 }
+          }
+        },
         "contract_copy": {
           "type": "object",
           "additionalProperties": false,
@@ -131,7 +155,41 @@
           "image": { "type": "string", "pattern": "^[a-z0-9][a-z0-9./_-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$" },
           "env": { "type": "object", "additionalProperties": { "type": "string" } },
           "ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 } },
-          "command": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 256 } }
+          "command": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 256 } },
+          "local": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "what a local run needs and a sandbox does not; a sandbox ignores it, and its command and entrypoint MAY hold $",
+            "properties": {
+              "volumes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["name", "path"],
+                  "properties": {
+                    "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*$" },
+                    "path": { "type": "string", "pattern": "^/" }
+                  }
+                }
+              },
+              "healthcheck": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["test"],
+                "properties": {
+                  "test": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                  "interval": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+                  "timeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+                  "retries": { "type": "integer", "minimum": 1 }
+                }
+              },
+              "entrypoint": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              "command": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              "secrets": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" } },
+              "env": { "type": "object", "additionalProperties": { "type": "string" } }
+            }
+          }
         }
       }
     },

@@ -126,6 +126,13 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   prototypes of a UI design. Like `design`, it stops in every mode, and a factory config may set it to `auto` in
   unattended mode only. A graph's `ui` gate must re-run a node whose output is `ygg.ui/v1`, or the
   node a fanout that assembles `ygg.ui/v1` reads through its `over` (`CheckTypes`).
+- Renders a product's starter files (change product-starter-files): package `starter` holds `Model` (the project,
+  the compose version, the runtime realm's services with their `local` blocks folded in, the leaves with their
+  resolved settings, ports, dev image and `make` commands, and the secrets), `Model.Check` and `Render(templates,
+  model)`. Every file `X.tmpl` of `templates` renders to `X` in the umbrella with `text/template`, a closed set of
+  functions and `missingkey=error`; a plain file, a symlink, a path outside the umbrella, a field the model lacks
+  and a leaf with two settings of one name are refused. Odin builds the model; a realm's test renders its own
+  templates with a fixture one.
 - Validates configs against those schemas.
 - Takes every interface change first: one PR here, plus one in each affected component (spec §1).
 

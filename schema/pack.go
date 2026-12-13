@@ -5,7 +5,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ouroboric-dev/gungnir"
@@ -45,6 +47,89 @@ type Pack struct {
 	// Scenarios is how a build realm runs the scenarios of a graph with scenarios (change
 	// binding-contract-and-scenarios). Nil, the realm runs none.
 	Scenarios *PackScenarios `yaml:"scenarios"`
+	// ComposeVersion is the Docker Compose version (2.x.y) the files of a runtime realm's product need.
+	// A build realm's pack has none.
+	ComposeVersion string `yaml:"compose_version"`
+	// Settings are the runtime settings of the leaf of a build realm, by name (PORT): each is a fixed value, a
+	// value wired from a service of Needs, a value wired from a leaf the leaf consumes, or a generated secret.
+	// A runtime realm's pack has none.
+	Settings map[string]PackSetting `yaml:"settings"`
+}
+
+// SettingForm is which of the four forms a PackSetting takes.
+type SettingForm string
+
+// The four forms of a setting.
+const (
+	SettingValue    SettingForm = "value"    // a fixed value
+	SettingNeed     SettingForm = "need"     // wired from a service the realm needs
+	SettingConsumes SettingForm = "consumes" // wired from a leaf the leaf consumes
+	SettingSecret   SettingForm = "secret"   // a secret the local run generates
+)
+
+// PackSetting is one runtime setting of a build realm's leaf, in exactly one of four forms:
+// {value}, {need, format}, {consumes, format} or {secret: true}.
+type PackSetting struct {
+	Value    string `yaml:"value"`    // a fixed value
+	Need     string `yaml:"need"`     // one of the pack's needs; its service's host and port fill Format
+	Consumes string `yaml:"consumes"` // the directory name of a leaf the leaf consumes; its host and port fill Format
+	Format   string `yaml:"format"`   // with need or consumes: a pattern whose only placeholders are {host} and {port}
+	Secret   bool   `yaml:"secret"`   // a generated secret
+}
+
+// Form reports which form the setting takes. A setting LoadPack accepted has exactly one.
+func (s PackSetting) Form() SettingForm {
+	switch {
+	case s.Need != "":
+		return SettingNeed
+	case s.Consumes != "":
+		return SettingConsumes
+	case s.Secret:
+		return SettingSecret
+	}
+	return SettingValue
+}
+
+// Expand returns the setting's text: Format with {host} and {port} filled for a wired setting, and Value for a
+// fixed one. A secret has no text here and gives "".
+func (s PackSetting) Expand(host string, port int) string {
+	switch s.Form() {
+	case SettingNeed, SettingConsumes:
+		return strings.NewReplacer("{host}", host, "{port}", strconv.Itoa(port)).Replace(s.Format)
+	case SettingValue:
+		return s.Value
+	}
+	return ""
+}
+
+var (
+	placeholderRE  = regexp.MustCompile(`\{[^{}]*\}`)
+	oneCommandLine = regexp.MustCompile(`^[^\n\r]*\S[^\n\r]*$`)
+)
+
+// check refuses a format with a placeholder other than {host} and {port}, or a brace that is none.
+func (s PackSetting) check(file, name string) error {
+	if s.Format == "" {
+		return nil
+	}
+	rest := s.Format
+	for _, m := range placeholderRE.FindAllString(s.Format, -1) {
+		if m != "{host}" && m != "{port}" {
+			return fmt.Errorf("%s: settings.%s.format has the placeholder %s; only {host} and {port} are allowed", file, name, m)
+		}
+		rest = strings.Replace(rest, m, "", 1)
+	}
+	if strings.ContainsAny(rest, "{}") {
+		return fmt.Errorf("%s: settings.%s.format has a brace that is no placeholder; only {host} and {port} are allowed", file, name)
+	}
+	return nil
+}
+
+// PackMake is the make block of a leaf recipe: the commands `make lint` and `make test` run in the leaf's folder,
+// each one shell command line.
+type PackMake struct {
+	Lint string `yaml:"lint"`
+	Test string `yaml:"test"`
 }
 
 // PackScenarios is the scenarios block of a build realm: the acceptance check that runs the scenarios, on the realm's
@@ -124,6 +209,8 @@ type PackRecipe struct {
 	// ContractCopy says where the leaf keeps its copy of the contract of a leaf it consumes, and which check of its
 	// ladder compares the two. Nil, it keeps none.
 	ContractCopy *PackContractCopy `yaml:"contract_copy"`
+	// Make is the commands a product's `make lint` and `make test` run in the leaf's folder. Nil, the recipe names none.
+	Make *PackMake `yaml:"make"`
 }
 
 // PackContractCopy is the copy a leaf keeps of the contract of a leaf it consumes (change contract-input). Odin gives
@@ -142,6 +229,73 @@ type PackService struct {
 	// Command replaces the image's own command, as an argument vector: for an image that does nothing
 	// without one.
 	Command []string `yaml:"command"`
+	// Local is what a local run (`make up`) needs and a sandbox does not. A sandbox ignores it, and
+	// ServiceList leaves it out, so the `$` rule above does not apply to it.
+	Local *PackLocal `yaml:"local"`
+}
+
+// PackLocal is the optional local block of a service of a runtime realm's pack.
+type PackLocal struct {
+	Volumes     []PackVolume      `yaml:"volumes"`     // named volumes and where they mount
+	Healthcheck *PackHealthcheck  `yaml:"healthcheck"` // how the run knows the service is up
+	Entrypoint  []string          `yaml:"entrypoint"`  // an argument vector; MAY hold $
+	Command     []string          `yaml:"command"`     // an argument vector; MAY hold $
+	Secrets     []string          `yaml:"secrets"`     // names of the secrets the local run generates
+	Env         map[string]string `yaml:"env"`         // values MAY name a declared secret as ${NAME}
+}
+
+// PackVolume is a named volume and the path it mounts at in the service.
+type PackVolume struct {
+	Name string `yaml:"name"`
+	Path string `yaml:"path"`
+}
+
+// PackHealthcheck is a service's healthcheck: the command and its timings.
+type PackHealthcheck struct {
+	Test     []string `yaml:"test"`
+	Interval string   `yaml:"interval"`
+	Timeout  string   `yaml:"timeout"`
+	Retries  int      `yaml:"retries"`
+}
+
+var (
+	secretRefRE = regexp.MustCompile(`\$\{([^}]*)\}`)
+)
+
+// check refuses a local block a compose file could not be made from.
+func (l *PackLocal) check(file, svc string) error {
+	vols := map[string]bool{}
+	for _, v := range l.Volumes {
+		if vols[v.Name] {
+			return fmt.Errorf("%s: services.%s.local.volumes names %q twice", file, svc, v.Name)
+		}
+		vols[v.Name] = true
+		if !path.IsAbs(v.Path) {
+			return fmt.Errorf("%s: services.%s.local.volumes %q: path %q must be absolute", file, svc, v.Name, v.Path)
+		}
+	}
+	secrets := map[string]bool{}
+	for _, s := range l.Secrets {
+		if secrets[s] {
+			return fmt.Errorf("%s: services.%s.local.secrets names %q twice", file, svc, s)
+		}
+		secrets[s] = true
+	}
+	for _, k := range sortedKeys(l.Env) {
+		for _, m := range secretRefRE.FindAllStringSubmatch(l.Env[k], -1) {
+			if !secrets[m[1]] {
+				return fmt.Errorf("%s: services.%s.local.env %s names ${%s}, which is not in local.secrets", file, svc, k, m[1])
+			}
+		}
+	}
+	return nil
+}
+
+func (p *Pack) leafMake() *PackMake {
+	if p.Leaf == nil {
+		return nil
+	}
+	return p.Leaf.Make
 }
 
 // ServiceList returns the pack's services for a sandbox spec, sorted by name.
@@ -187,6 +341,35 @@ func (p *Pack) checkRecipe(file, dir string) error {
 	}
 	if p.Sandbox != nil && (len(p.Provides) > 0 || p.Product != nil) {
 		return fmt.Errorf("%s: a runtime realm provides no leaf and no stack: sandbox cannot go with provides or product", file)
+	}
+	if p.ComposeVersion != "" && (p.Leaf != nil || p.Sandbox != nil) {
+		return fmt.Errorf("%s: compose_version belongs to a runtime realm, and this pack is a build realm's", file)
+	}
+	if len(p.Settings) > 0 && (len(p.Provides) > 0 || p.Product != nil || p.ComposeVersion != "") {
+		return fmt.Errorf("%s: settings belongs to a build realm, and this pack provides services or a product", file)
+	}
+	for _, name := range sortedKeys(p.Settings) {
+		st := p.Settings[name]
+		if err := st.check(file, name); err != nil {
+			return err
+		}
+		if st.Need != "" && !slices.Contains(p.Needs, st.Need) {
+			return fmt.Errorf("%s: settings.%s names need %q, which is not in needs", file, name, st.Need)
+		}
+	}
+	if m := p.leafMake(); m != nil {
+		for _, c := range []struct{ what, cmd string }{{"lint", m.Lint}, {"test", m.Test}} {
+			if !oneCommandLine.MatchString(c.cmd) {
+				return fmt.Errorf("%s: leaf.make.%s must be one command line", file, c.what)
+			}
+		}
+	}
+	for _, name := range sortedKeys(p.Services) {
+		if l := p.Services[name].Local; l != nil {
+			if err := l.check(file, name); err != nil {
+				return err
+			}
+		}
 	}
 	seenNeed := map[string]bool{}
 	for _, n := range p.Needs {
