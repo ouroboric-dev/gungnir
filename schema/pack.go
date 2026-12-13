@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -45,6 +46,9 @@ type Pack struct {
 	// Scenarios is how a build realm runs the scenarios of a graph with scenarios (change
 	// binding-contract-and-scenarios). Nil, the realm runs none.
 	Scenarios *PackScenarios `yaml:"scenarios"`
+	// ComposeVersion is the Docker Compose version (2.x.y) the files of a runtime realm's product need.
+	// A build realm's pack has none.
+	ComposeVersion string `yaml:"compose_version"`
 }
 
 // PackScenarios is the scenarios block of a build realm: the acceptance check that runs the scenarios, on the realm's
@@ -142,6 +146,66 @@ type PackService struct {
 	// Command replaces the image's own command, as an argument vector: for an image that does nothing
 	// without one.
 	Command []string `yaml:"command"`
+	// Local is what a local run (`make up`) needs and a sandbox does not. A sandbox ignores it, and
+	// ServiceList leaves it out, so the `$` rule above does not apply to it.
+	Local *PackLocal `yaml:"local"`
+}
+
+// PackLocal is the optional local block of a service of a runtime realm's pack.
+type PackLocal struct {
+	Volumes     []PackVolume      `yaml:"volumes"`     // named volumes and where they mount
+	Healthcheck *PackHealthcheck  `yaml:"healthcheck"` // how the run knows the service is up
+	Entrypoint  []string          `yaml:"entrypoint"`  // an argument vector; MAY hold $
+	Command     []string          `yaml:"command"`     // an argument vector; MAY hold $
+	Secrets     []string          `yaml:"secrets"`     // names of the secrets the local run generates
+	Env         map[string]string `yaml:"env"`         // values MAY name a declared secret as ${NAME}
+}
+
+// PackVolume is a named volume and the path it mounts at in the service.
+type PackVolume struct {
+	Name string `yaml:"name"`
+	Path string `yaml:"path"`
+}
+
+// PackHealthcheck is a service's healthcheck: the command and its timings.
+type PackHealthcheck struct {
+	Test     []string `yaml:"test"`
+	Interval string   `yaml:"interval"`
+	Timeout  string   `yaml:"timeout"`
+	Retries  int      `yaml:"retries"`
+}
+
+var (
+	secretRefRE = regexp.MustCompile(`\$\{([^}]*)\}`)
+)
+
+// check refuses a local block a compose file could not be made from.
+func (l *PackLocal) check(file, svc string) error {
+	vols := map[string]bool{}
+	for _, v := range l.Volumes {
+		if vols[v.Name] {
+			return fmt.Errorf("%s: services.%s.local.volumes names %q twice", file, svc, v.Name)
+		}
+		vols[v.Name] = true
+		if !path.IsAbs(v.Path) {
+			return fmt.Errorf("%s: services.%s.local.volumes %q: path %q must be absolute", file, svc, v.Name, v.Path)
+		}
+	}
+	secrets := map[string]bool{}
+	for _, s := range l.Secrets {
+		if secrets[s] {
+			return fmt.Errorf("%s: services.%s.local.secrets names %q twice", file, svc, s)
+		}
+		secrets[s] = true
+	}
+	for _, k := range sortedKeys(l.Env) {
+		for _, m := range secretRefRE.FindAllStringSubmatch(l.Env[k], -1) {
+			if !secrets[m[1]] {
+				return fmt.Errorf("%s: services.%s.local.env %s names ${%s}, which is not in local.secrets", file, svc, k, m[1])
+			}
+		}
+	}
+	return nil
 }
 
 // ServiceList returns the pack's services for a sandbox spec, sorted by name.
@@ -187,6 +251,16 @@ func (p *Pack) checkRecipe(file, dir string) error {
 	}
 	if p.Sandbox != nil && (len(p.Provides) > 0 || p.Product != nil) {
 		return fmt.Errorf("%s: a runtime realm provides no leaf and no stack: sandbox cannot go with provides or product", file)
+	}
+	if p.ComposeVersion != "" && (p.Leaf != nil || p.Sandbox != nil) {
+		return fmt.Errorf("%s: compose_version belongs to a runtime realm, and this pack is a build realm's", file)
+	}
+	for _, name := range sortedKeys(p.Services) {
+		if l := p.Services[name].Local; l != nil {
+			if err := l.check(file, name); err != nil {
+				return err
+			}
+		}
 	}
 	seenNeed := map[string]bool{}
 	for _, n := range p.Needs {

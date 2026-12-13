@@ -13,6 +13,7 @@
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
     "graph": { "type": "string", "minLength": 1, "description": "the pack's graph, relative to the pack; a realm that offers no graph has none" },
+    "compose_version": { "type": "string", "pattern": "^2\\.[0-9]+\\.[0-9]+$", "description": "a runtime realm: the Docker Compose version (2.x.y) its product's files need; a build realm's pack has none" },
     "design_input": { "type": "boolean", "description": "a graph pack: its runs need a design input, a folder in the shape of a company's identity" },
     "roles": {
       "type": "object",
@@ -131,7 +132,41 @@
           "image": { "type": "string", "pattern": "^[a-z0-9][a-z0-9./_-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$" },
           "env": { "type": "object", "additionalProperties": { "type": "string" } },
           "ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 } },
-          "command": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 256 } }
+          "command": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 256 } },
+          "local": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "what a local run needs and a sandbox does not; a sandbox ignores it, and its command and entrypoint MAY hold $",
+            "properties": {
+              "volumes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["name", "path"],
+                  "properties": {
+                    "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*$" },
+                    "path": { "type": "string", "pattern": "^/" }
+                  }
+                }
+              },
+              "healthcheck": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["test"],
+                "properties": {
+                  "test": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                  "interval": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+                  "timeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+                  "retries": { "type": "integer", "minimum": 1 }
+                }
+              },
+              "entrypoint": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              "command": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              "secrets": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" } },
+              "env": { "type": "object", "additionalProperties": { "type": "string" } }
+            }
+          }
         }
       }
     },
