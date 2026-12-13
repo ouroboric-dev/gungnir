@@ -176,8 +176,7 @@ type PackHealthcheck struct {
 }
 
 var (
-	secretRefRE  = regexp.MustCompile(`\$\{([^}]*)\}`)
-	composeVerRE = regexp.MustCompile(`^2\.[0-9]+\.[0-9]+$`)
+	secretRefRE = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
 
 // check refuses a local block a compose file could not be made from.

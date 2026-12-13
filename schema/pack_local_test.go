@@ -53,7 +53,7 @@ func TestPackServiceLocal(t *testing.T) {
 }
 
 func TestPackServiceDollarRule(t *testing.T) {
-	if _, err := LoadPack(writePack(t, strings.Replace(localService(""), `["server"]`, `["server $X"]`, 1))); err == nil || !strings.Contains(err.Error(), "$") {
+	if _, err := LoadPack(writePack(t, strings.Replace(localService(""), `["server"]`, `["server $X"]`, 1))); err == nil || !strings.Contains(err.Error(), "command argument 1 has a '$'") {
 		t.Errorf("a $ in command: %v, want refusal", err)
 	}
 	if _, err := LoadPack(writePack(t, localService("    env:\n      A: $B\n"))); err == nil {
@@ -65,20 +65,20 @@ func TestPackServiceDollarRule(t *testing.T) {
 }
 
 func TestPackServiceLocalRefused(t *testing.T) {
-	for name, block := range map[string]string{
-		"an unknown key":        "    local:\n      ports: [1]\n",
-		"a volume without path": "    local:\n      volumes: [{name: a}]\n",
-		"a relative mount":      "    local:\n      volumes: [{name: a, path: data}]\n",
-		"a healthcheck no test": "    local:\n      healthcheck: {retries: 3}\n",
-		"zero retries":          "    local:\n      healthcheck: {test: [CMD, true], retries: 0}\n",
-		"a lower case secret":   "    local:\n      secrets: [key]\n",
-		"a secret named twice":  "    local:\n      secrets: [KEY, KEY]\n",
-		"an env of an unknown ": "    local:\n      env: {A: \"${NOPE}\"}\n",
-		"an empty command":      "    local:\n      command: []\n",
-		"a volume named twice":  "    local:\n      volumes: [{name: a, path: /a}, {name: a, path: /b}]\n",
+	for name, c := range map[string]struct{ block, want string }{
+		"an unknown key":        {"    local:\n      ports: [1]\n", "additional properties 'ports'"},
+		"a volume without path": {"    local:\n      volumes: [{name: a}]\n", "missing property 'path'"},
+		"a relative mount":      {"    local:\n      volumes: [{name: a, path: data}]\n", "/local/volumes/0/path"},
+		"a healthcheck no test": {"    local:\n      healthcheck: {retries: 3}\n", "missing property 'test'"},
+		"zero retries":          {"    local:\n      healthcheck: {test: [CMD, \"true\"], retries: 0}\n", "/healthcheck/retries"},
+		"a lower case secret":   {"    local:\n      secrets: [key]\n", "/local/secrets/0"},
+		"a secret named twice":  {"    local:\n      secrets: [KEY, KEY]\n", `local.secrets names "KEY" twice`},
+		"an env of an unknown":  {"    local:\n      env: {A: \"${NOPE}\"}\n", "${NOPE}"},
+		"an empty command":      {"    local:\n      command: []\n", "/local/command"},
+		"a volume named twice":  {"    local:\n      volumes: [{name: a, path: /a}, {name: a, path: /b}]\n", `local.volumes names "a" twice`},
 	} {
-		if _, err := LoadPack(writePack(t, localService(block))); err == nil {
-			t.Errorf("%s: LoadPack() = nil, want an error", name)
+		if _, err := LoadPack(writePack(t, localService(c.block))); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: LoadPack() = %v, want an error containing %q", name, err, c.want)
 		}
 	}
 }
