@@ -1,9 +1,9 @@
 # The realm's lint config, loosened for code written before the realm existed.
 # From `version: "2"` to `generated: disable`, this is a byte copy of nidavellir-go's
-# devcontainer/checks/config/golangci.yml (a373410). The rest turns off what failed on gungnir when the realm came
-# (CG-T07): golangci-lint 2.14.0 found 105 findings on the realm's config alone (with --uniq-by-line=false).
-# Each exclusion is debt to remove (backlog B-407): fix its findings, then take it out. A task must not add
-# exclusions: the realm's static rung refuses a change to this file.
+# devcontainer/checks/config/golangci.yml (main d5fd9c6, nidavellir-go 0.1.0). The rest turns off what failed on
+# gungnir when the realm came (CG-T07): golangci-lint 2.14.0 found 105 findings on the realm's config alone
+# (with --uniq-by-line=false). Each exclusion is debt to remove (backlog B-407): fix its findings, then take it out.
+# A task must not add exclusions: the realm's static rung refuses a change to this file.
 version: "2"
 run:
   # exclusion paths are relative to the folder the linter runs in, not the folder of this file
@@ -20,23 +20,29 @@ linters:
     # A rule that no longer matches a finding is reported, so the debt list stays true.
     warn-unused: true
     rules:
-      # errcheck, an error return value not checked: 14 findings in 6 files.
+      # errcheck in production code, an error return value not checked: 13 findings in 5 files.
       - linters: [errcheck]
+        text: '^Error return value of `(f\.Close|fmt\.Fprintf|fmt\.Fprintln|os\.Remove|tmp\.Close)`'
         path: "^(\
           cmd/guardrails/main|\
           process/read|\
           schema/features|\
-          schema/features_test|\
           schema/hashtree|\
           schema/stack\
           )[.]go$"
-      # errorlint, an error compared or asserted without errors.Is or errors.As: 4 findings in 3 files.
+      # errcheck in tests: 1 finding in 1 file.
+      - linters: [errcheck]
+        path: "^schema/features_test[.]go$"
+      # errorlint in production code, an error compared or asserted, not with errors.Is or As: 3 findings in 2 files.
       - linters: [errorlint]
+        text: '^(non-wrapping format verb for fmt\.Errorf)'
         path: "^(\
           process/expand|\
-          process/params|\
-          schema/plan_test\
+          process/params\
           )[.]go$"
+      # errorlint in tests: 1 finding in 1 file.
+      - linters: [errorlint]
+        path: "^schema/plan_test[.]go$"
       # gosec G101, a string that looks like a credential: 2 findings in 1 file.
       - linters: [gosec]
         text: '^G101\b'
