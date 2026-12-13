@@ -1,0 +1,59 @@
+# Example Studio: a fixture of the renderer's tests, not the runtime realm's template.
+# Needs Docker Compose 2.40.3 or later.
+name: "Example Studio"
+services:
+  postgres:
+    image: "docker.io/library/postgres:18.4@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    environment:
+      POSTGRES_DB: "app"
+      POSTGRES_HOST_AUTH_METHOD: "trust"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  s3:
+    image: "docker.io/chrislusf/seaweedfs:4.45@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["echo \"$S3_ACCESS_KEY_ID\" > /data/id && exec weed server -s3 -dir=/data"]
+    environment:
+      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID}"
+      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY}"
+    volumes:
+      - s3-data:/data
+  api:
+    build:
+      context: "repos/api"
+      dockerfile: Containerfile
+    environment:
+      DATABASE_URL: "postgres://postgres@postgres:5432/app?sslmode=disable"
+      PORT: "8080"
+      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID}"
+      S3_BUCKET: "photos"
+      S3_ENDPOINT: "http://s3:8333"
+      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      s3:
+        condition: service_healthy
+  web:
+    build:
+      context: "repos/web"
+      dockerfile: Containerfile
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    environment:
+      API_URL: "http://api:8080"
+      HOST: "0.0.0.0"
+      PORT: "3000"
+    depends_on:
+      s3:
+        condition: service_healthy
+      api:
+        condition: service_started
+volumes:
+  postgres-data: {}
+  s3-data: {}

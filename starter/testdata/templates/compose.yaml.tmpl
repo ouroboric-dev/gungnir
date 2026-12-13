@@ -1,0 +1,68 @@
+# {{.Project}}: a fixture of the renderer's tests, not the runtime realm's template.
+# Needs Docker Compose {{.ComposeVersion}} or later.
+name: {{json .Project}}
+services:
+{{- range .Services}}
+  {{.Name}}:
+    image: {{json .Image}}
+{{- if .Entrypoint}}
+    entrypoint: {{json .Entrypoint}}
+{{- end}}
+{{- if .Command}}
+    command: {{json .Command}}
+{{- end}}
+{{- if .Env}}
+    environment:
+{{- range .Env}}
+      {{.Name}}: {{json .Value}}
+{{- end}}
+{{- end}}
+{{- if .Volumes}}
+    volumes:
+{{- range .Volumes}}
+      - {{.Name}}:{{.Path}}
+{{- end}}
+{{- end}}
+{{- with .Healthcheck}}
+    healthcheck:
+      test: {{json .Test}}
+      interval: {{.Interval}}
+      timeout: {{.Timeout}}
+      retries: {{.Retries}}
+{{- end}}
+{{- end}}
+{{- range .Leaves}}
+  {{.Service}}:
+    build:
+      context: {{json .Dir}}
+      dockerfile: Containerfile
+{{- if .HostPort}}
+    ports:
+      - "${ {{- upper .Service}}_PORT:-{{.HostPort}}}:{{.Port}}"
+{{- end}}
+    environment:
+{{- range .Settings}}
+{{- if .Secret}}
+      {{.Name}}: "${ {{- .Name -}} }"
+{{- else}}
+      {{.Name}}: {{json .Value}}
+{{- end}}
+{{- end}}
+{{- if or .Needs .Consumes}}
+    depends_on:
+{{- range .Needs}}
+      {{.}}:
+        condition: service_healthy
+{{- end}}
+{{- range .Consumes}}
+      {{.Service}}:
+        condition: service_started
+{{- end}}
+{{- end}}
+{{- end}}
+volumes:
+{{- range .Services}}
+{{- range .Volumes}}
+  {{.Name}}: {}
+{{- end}}
+{{- end}}

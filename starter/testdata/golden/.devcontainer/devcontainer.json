@@ -1,0 +1,6 @@
+{
+  "name": "Example Studio",
+  "dockerComposeFile": ["../compose.yaml"],
+  "service": "work",
+  "runServices": ["api", "web"]
+}
