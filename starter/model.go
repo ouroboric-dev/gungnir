@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -129,16 +128,25 @@ func sortedCopy[T cmp.Ordered](s []T) []T {
 
 var (
 	composeVersionRE = regexp.MustCompile(`^2\.[0-9]+\.[0-9]+$`)
-	serviceNameRE    = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*$`)
+	nameRE           = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*$`)
 	volumeNameRE     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 	envNameRE        = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+
+	// The fields a template prints raw, into YAML, a Makefile or a shell line, take only these characters; a value
+	// that may hold anything (a setting, a command, an env value) is printed through json, shell or makeEscape.
+	imageRE       = regexp.MustCompile(`^[A-Za-z0-9._/:@-]+$`)
+	durationRE    = regexp.MustCompile(`^[0-9a-z.]+$`)
+	varNameRE     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	pathSegmentRE = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 )
 
 // Check reports the first way the model breaks what a template may rely on: a project name of one line; a
 // compose version 2.x.y; services, leaves, settings, needs, consumed leaves, env and secrets each strictly in order
 // (so none twice); one name space for services and leaves; every leaf inside the umbrella, with a realm, a dev
-// image and both make commands; a secret declared in Secrets wherever it is read; every need a service and every
-// consumed leaf a leaf of the model; no named volume or published host port used twice. Render calls it first.
+// image and both make commands; every field a template prints raw (folders, images, realm, service, volume and
+// env names, healthcheck timings, volume paths) of safe characters only; a secret declared in Secrets wherever it
+// is read; every need a service and every consumed leaf a leaf of the model; no named volume or published host
+// port used twice. Render calls it first.
 func (m Model) Check() error {
 	if m.Project == "" || strings.ContainsAny(m.Project, "\r\n") {
 		return fmt.Errorf("starter: the project must be named, on one line: %q", m.Project)
@@ -210,15 +218,25 @@ func (m Model) Check() error {
 }
 
 func (s Service) check(secrets, volumes map[string]bool) error {
-	if !serviceNameRE.MatchString(s.Name) {
+	if !nameRE.MatchString(s.Name) {
 		return fmt.Errorf("starter: the service name %q is not a compose service name", s.Name)
 	}
 	if s.Image == "" {
 		return fmt.Errorf("starter: service %s has no image", s.Name)
 	}
+	if !imageRE.MatchString(s.Image) {
+		return fmt.Errorf("starter: service %s: the image %q holds a character outside [A-Za-z0-9._/:@-]", s.Name, s.Image)
+	}
+	if h := s.Healthcheck; h != nil {
+		for _, d := range []struct{ what, v string }{{"interval", h.Interval}, {"timeout", h.Timeout}} {
+			if d.v != "" && !durationRE.MatchString(d.v) {
+				return fmt.Errorf("starter: service %s: the healthcheck %s %q is not a duration such as 2s or 1m30s", s.Name, d.what, d.v)
+			}
+		}
+	}
 	for i, v := range s.Env {
-		if v.Name == "" {
-			return fmt.Errorf("starter: service %s has an env variable with no name", s.Name)
+		if !varNameRE.MatchString(v.Name) {
+			return fmt.Errorf("starter: service %s: the env name %q is not a variable name ([A-Za-z_][A-Za-z0-9_]*)", s.Name, v.Name)
 		}
 		if i > 0 && s.Env[i-1].Name >= v.Name {
 			return fmt.Errorf("starter: service %s: its env is not in order by name, or names %s twice", s.Name, v.Name)
@@ -228,8 +246,8 @@ func (s Service) check(secrets, volumes map[string]bool) error {
 		if !volumeNameRE.MatchString(v.Name) {
 			return fmt.Errorf("starter: service %s: the volume name %q is not a compose volume name", s.Name, v.Name)
 		}
-		if !path.IsAbs(v.Path) {
-			return fmt.Errorf("starter: service %s: volume %s must mount at an absolute path, not %q", s.Name, v.Name, v.Path)
+		if !strings.HasPrefix(v.Path, "/") || !safeSegments(v.Path[1:]) {
+			return fmt.Errorf("starter: service %s: volume %s must mount at an absolute path of segments of [A-Za-z0-9._-], with no . or .. segment, not %q", s.Name, v.Name, v.Path)
 		}
 		if volumes[v.Name] {
 			return fmt.Errorf("starter: the model names the volume %q twice", v.Name)
@@ -248,17 +266,21 @@ func (s Service) check(secrets, volumes map[string]bool) error {
 }
 
 func (l Leaf) check(secrets, services map[string]bool) error {
-	if !insideUmbrella(l.Dir) {
-		return fmt.Errorf("starter: leaf %q is outside the umbrella: its folder must be a relative slash path below it", l.Dir)
+	if !safeSegments(l.Dir) {
+		return fmt.Errorf("starter: the leaf folder %q is outside the umbrella or unsafe: it must be a relative path of segments of [A-Za-z0-9._-] joined by /, with no . or .. segment", l.Dir)
 	}
-	if !serviceNameRE.MatchString(l.Service) {
+	if !nameRE.MatchString(l.Service) {
 		return fmt.Errorf("starter: leaf %s: the service name %q is not a compose service name", l.Dir, l.Service)
 	}
 	switch {
 	case l.Realm == "":
 		return fmt.Errorf("starter: leaf %s names no realm", l.Dir)
+	case !nameRE.MatchString(l.Realm):
+		return fmt.Errorf("starter: leaf %s: the realm %q is not a realm name ([a-z0-9][a-z0-9._-]*)", l.Dir, l.Realm)
 	case l.Image == "":
 		return fmt.Errorf("starter: leaf %s has no dev container image", l.Dir)
+	case !imageRE.MatchString(l.Image):
+		return fmt.Errorf("starter: leaf %s: the dev image %q holds a character outside [A-Za-z0-9._/:@-]", l.Dir, l.Image)
 	case strings.TrimSpace(l.Lint) == "":
 		return fmt.Errorf("starter: leaf %s has no make lint command", l.Dir)
 	case strings.TrimSpace(l.Test) == "":
@@ -309,6 +331,17 @@ func inOrder[T cmp.Ordered](what string, list []T, i int, one string) error {
 		return fmt.Errorf("starter: %s are not in order, or name a %s twice: %v comes after %v", what, one, list[i], list[i-1])
 	}
 	return nil
+}
+
+// safeSegments reports whether p is a relative slash path whose every segment is of [A-Za-z0-9._-] and none is .
+// or ..: a path a template may print raw into YAML, a Makefile or a shell line.
+func safeSegments(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." || !pathSegmentRE.MatchString(seg) {
+			return false
+		}
+	}
+	return true
 }
 
 // insideUmbrella reports whether p is a path strictly below the umbrella's root: relative, slash-separated, clean,

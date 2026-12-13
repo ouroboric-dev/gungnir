@@ -433,6 +433,23 @@ func TestCheckRefuses(t *testing.T) {
 		"a consumed leaf that is absent": {func(m *Model) { m.Leaves[1].Consumes[0].Dir = "repos/gone" }, "repos/gone"},
 		"a consumed leaf's other name":   {func(m *Model) { m.Leaves[1].Consumes[0].Service = "backend" }, "backend"},
 		"a leaf consuming itself":        {func(m *Model) { m.Leaves[0].Consumes = []LeafRef{{Dir: "repos/api", Service: "api"}} }, "itself"},
+		// A field a template prints raw takes only safe characters.
+		"a leaf folder with a make call":   {func(m *Model) { m.Leaves[0].Dir = "repos/a$(shell x)" }, `leaf folder "repos/a$(shell x)"`},
+		"a leaf folder with a space":       {func(m *Model) { m.Leaves[0].Dir = "repos/a pi" }, `leaf folder "repos/a pi"`},
+		"a leaf folder with a dot segment": {func(m *Model) { m.Leaves[0].Dir = "repos/./api" }, `leaf folder "repos/./api"`},
+		"a leaf image with a space":        {func(m *Model) { m.Leaves[0].Image = goImage + " rm" }, "leaf repos/api: the dev image"},
+		"a leaf image with a quote":        {func(m *Model) { m.Leaves[0].Image = `go"` }, "leaf repos/api: the dev image"},
+		"a leaf realm with a newline":      {func(m *Model) { m.Leaves[0].Realm = "helheim\ngo" }, "leaf repos/api: the realm"},
+		"a leaf realm in upper case":       {func(m *Model) { m.Leaves[0].Realm = "Helheim" }, "leaf repos/api: the realm"},
+		"a service image with a newline":   {func(m *Model) { m.Services[0].Image = pgImage + "\nx: y" }, "service postgres: the image"},
+		"a service image with a make call": {func(m *Model) { m.Services[0].Image = "pg$(x)" }, "service postgres: the image"},
+		"a healthcheck interval of words":  {func(m *Model) { m.Services[0].Healthcheck.Interval = "2s; rm" }, "service postgres: the healthcheck interval"},
+		"a healthcheck timeout with quote": {func(m *Model) { m.Services[0].Healthcheck.Timeout = `5s"` }, "service postgres: the healthcheck timeout"},
+		"a volume path with a space":       {func(m *Model) { m.Services[0].Volumes[0].Path = "/var/lib/post gres" }, "service postgres: volume postgres-data"},
+		"a volume path with a colon":       {func(m *Model) { m.Services[0].Volumes[0].Path = "/data:/etc" }, "service postgres: volume postgres-data"},
+		"a volume path with dot dot":       {func(m *Model) { m.Services[0].Volumes[0].Path = "/data/../etc" }, "service postgres: volume postgres-data"},
+		"an env name with a colon":         {func(m *Model) { m.Services[0].Env[0].Name = "A: b" }, `service postgres: the env name "A: b"`},
+		"an env name with a newline":       {func(m *Model) { m.Services[0].Env[0].Name = "A\nB" }, `service postgres: the env name "A\nB"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := exampleStudio()
