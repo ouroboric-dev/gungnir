@@ -108,9 +108,10 @@ func lightImage(dark string) string {
 // each of them, in its identity's icons/ folder, and a product draws one by its name (change product-icons).
 var iconNames = []string{"check", "lock", "sun", "moon", "heart", "trash", "pencil", "upload", "download", "eye", "eye-off",
 	"search", "menu", "close", "plus", "chevron-left", "chevron-right", "chevron-down", "user", "settings", "image",
-	"link", "share", "calendar", "star", "alert", "info"}
+	"link", "share", "calendar", "star", "alert", "info", "minus", "fit", "monitor", "pause", "file"}
 
-// IconNames lists the icons a prototype and a product may name, in the brand tools spec's order. It is a copy.
+// IconNames lists the icons a prototype and a product may name, in the brand tools spec's order. It is a copy: the
+// fallback for a check with no design input; with one, the icons the design input holds decide (B-470).
 func IconNames() []string { return slices.Clone(iconNames) }
 
 // LayoutClasses lists the layout classes the reference stylesheet of a design input holds (brand tools spec §5.5):
@@ -162,7 +163,7 @@ type PrototypeContext struct {
 	ProductComponents []string            // the product components the screen of the page lists
 	GapSteps          []string            // the steps data-gap takes, as GapSteps reads them; with none, the value is not checked
 	PrimaryButton     string              // the button variant the company chose (tokens.json components.button); with none, the buttons are not counted
-	Icons             []string            // the icons of IconNames the design input holds (icons/<name>.svg); none when the company has no icon set
+	Icons             []string            // the icons the design input holds (icons/<name>.svg), added ones included; none when the company has no icon set
 }
 
 // PrototypeResult is what CheckPrototype found in a page.
@@ -181,8 +182,8 @@ type PrototypeResult struct {
 // element has the class ds-page, and it is main itself or the only element in main, with nothing beside it.
 // data-width is the frame's, and only as narrow. data-gap is for an element with the class ds-stack, ds-row or ds-grid,
 // and its value is one of ctx.GapSteps when the context has any. A logo or a mark is named by its file of light mode.
-// An icon is an empty <svg data-icon="NAME"/>, with no size of its own: NAME is one of IconNames and of ctx.Icons, the
-// icons the design input holds; Odin draws the company's icon in its place.
+// An icon is an empty <svg data-icon="NAME"/>, with no size of its own: NAME is one of ctx.Icons, the icons the
+// design input holds, added ones included (with no design input, one of IconNames, the fallback); Odin draws it.
 //
 // The static rules of the measured check hold too. A paragraph has at most MaxParagraphWords words, and the prototype
 // at most MaxPrototypeWords. A section holds at most one button of the variant ctx.PrimaryButton, and so do the
@@ -514,8 +515,9 @@ func (c *prototypeChecker) attributes(out *strings.Builder, name string, allowed
 	return component
 }
 
-// iconAttributes checks an element with data-icon: an empty <svg> naming an icon of the list that the design input
-// holds, with no size of its own. A check with no design input (anyClass) knows the list but not the company's set.
+// iconAttributes checks an element with data-icon: an empty <svg> naming an icon the design input holds, added
+// ones included, with no size of its own. A check with no design input (anyClass) knows the copy only, as its
+// fallback list, but not the company's set (B-470).
 func (c *prototypeChecker) iconAttributes(name, icon string, seen map[string]bool) {
 	if name != "svg" {
 		c.add("data-icon is for an empty <svg>, not <%s>: write <svg data-icon=%q/>", name, icon)
@@ -524,14 +526,17 @@ func (c *prototypeChecker) iconAttributes(name, icon string, seen map[string]boo
 	if seen["viewBox"] || seen["width"] || seen["height"] {
 		c.add("<svg data-icon=%q> has no viewBox, width or height: the icon's own size and the design's are used", icon)
 	}
+	names := c.ctx.Icons
+	if c.anyClass {
+		names = iconNames // no design input: the copy is the fallback list (B-470)
+	}
 	switch {
-	case !slices.Contains(iconNames, icon):
-		c.add("data-icon %q is not an icon of the list: %s", icon, strings.Join(iconNames, ", "))
-	case c.anyClass:
-	case len(c.ctx.Icons) == 0:
+	case !c.anyClass && len(c.ctx.Icons) == 0:
 		c.add("data-icon %q: the company has not chosen its icon set (step 6f of its design system), so a prototype names no icon", icon)
-	case !slices.Contains(c.ctx.Icons, icon):
+	case !c.anyClass && !slices.Contains(names, icon) && slices.Contains(iconNames, icon):
 		c.add("data-icon %q: the design input has no icons/%s.svg", icon, icon)
+	case !slices.Contains(names, icon):
+		c.add("data-icon %q is not an icon of the list: %s", icon, strings.Join(names, ", "))
 	}
 }
 

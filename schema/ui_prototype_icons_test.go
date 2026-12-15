@@ -10,7 +10,7 @@ import (
 func TestIconNamesIsTheMinimumList(t *testing.T) {
 	want := []string{"check", "lock", "sun", "moon", "heart", "trash", "pencil", "upload", "download", "eye", "eye-off",
 		"search", "menu", "close", "plus", "chevron-left", "chevron-right", "chevron-down", "user", "settings", "image",
-		"link", "share", "calendar", "star", "alert", "info"}
+		"link", "share", "calendar", "star", "alert", "info", "minus", "fit", "monitor", "pause", "file"}
 	if got := IconNames(); !slices.Equal(got, want) {
 		t.Errorf("IconNames() = %v; want the brand tools spec's minimum list %v", got, want)
 	}
@@ -37,6 +37,17 @@ func TestAPrototypeNamesAnIconOfTheCompanysSet(t *testing.T) {
 		if !strings.Contains(r.Body, want) {
 			t.Errorf("Body lacks %q:\n%s", want, r.Body)
 		}
+	}
+}
+
+// An added icon the design input holds is nameable by its held name (B-470): the list is the design input's held
+// icons, not the copy's — widget is on no minimum list, and no copy.
+func TestAPrototypeNamesAnAddedIconTheDesignInputHolds(t *testing.T) {
+	ctx := protoCtx()
+	ctx.Icons = []string{"check", "widget"}
+	r := CheckPrototype(framed(`<svg data-icon="widget"/>`), ctx)
+	if len(r.Problems) != 0 {
+		t.Fatalf("Problems = %v", r.Problems)
 	}
 }
 
