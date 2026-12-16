@@ -134,7 +134,7 @@ var (
 
 	// The fields a template prints raw, into YAML, a Makefile or a shell line, take only these characters; a value
 	// that may hold anything (a setting, a command, an env value) is printed through json, shell or makeEscape.
-	imageRE       = regexp.MustCompile(`^[A-Za-z0-9._/:@-]+$`)
+	imageRE       = regexp.MustCompile(`^[a-z0-9][a-z0-9./_-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$`)
 	durationRE    = regexp.MustCompile(`^[0-9a-z.]+$`)
 	varNameRE     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	pathSegmentRE = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -225,7 +225,7 @@ func (s Service) check(secrets, volumes map[string]bool) error {
 		return fmt.Errorf("starter: service %s has no image", s.Name)
 	}
 	if !imageRE.MatchString(s.Image) {
-		return fmt.Errorf("starter: service %s: the image %q holds a character outside [A-Za-z0-9._/:@-]", s.Name, s.Image)
+		return fmt.Errorf("starter: service %s: the image %q is not a reference pinned by digest (name@sha256:<64 hex>, starting with a letter or digit)", s.Name, s.Image)
 	}
 	if h := s.Healthcheck; h != nil {
 		for _, d := range []struct{ what, v string }{{"interval", h.Interval}, {"timeout", h.Timeout}} {
@@ -280,7 +280,7 @@ func (l Leaf) check(secrets, services map[string]bool) error {
 	case l.Image == "":
 		return fmt.Errorf("starter: leaf %s has no dev container image", l.Dir)
 	case !imageRE.MatchString(l.Image):
-		return fmt.Errorf("starter: leaf %s: the dev image %q holds a character outside [A-Za-z0-9._/:@-]", l.Dir, l.Image)
+		return fmt.Errorf("starter: leaf %s: the dev image %q is not a reference pinned by digest (name@sha256:<64 hex>, starting with a letter or digit)", l.Dir, l.Image)
 	case strings.TrimSpace(l.Lint) == "":
 		return fmt.Errorf("starter: leaf %s has no make lint command", l.Dir)
 	case strings.TrimSpace(l.Test) == "":
