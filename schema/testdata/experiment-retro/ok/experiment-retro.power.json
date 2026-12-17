@@ -1,0 +1,10 @@
+{
+  "proposals": [
+    {
+      "category": "power",
+      "severity": "high",
+      "text": "Add 3 baseline cells.",
+      "diagnostic": "power"
+    }
+  ]
+}

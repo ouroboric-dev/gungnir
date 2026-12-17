@@ -1,0 +1,10 @@
+{
+  "proposals": [
+    {
+      "category": "noise",
+      "severity": "urgent",
+      "text": "Add 3 baseline cells.",
+      "diagnostic": "noise_floor"
+    }
+  ]
+}

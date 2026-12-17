@@ -23,62 +23,64 @@ import (
 type Contract string
 
 const (
-	ContractDesign      Contract = "ygg.design/v1"
-	ContractSpec        Contract = "ygg.spec/v1"
-	ContractConformance Contract = "ygg.conformance/v1"
-	ContractPlan        Contract = "ygg.plan/v1"
-	ContractReuseReview Contract = "ygg.reuse-review/v1"
-	ContractReview      Contract = "ygg.review/v1"
-	ContractImplement   Contract = "ygg.implement/v1"
-	ContractCheck       Contract = "ygg.check/v1"
-	ContractRetro       Contract = "ygg.retro/v1"
-	ContractUI          Contract = "ygg.ui/v1"
-	ContractUIOutline   Contract = "ygg.ui-outline/v1"
-	ContractUIRecipes   Contract = "ygg.ui-recipes/v1"
-	ContractUIScreen    Contract = "ygg.ui-screen/v1"
-	ContractUIReview    Contract = "ygg.ui-review/v1"
-	ContractDecisions   Contract = "ygg.decisions/v1"
-	ContractJudgement   Contract = "ygg.judgement/v1"
-	ContractRecord      Contract = "ygg.run-record/v1"
-	ContractGraphView   Contract = "ygg.graph-view/v1"
-	ContractGraphStore  Contract = "ygg.graph-store/v1"
-	ContractRunView     Contract = "ygg.run-view/v1"
-	ContractRunList     Contract = "ygg.run-list/v1"
-	ContractProcess     Contract = "ygg.process/v1"
-	ContractAPI         Contract = "ygg.contract/v1"
-	ContractScenarios   Contract = "ygg.scenarios/v1"
-	ContractProposal    Contract = "ygg.proposal/v1"
-	ContractDelta       Contract = "ygg.delta/v1"
+	ContractDesign          Contract = "ygg.design/v1"
+	ContractSpec            Contract = "ygg.spec/v1"
+	ContractConformance     Contract = "ygg.conformance/v1"
+	ContractPlan            Contract = "ygg.plan/v1"
+	ContractReuseReview     Contract = "ygg.reuse-review/v1"
+	ContractReview          Contract = "ygg.review/v1"
+	ContractImplement       Contract = "ygg.implement/v1"
+	ContractCheck           Contract = "ygg.check/v1"
+	ContractRetro           Contract = "ygg.retro/v1"
+	ContractUI              Contract = "ygg.ui/v1"
+	ContractUIOutline       Contract = "ygg.ui-outline/v1"
+	ContractUIRecipes       Contract = "ygg.ui-recipes/v1"
+	ContractUIScreen        Contract = "ygg.ui-screen/v1"
+	ContractUIReview        Contract = "ygg.ui-review/v1"
+	ContractDecisions       Contract = "ygg.decisions/v1"
+	ContractJudgement       Contract = "ygg.judgement/v1"
+	ContractRecord          Contract = "ygg.run-record/v1"
+	ContractGraphView       Contract = "ygg.graph-view/v1"
+	ContractGraphStore      Contract = "ygg.graph-store/v1"
+	ContractRunView         Contract = "ygg.run-view/v1"
+	ContractRunList         Contract = "ygg.run-list/v1"
+	ContractProcess         Contract = "ygg.process/v1"
+	ContractAPI             Contract = "ygg.contract/v1"
+	ContractScenarios       Contract = "ygg.scenarios/v1"
+	ContractProposal        Contract = "ygg.proposal/v1"
+	ContractDelta           Contract = "ygg.delta/v1"
+	ContractExperimentRetro Contract = "ygg.experiment-retro/v1"
 )
 
 // schemaNames maps each contract to its embedded schema file.
 var schemaNames = map[Contract]string{
-	ContractDesign:      "design.schema.json",
-	ContractSpec:        "spec.schema.json",
-	ContractConformance: "conformance.schema.json",
-	ContractPlan:        "plan.schema.json",
-	ContractReuseReview: "reuse-review.schema.json",
-	ContractReview:      "review.schema.json",
-	ContractImplement:   "implement.schema.json",
-	ContractCheck:       "check.schema.json",
-	ContractRetro:       "retro.schema.json",
-	ContractUI:          "ui.schema.json",
-	ContractUIOutline:   "ui-outline.schema.json",
-	ContractUIRecipes:   "ui-recipes.schema.json",
-	ContractUIScreen:    "ui-screen.schema.json",
-	ContractUIReview:    "ui-review.schema.json",
-	ContractDecisions:   "decisions.schema.json",
-	ContractJudgement:   "judgement.schema.json",
-	ContractRecord:      "run-record.schema.json",
-	ContractGraphView:   "graph-view.schema.json",
-	ContractGraphStore:  "graph-store.schema.json",
-	ContractRunView:     "run-view.schema.json",
-	ContractRunList:     "run-list.schema.json",
-	ContractProcess:     "process.schema.json",
-	ContractAPI:         "contract.schema.json",
-	ContractScenarios:   "scenarios.schema.json",
-	ContractProposal:    "proposal.schema.json",
-	ContractDelta:       "delta.schema.json",
+	ContractDesign:          "design.schema.json",
+	ContractSpec:            "spec.schema.json",
+	ContractConformance:     "conformance.schema.json",
+	ContractPlan:            "plan.schema.json",
+	ContractReuseReview:     "reuse-review.schema.json",
+	ContractReview:          "review.schema.json",
+	ContractImplement:       "implement.schema.json",
+	ContractCheck:           "check.schema.json",
+	ContractRetro:           "retro.schema.json",
+	ContractUI:              "ui.schema.json",
+	ContractUIOutline:       "ui-outline.schema.json",
+	ContractUIRecipes:       "ui-recipes.schema.json",
+	ContractUIScreen:        "ui-screen.schema.json",
+	ContractUIReview:        "ui-review.schema.json",
+	ContractDecisions:       "decisions.schema.json",
+	ContractJudgement:       "judgement.schema.json",
+	ContractRecord:          "run-record.schema.json",
+	ContractGraphView:       "graph-view.schema.json",
+	ContractGraphStore:      "graph-store.schema.json",
+	ContractRunView:         "run-view.schema.json",
+	ContractRunList:         "run-list.schema.json",
+	ContractProcess:         "process.schema.json",
+	ContractAPI:             "contract.schema.json",
+	ContractScenarios:       "scenarios.schema.json",
+	ContractProposal:        "proposal.schema.json",
+	ContractDelta:           "delta.schema.json",
+	ContractExperimentRetro: "experiment-retro.schema.json",
 }
 
 // Contracts lists every contract, in a fixed order.
@@ -88,7 +90,7 @@ func Contracts() []Contract {
 		ContractImplement, ContractCheck, ContractRetro, ContractUI, ContractUIOutline, ContractUIRecipes, ContractUIScreen, ContractUIReview,
 		ContractDecisions, ContractJudgement, ContractRecord,
 		ContractGraphView, ContractGraphStore, ContractRunView, ContractRunList, ContractProcess, ContractAPI, ContractScenarios,
-		ContractProposal, ContractDelta,
+		ContractProposal, ContractDelta, ContractExperimentRetro,
 	}
 }
 

@@ -1,0 +1,9 @@
+{
+  "proposals": [
+    {
+      "category": "tooling",
+      "severity": "high",
+      "diagnostic": "tooling_health"
+    }
+  ]
+}

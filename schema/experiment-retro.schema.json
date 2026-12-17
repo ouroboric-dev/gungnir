@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/experiment-retro.schema.json",
+  "title": "ygg.experiment-retro/v1",
+  "description": "The method retrospective's answer: proposals on how the next experiment becomes fairer and better, each citing the computed diagnostic it rests on. With blocked, proposals are optional.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "proposals": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/proposal"
+      },
+      "description": "What to change in the method, each citing a diagnostic."
+    },
+    "blocked": {
+      "$ref": "#/$defs/blocked"
+    },
+    "notes": {
+      "$ref": "#/$defs/notes"
+    }
+  },
+  "if": {
+    "required": [
+      "blocked"
+    ]
+  },
+  "then": {},
+  "else": {
+    "required": [
+      "proposals"
+    ],
+    "properties": {
+      "proposals": {
+        "minItems": 1
+      }
+    }
+  },
+  "$defs": {
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "category",
+        "severity",
+        "text",
+        "diagnostic"
+      ],
+      "properties": {
+        "category": {
+          "enum": [
+            "noise",
+            "power",
+            "gate",
+            "confounds",
+            "task-coverage",
+            "weights",
+            "judge-bias",
+            "tooling"
+          ],
+          "description": "Which part of the method the proposal is about."
+        },
+        "severity": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What to change, and what would test it."
+        },
+        "diagnostic": {
+          "enum": [
+            "noise_floor",
+            "power",
+            "gate_saturation",
+            "clear_share",
+            "order_effects",
+            "weight_dominance",
+            "judge_overlap",
+            "confounding",
+            "tooling_health"
+          ],
+          "description": "The computed diagnostic the proposal rests on."
+        }
+      }
+    },
+    "blocked": {
+      "description": "The session could not do its work, and says why.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      }
+    },
+    "notes": {
+      "description": "Anything the schema did not foresee.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      }
+    }
+  }
+}
