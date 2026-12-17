@@ -1,0 +1,9 @@
+{
+  "proposals": [
+    {
+      "category": "gate",
+      "severity": "high",
+      "diagnostic": "gate_saturation"
+    }
+  ]
+}

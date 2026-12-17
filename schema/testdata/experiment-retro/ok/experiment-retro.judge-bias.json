@@ -1,0 +1,10 @@
+{
+  "proposals": [
+    {
+      "category": "judge-bias",
+      "severity": "high",
+      "text": "Add 3 baseline cells.",
+      "diagnostic": "judge_overlap"
+    }
+  ]
+}

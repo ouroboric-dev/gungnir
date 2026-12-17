@@ -111,5 +111,22 @@
   "proposal-bad.question-id-twice": "the open question id q1 is used twice",
   "proposal-bad.slug-61": "/slug 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' does not match pattern '^[a-z0-9][a-z0-9-]{0,59}$'",
   "proposal-bad.slug-capital": "/slug 'Opening-hours' does not match pattern '^[a-z0-9][a-z0-9-]{0,59}$'",
-  "proposal-bad.unknown-field": "(document) additional properties 'extra' not allowed"
+  "proposal-bad.unknown-field": "(document) additional properties 'extra' not allowed",
+  "experiment-retro-bad.category-unknown": "/proposals/0/category value must be one of 'noise', 'power', 'gate', 'confounds', 'task-coverage', 'weights', 'judge-bias', 'tooling'",
+  "experiment-retro-bad.diagnostic-empty": "/proposals/0/diagnostic value must be one of 'noise_floor'",
+  "experiment-retro-bad.diagnostic-missing": "/proposals/0 missing property 'diagnostic'",
+  "experiment-retro-bad.diagnostic-unknown": "/proposals/0/diagnostic value must be one of 'noise_floor'",
+  "experiment-retro-bad.proposals-empty": "/proposals minItems: got 0, want 1",
+  "experiment-retro-bad.proposals-missing": "(document) missing property 'proposals'",
+  "experiment-retro-bad.severity-unknown": "/proposals/0/severity value must be one of 'high', 'medium', 'low'",
+  "experiment-retro-bad.text-empty": "/proposals/0/text minLength: got 0, want 1",
+  "experiment-retro-bad.unknown-field": "/proposals/0 additional properties 'score' not allowed",
+  "experiment-retro-bad.no-text-noise": "/proposals/0 missing property 'text'",
+  "experiment-retro-bad.no-text-power": "/proposals/0 missing property 'text'",
+  "experiment-retro-bad.no-text-gate": "/proposals/0 missing property 'text'",
+  "experiment-retro-bad.no-text-confounds": "/proposals/0 missing property 'text'",
+  "experiment-retro-bad.no-text-task-coverage": "/proposals/0 missing property 'text'",
+  "experiment-retro-bad.no-text-weights": "/proposals/0 missing property 'text'",
+  "experiment-retro-bad.no-text-judge-bias": "/proposals/0 missing property 'text'",
+  "experiment-retro-bad.no-text-tooling": "/proposals/0 missing property 'text'"
 }

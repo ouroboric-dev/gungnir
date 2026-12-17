@@ -213,6 +213,14 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `.`, or holds `..`. With `blocked` set, the content fields may be empty, as in `ygg.design/v1`. The shared corpus
   `schema/testdata/changes/{ok,bad}/<kind>.<case>.json`, with the reasons `<kind>-bad.<case>` in
   `schema/testdata/reasons.json`, is for Gleipnir's session tool, which must refuse each bad case with the same reason.
+- The method retrospective's contract (loop experiments LX-T14): `ygg.experiment-retro/v1` (`ExperimentRetro`) is the
+  answer of the step that asks how the next experiment becomes fairer and better: `proposals` (at least one unless
+  `blocked`), each with a `category` (`noise`, `power`, `gate`, `confounds`, `task-coverage`, `weights`, `judge-bias` or
+  `tooling`), a `severity` (`high`, `medium`, `low`), a `text` and a `diagnostic`, which names the computed diagnostic it rests on
+  (`noise_floor`, `power`, `gate_saturation`, `clear_share`, `order_effects`, `weight_dominance`, `judge_overlap`,
+  `confounding` or `tooling_health`): a proposal with none is refused. It is an agent output. The corpus
+  `schema/testdata/experiment-retro/{ok,bad}/experiment-retro.<case>.json` has the reasons `experiment-retro-bad.<case>` in
+  `schema/testdata/reasons.json`.
 - The loop, the realm and the stop of the scenarios (change binding-contract-and-scenarios, CS-T11):
   - `Scenarios.CheckAnswer(steps, operations)` is the check of the scenarios step's answer that Odin runs: given the
     web leaf's realm's step patterns and the binding contract's operation ids, it refuses what `Read(steps)` refuses,

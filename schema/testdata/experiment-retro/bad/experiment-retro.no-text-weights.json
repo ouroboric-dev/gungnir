@@ -1,0 +1,9 @@
+{
+  "proposals": [
+    {
+      "category": "weights",
+      "severity": "high",
+      "diagnostic": "weight_dominance"
+    }
+  ]
+}

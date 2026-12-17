@@ -1,0 +1,9 @@
+{
+  "proposals": [
+    {
+      "category": "power",
+      "severity": "high",
+      "diagnostic": "power"
+    }
+  ]
+}

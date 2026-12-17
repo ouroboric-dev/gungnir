@@ -1,0 +1,10 @@
+{
+  "proposals": [
+    {
+      "category": "task-coverage",
+      "severity": "high",
+      "text": "Add 3 baseline cells.",
+      "diagnostic": "gate_saturation"
+    }
+  ]
+}

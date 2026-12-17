@@ -1,0 +1,9 @@
+{
+  "proposals": [
+    {
+      "category": "judge-bias",
+      "severity": "high",
+      "diagnostic": "judge_overlap"
+    }
+  ]
+}

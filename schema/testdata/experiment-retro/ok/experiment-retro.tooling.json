@@ -1,0 +1,10 @@
+{
+  "proposals": [
+    {
+      "category": "tooling",
+      "severity": "high",
+      "text": "Add 3 baseline cells.",
+      "diagnostic": "tooling_health"
+    }
+  ]
+}

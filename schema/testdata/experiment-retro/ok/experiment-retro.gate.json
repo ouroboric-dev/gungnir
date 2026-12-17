@@ -1,0 +1,10 @@
+{
+  "proposals": [
+    {
+      "category": "gate",
+      "severity": "high",
+      "text": "Add 3 baseline cells.",
+      "diagnostic": "gate_saturation"
+    }
+  ]
+}

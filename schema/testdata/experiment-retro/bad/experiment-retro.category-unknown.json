@@ -1,0 +1,10 @@
+{
+  "proposals": [
+    {
+      "category": "vibes",
+      "severity": "high",
+      "text": "Add 3 baseline cells.",
+      "diagnostic": "noise_floor"
+    }
+  ]
+}

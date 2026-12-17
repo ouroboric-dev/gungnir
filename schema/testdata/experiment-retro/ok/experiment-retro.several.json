@@ -1,0 +1,19 @@
+{
+  "proposals": [
+    {
+      "category": "noise",
+      "severity": "high",
+      "text": "Add 3 baseline cells.",
+      "diagnostic": "noise_floor"
+    },
+    {
+      "category": "confounds",
+      "severity": "medium",
+      "text": "Split arm iq3-256k into two.",
+      "diagnostic": "confounding"
+    }
+  ],
+  "notes": [
+    "fast mode"
+  ]
+}

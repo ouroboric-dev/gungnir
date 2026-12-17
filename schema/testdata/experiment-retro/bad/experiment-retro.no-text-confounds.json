@@ -1,0 +1,9 @@
+{
+  "proposals": [
+    {
+      "category": "confounds",
+      "severity": "high",
+      "diagnostic": "confounding"
+    }
+  ]
+}

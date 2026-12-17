@@ -1,0 +1,9 @@
+{
+  "proposals": [
+    {
+      "category": "noise",
+      "severity": "high",
+      "diagnostic": "noise_floor"
+    }
+  ]
+}
