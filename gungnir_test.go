@@ -1,6 +1,7 @@
 package gungnir
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -27,6 +28,28 @@ func TestResultValidateRefusesWhatCouldPassForSuccess(t *testing.T) {
 		if err := (Result{Status: s}).Validate(); err != nil {
 			t.Errorf("status %s: Validate() = %v, want nil", s, err)
 		}
+	}
+}
+
+func TestUsageCompactions(t *testing.T) {
+	got, err := json.Marshal(Usage{Turns: 3, Compactions: 2})
+	if err != nil || !strings.Contains(string(got), `"compactions":2`) {
+		t.Fatalf("Marshal() = %s, %v, want compactions 2", got, err)
+	}
+	var back Usage
+	if err := json.Unmarshal(got, &back); err != nil || back.Compactions != 2 {
+		t.Errorf("round trip = %+v, %v", back, err)
+	}
+	none, _ := json.Marshal(Usage{Turns: 3})
+	if strings.Contains(string(none), "compactions") {
+		t.Errorf("a usage without compactions encodes %s, want no compactions key", none)
+	}
+	sum := Usage{Compactions: 1}.Add(Usage{Compactions: 2})
+	if sum.Compactions != 3 {
+		t.Errorf("Add() compactions = %d, want 3", sum.Compactions)
+	}
+	if err := (Result{Status: StatusOK, Usage: Usage{Compactions: -1}}).Validate(); err == nil {
+		t.Error("negative compactions: Validate() = nil")
 	}
 }
 

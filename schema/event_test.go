@@ -35,6 +35,24 @@ func TestEventsUseOTelNames(t *testing.T) {
 	}
 }
 
+func TestEventCarriesCompactions(t *testing.T) {
+	with, _ := json.Marshal(event(gungnir.EventNodeFinished).WithUsage(gungnir.Usage{Turns: 4, Compactions: 2}))
+	if !strings.Contains(string(with), `"ygg.usage.compactions":2`) {
+		t.Errorf("line lacks ygg.usage.compactions:\n%s", with)
+	}
+	if err := ValidateEvent(with); err != nil {
+		t.Errorf("ValidateEvent() = %v", err)
+	}
+	without, _ := json.Marshal(event(gungnir.EventNodeFinished).WithUsage(gungnir.Usage{Turns: 4}))
+	if strings.Contains(string(without), "compactions") {
+		t.Errorf("an event without compactions encodes %s", without)
+	}
+	neg := strings.Replace(string(with), `"ygg.usage.compactions":2`, `"ygg.usage.compactions":-1`, 1)
+	if err := ValidateEvent([]byte(neg)); err == nil {
+		t.Error("negative compactions: ValidateEvent() = nil")
+	}
+}
+
 func TestLedgerEventSchema(t *testing.T) {
 	for _, n := range gungnir.Events() {
 		line, _ := json.Marshal(event(n))

@@ -87,10 +87,13 @@ const (
 
 // Usage is what a session consumed. Tokens and turns are the primary numbers (spec §5).
 type Usage struct {
-	InTok         int64   `json:"in_tok"`
-	OutTok        int64   `json:"out_tok"`
-	CacheTok      int64   `json:"cache_tok"`
-	Turns         int64   `json:"turns"`
+	InTok    int64 `json:"in_tok"`
+	OutTok   int64 `json:"out_tok"`
+	CacheTok int64 `json:"cache_tok"`
+	Turns    int64 `json:"turns"`
+	// Compactions is how many times the harness compacted the session's context. Zero when the adapter does not
+	// report it. A compaction's step is not a turn of the work. It is a measurement, never a limit.
+	Compactions   int64   `json:"compactions,omitempty"`
 	CostUSD       float64 `json:"cost_usd"`
 	CostEstimated bool    `json:"cost_estimated"`
 	// BilledUSD is the part of CostUSD that an adapter bills to a paid API (see schema.PaidAPI). A subscription's
@@ -105,6 +108,7 @@ func (u Usage) Add(v Usage) Usage {
 		OutTok:        u.OutTok + v.OutTok,
 		CacheTok:      u.CacheTok + v.CacheTok,
 		Turns:         u.Turns + v.Turns,
+		Compactions:   u.Compactions + v.Compactions,
 		CostUSD:       u.CostUSD + v.CostUSD,
 		CostEstimated: u.CostEstimated || v.CostEstimated,
 		BilledUSD:     u.BilledUSD + v.BilledUSD,
@@ -181,7 +185,7 @@ func (r Result) Validate() error {
 		return fmt.Errorf("result status %q is neither %q nor %q", r.Status, StatusOK, StatusFailed)
 	}
 	u := r.Usage
-	if u.InTok < 0 || u.OutTok < 0 || u.CacheTok < 0 || u.Turns < 0 {
+	if u.InTok < 0 || u.OutTok < 0 || u.CacheTok < 0 || u.Turns < 0 || u.Compactions < 0 {
 		return fmt.Errorf("result usage has a negative count: %+v", u)
 	}
 	if u.CostUSD < 0 || math.IsNaN(u.CostUSD) || math.IsInf(u.CostUSD, 0) {
