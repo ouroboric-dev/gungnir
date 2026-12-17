@@ -111,6 +111,7 @@ type Event struct {
 	OutputTokens    int64   `json:"gen_ai.usage.output_tokens,omitempty"`
 	CacheReadTokens int64   `json:"gen_ai.usage.cache_read.input_tokens,omitempty"`
 	Turns           int64   `json:"ygg.usage.turns,omitempty"`
+	Compactions     int64   `json:"ygg.usage.compactions,omitempty"`
 	CostUSD         float64 `json:"ygg.usage.cost_usd,omitempty"`
 	CostEstimated   bool    `json:"ygg.usage.cost_estimated,omitempty"`
 
@@ -176,6 +177,6 @@ type Event struct {
 // WithUsage returns e with u's numbers in the usage fields.
 func (e Event) WithUsage(u Usage) Event {
 	e.InputTokens, e.OutputTokens, e.CacheReadTokens = u.InTok, u.OutTok, u.CacheTok
-	e.Turns, e.CostUSD, e.CostEstimated = u.Turns, u.CostUSD, u.CostEstimated
+	e.Turns, e.Compactions, e.CostUSD, e.CostEstimated = u.Turns, u.Compactions, u.CostUSD, u.CostEstimated
 	return e
 }

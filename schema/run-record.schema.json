@@ -539,6 +539,11 @@
         "turns": {
           "type": "integer"
         },
+        "compactions": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Of the sessions: how many times the harness compacted a session's context. Omitted when zero."
+        },
         "cost_usd": {
           "type": "number"
         },

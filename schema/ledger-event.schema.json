@@ -33,6 +33,7 @@
     "gen_ai.usage.output_tokens": { "type": "integer", "minimum": 0 },
     "gen_ai.usage.cache_read.input_tokens": { "type": "integer", "minimum": 0 },
     "ygg.usage.turns": { "type": "integer", "minimum": 0 },
+    "ygg.usage.compactions": { "type": "integer", "minimum": 0 },
     "ygg.usage.cost_usd": { "type": "number", "minimum": 0 },
     "ygg.usage.cost_estimated": { "type": "boolean" },
     "ygg.duration_ms": { "type": "integer", "minimum": 0 },

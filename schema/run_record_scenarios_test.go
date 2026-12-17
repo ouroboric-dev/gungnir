@@ -171,3 +171,12 @@ func TestTheRecordSaysWhenTheListIsFinalAndHowItIsBuilt(t *testing.T) {
 		}
 	}
 }
+
+func TestTheRecordTakesTheCompactionsOfAUsage(t *testing.T) {
+	if err := Validate(ContractRecord, readFixture(t, "run-record-ok-compactions.json")); err != nil {
+		t.Errorf("run-record-ok-compactions.json: %v", err)
+	}
+	if err := Validate(ContractRecord, readFixture(t, "run-record-bad-usage-compactions.json")); err == nil {
+		t.Error("a negative compactions count is valid")
+	}
+}
