@@ -268,7 +268,7 @@ func TestDecodeAnswerTakesAFenceInsideAJSONString(t *testing.T) {
 var agentOutputs = []Contract{
 	ContractDesign, ContractSpec, ContractConformance, ContractPlan, ContractReuseReview, ContractReview,
 	ContractImplement, ContractRetro, ContractUI, ContractUIOutline, ContractUIRecipes, ContractUIScreen, ContractUIReview,
-	ContractAPI, ContractScenarios, ContractProposal, ContractDelta,
+	ContractAPI, ContractScenarios, ContractProposal, ContractDelta, ContractExperimentRetro,
 }
 
 // The implementer's blocked alone also takes contract, a boolean: the implementer finds the binding contract wrong
