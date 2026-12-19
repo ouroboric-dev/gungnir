@@ -173,6 +173,9 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `out_tok`, `cache_tok`, `turns`, `compactions`, `cost_usd`, `cost_estimated`, `billed_usd`) with `sessions` and
   `local_sessions`; it is absent where no session is placed. A negative figure is refused by the schema and by
   `RunView.Check`. `run.usage` (the head) is unchanged.
+  The view MAY carry `answers` (`RunViewAnswer`, DD-T05): for each gate the graph editor's approve or reject route answered, the
+  last `verb` (`approve` or `reject`), its `state` (`running` or `ended`), `since` and the cleaned last lines the process printed
+  (`text`). It is absent, not empty, when no answer was given.
 - The process record (process library, PL-T04): `ygg.process/v1` (`Process`) is `process.json` of a run built from
   library parts: the parts read (`ref`, `level`, `version`, `commit`, `sha256`), the parameters used (`path`, `value`,
   `layer`), the chain of parts of each node (`sources`), `flat_sha256`, `skills_sha256` and the `fingerprint`.
