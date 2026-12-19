@@ -91,15 +91,25 @@ type RunViewNode struct {
 	Loop       *RunViewLoop   `json:"loop,omitempty"`
 	Items      []RunViewItem  `json:"items,omitempty"`
 	Shells     []RunViewShell `json:"shells,omitempty"`
+	Usage      *RunViewUsage  `json:"usage,omitempty"`
 }
 
 // RunViewRun is one run of a name: its start, its time and how it ended.
 type RunViewRun struct {
-	Attempt int         `json:"attempt"` // 0 when the line has none
-	Start   time.Time   `json:"start"`
-	Time    RunViewTime `json:"time"`
-	Result  string      `json:"result"` // finished, failed, retried, stopped, interrupted, running, skipped, approved, rejected, passed, waiting, gave-up or sent-back
-	Note    string      `json:"note,omitempty"`
+	Attempt int           `json:"attempt"` // 0 when the line has none
+	Start   time.Time     `json:"start"`
+	Time    RunViewTime   `json:"time"`
+	Result  string        `json:"result"` // finished, failed, retried, stopped, interrupted, running, skipped, approved, rejected, passed, waiting, gave-up or sent-back
+	Note    string        `json:"note,omitempty"`
+	Usage   *RunViewUsage `json:"usage,omitempty"` // what the sessions of this run used; absent when none ran
+}
+
+// RunViewUsage is what the sessions placed at a run, node, item or task used: Gungnir's Usage, with the count of
+// those sessions and of the ones a local model ran (which bill nothing). Odin omits it where no session is placed.
+type RunViewUsage struct {
+	gungnir.Usage
+	Sessions      int `json:"sessions"`
+	LocalSessions int `json:"local_sessions,omitempty"`
 }
 
 // RunViewLoop is a loop's figures, as ygg status gives them.
@@ -114,12 +124,13 @@ type RunViewLoop struct {
 
 // RunViewItem is an item of a fanout.
 type RunViewItem struct {
-	ID      string       `json:"id"`
-	State   string       `json:"state"`
-	Attempt int          `json:"attempt"`
-	Time    RunViewTime  `json:"time"`
-	Runs    []RunViewRun `json:"runs"`
-	Note    string       `json:"note,omitempty"`
+	ID      string        `json:"id"`
+	State   string        `json:"state"`
+	Attempt int           `json:"attempt"`
+	Time    RunViewTime   `json:"time"`
+	Runs    []RunViewRun  `json:"runs"`
+	Note    string        `json:"note,omitempty"`
+	Usage   *RunViewUsage `json:"usage,omitempty"`
 }
 
 // RunViewShell is a shell of a fanout and the note of its last check.
@@ -139,6 +150,7 @@ type RunViewTask struct {
 	Time   RunViewTime   `json:"time"`
 	Step   string        `json:"step,omitempty"`
 	Nodes  []RunViewNode `json:"nodes"`
+	Usage  *RunViewUsage `json:"usage,omitempty"`
 }
 
 // RunViewCounts is the count of the run's tasks.
@@ -203,8 +215,11 @@ type RunViewLedger struct {
 }
 
 // Check applies the rules the JSON Schema cannot say: a stopped run has a gate it waits at and no other has one; a
-// pack that is missing or refused has no nodes; a node runs only in a run that runs.
+// pack that is missing or refused has no nodes; a node runs only in a run that runs; no usage holds a negative figure.
 func (v RunView) Check() error {
+	if err := v.checkUsage(); err != nil {
+		return err
+	}
 	state := v.Run.State
 	if state == "stopped" && v.Waiting == nil {
 		return fmt.Errorf("the run is stopped and the view names no gate it waits at")
@@ -235,6 +250,62 @@ func (v RunView) Check() error {
 				if err := running(it.ID, it.State); err != nil {
 					return err
 				}
+			}
+		}
+	}
+	return nil
+}
+
+func (u *RunViewUsage) check(where string) error {
+	if u == nil {
+		return nil
+	}
+	for name, neg := range map[string]bool{
+		"in_tok": u.InTok < 0, "out_tok": u.OutTok < 0, "cache_tok": u.CacheTok < 0, "turns": u.Turns < 0,
+		"compactions": u.Compactions < 0, "cost_usd": u.CostUSD < 0, "billed_usd": u.BilledUSD < 0,
+		"sessions": u.Sessions < 0, "local_sessions": u.LocalSessions < 0,
+	} {
+		if neg {
+			return fmt.Errorf("%s has a negative usage %s", where, name)
+		}
+	}
+	return nil
+}
+
+func (v RunView) checkUsage() error {
+	node := func(where string, n RunViewNode) error {
+		if err := n.Usage.check(where + " node " + n.ID); err != nil {
+			return err
+		}
+		for _, r := range n.Runs {
+			if err := r.Usage.check(where + " node " + n.ID + " run"); err != nil {
+				return err
+			}
+		}
+		for _, it := range n.Items {
+			if err := it.Usage.check(where + " item " + it.ID); err != nil {
+				return err
+			}
+			for _, r := range it.Runs {
+				if err := r.Usage.check(where + " item " + it.ID + " run"); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	for _, n := range v.Nodes {
+		if err := node("the view's", n); err != nil {
+			return err
+		}
+	}
+	for _, t := range v.Tasks {
+		if err := t.Usage.check("task " + t.ID); err != nil {
+			return err
+		}
+		for _, n := range t.Nodes {
+			if err := node("task "+t.ID, n); err != nil {
+				return err
 			}
 		}
 	}

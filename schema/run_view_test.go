@@ -2,6 +2,7 @@ package schema
 
 import (
 	"encoding/json"
+	"github.com/ouroboric-dev/gungnir"
 	"reflect"
 	"strings"
 	"testing"
@@ -278,5 +279,64 @@ func TestRunListEntryEmptyStrings(t *testing.T) {
 	}
 	if err := Validate(ContractRunList, out); err != nil {
 		t.Errorf("the re-encoded list with an empty graph_version: Validate = %v; want nil (%s)", err, out)
+	}
+}
+
+// TestRunViewUsage holds the optional usage of a run, a node, an item and a task (DD-T02).
+func TestRunViewUsage(t *testing.T) {
+	const u = `"usage": {"in_tok": 10, "out_tok": 5, "cache_tok": 1, "turns": 2, "compactions": 1, "cost_usd": 0.5, "cost_estimated": true, "billed_usd": 0.25, "sessions": 2, "local_sessions": 1}, `
+	with := settledRunView
+	for _, from := range []string{
+		`"runs": [{"attempt": 1,`, // a run of a node
+		`{"id": "n-todo",`,        // a node
+		`{"id": "i1",`,            // an item
+		`{"id": "T1",`,            // a task
+	} {
+		to := strings.Replace(from, "{", "{"+u, 1)
+		if strings.HasPrefix(from, `"runs"`) {
+			to = `"runs": [{` + u + `"attempt": 1,`
+		}
+		if !strings.Contains(with, from) {
+			t.Fatalf("view has no %q", from)
+		}
+		with = strings.Replace(with, from, to, 1)
+	}
+	got, err := Decode[RunView](ContractRunView, []byte(with))
+	if err != nil {
+		t.Fatalf("Decode(view with usage) = %v; want nil", err)
+	}
+	if got.Nodes[1].Runs[0].Usage == nil || got.Nodes[0].Usage == nil || got.Nodes[9].Items[0].Usage == nil || got.Tasks[0].Usage == nil {
+		t.Fatalf("usage lost: %+v", got)
+	}
+	if g := got.Tasks[0].Usage; g.Sessions != 2 || g.LocalSessions != 1 || g.Compactions != 1 || g.Turns != 2 {
+		t.Errorf("task usage = %+v", g)
+	}
+	if got.Tasks[1].Usage != nil {
+		t.Errorf("a task with no usage decoded one")
+	}
+	out, _ := json.Marshal(got.Tasks[1])
+	if strings.Contains(string(out), "usage") {
+		t.Errorf("a row with no usage wrote one: %s", out)
+	}
+	if _, err := Decode[RunView](ContractRunView, []byte(settledRunView)); err != nil {
+		t.Errorf("a view with no usage = %v; want nil", err)
+	}
+	for _, neg := range []string{`"in_tok": -1`, `"turns": -1`, `"cost_usd": -0.5`, `"sessions": -1`, `"local_sessions": -1`, `"compactions": -1`} {
+		key := neg[:strings.Index(neg, ":")]
+		re := strings.Replace(with, `"usage": {"in_tok": 10`, `"usage": {"in_tok": 10`, 1)
+		i := strings.Index(re, key+": ")
+		j := strings.IndexAny(re[i:], ",}") + i
+		doc := re[:i] + neg + re[j:]
+		if err := Validate(ContractRunView, []byte(doc)); err == nil {
+			t.Errorf("%s: Validate = nil; want an error", neg)
+		}
+		if _, err := Decode[RunView](ContractRunView, []byte(doc)); err == nil {
+			t.Errorf("%s: Decode = nil; want an error", neg)
+		}
+	}
+	// Check refuses a negative figure that did not come through the schema.
+	v := RunView{Tasks: []RunViewTask{{Usage: &RunViewUsage{Usage: gungnir.Usage{Turns: -1}}}}}
+	if err := v.Check(); err == nil {
+		t.Errorf("Check of a negative turns = nil; want an error")
 	}
 }
