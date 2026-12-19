@@ -340,3 +340,33 @@ func TestRunViewUsage(t *testing.T) {
 		t.Errorf("Check of a negative turns = nil; want an error")
 	}
 }
+
+func TestRunViewAnswers(t *testing.T) {
+	with := strings.Replace(settledRunView, `"unplaced"`, `"answers": [{"gate": "design", "verb": "approve", "state": "ended", "since": "2026-12-09T10:05:00Z", "text": "ygg: run r is locked"}], "unplaced"`, 1)
+	got, err := Decode[RunView](ContractRunView, []byte(with))
+	if err != nil {
+		t.Fatalf("Decode(answers) = %v", err)
+	}
+	if len(got.Answers) != 1 || got.Answers[0].Gate != "design" || got.Answers[0].Verb != "approve" || got.Answers[0].State != "ended" {
+		t.Fatalf("answers = %+v", got.Answers)
+	}
+	if _, err := Decode[RunView](ContractRunView, []byte(settledRunView)); err != nil {
+		t.Fatalf("a view with no answers: %v", err)
+	}
+	out, _ := json.Marshal(RunView{})
+	if strings.Contains(string(out), "answers") {
+		t.Errorf("a view with no answers writes the key: %s", out)
+	}
+	bad := map[string]string{
+		"a verb of delete":     strings.Replace(with, `"verb": "approve"`, `"verb": "delete"`, 1),
+		"a state of stalled":   strings.Replace(with, `"state": "ended"`, `"state": "stalled"`, 1),
+		"an unknown key":       strings.Replace(with, `"verb": "approve",`, `"verb": "approve", "x": 1,`, 1),
+		"a missing gate":       strings.Replace(with, `"gate": "design", "verb"`, `"verb"`, 1),
+		"answers that is null": strings.Replace(with, `"answers": [`, `"answers": null, "z": [`, 1),
+	}
+	for name, doc := range bad {
+		if err := Validate(ContractRunView, []byte(doc)); err == nil {
+			t.Errorf("%s: Validate = nil; want an error", name)
+		}
+	}
+}

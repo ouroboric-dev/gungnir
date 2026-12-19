@@ -19,6 +19,7 @@ type RunView struct {
 	TaskCounts RunViewCounts     `json:"task_counts"`
 	Sessions   []RunViewSession  `json:"sessions"`
 	Waiting    *RunViewWaiting   `json:"waiting,omitempty"`
+	Answers    []RunViewAnswer   `json:"answers,omitempty"` // what an approve or reject answered through the graph editor printed; absent when none was
 	Unplaced   []RunViewUnplaced `json:"unplaced"`
 	Ledger     RunViewLedger     `json:"ledger"`
 }
@@ -191,6 +192,16 @@ type RunViewWaiting struct {
 	File  string    `json:"file"`
 	Text  string    `json:"text,omitempty"`
 	Error string    `json:"error,omitempty"`
+}
+
+// RunViewAnswer is the last answer given to a gate through the graph editor's approve or reject route: the words its
+// process printed, cleaned and cut to a few lines. State is running while the process still holds the run, else ended.
+type RunViewAnswer struct {
+	Gate  string     `json:"gate"`
+	Verb  string     `json:"verb"`  // approve or reject
+	State string     `json:"state"` // running or ended
+	Since *time.Time `json:"since,omitempty"`
+	Text  string     `json:"text,omitempty"`
 }
 
 // RunViewUnplaced is a name of the ledger that the graph places nowhere, with its first lines.
