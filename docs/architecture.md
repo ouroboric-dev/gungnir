@@ -169,6 +169,10 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `updated`, `live`) or an `error` for a folder the list cannot read, never both (`oneOf`). Both schemas hold no
   pixel and no word of the page. A date-time is checked by a `pattern`. A builder gives an empty array, never null, for every required
   list (a nil Go slice is written as `null`, which the schema refuses); tests hold the rule.
+  A run, node, item or task of the view MAY carry `usage` (`RunViewUsage`, DD-T02): Gungnir's `Usage` (`in_tok`,
+  `out_tok`, `cache_tok`, `turns`, `compactions`, `cost_usd`, `cost_estimated`, `billed_usd`) with `sessions` and
+  `local_sessions`; it is absent where no session is placed. A negative figure is refused by the schema and by
+  `RunView.Check`. `run.usage` (the head) is unchanged.
 - The process record (process library, PL-T04): `ygg.process/v1` (`Process`) is `process.json` of a run built from
   library parts: the parts read (`ref`, `level`, `version`, `commit`, `sha256`), the parameters used (`path`, `value`,
   `layer`), the chain of parts of each node (`sources`), `flat_sha256`, `skills_sha256` and the `fingerprint`.

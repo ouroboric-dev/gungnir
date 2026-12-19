@@ -157,6 +157,10 @@
         "billed_usd": {
           "type": "number",
           "minimum": 0
+        },
+        "compactions": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -341,6 +345,9 @@
         },
         "note": {
           "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/run_usage"
         }
       },
       "description": "One run of a name."
@@ -425,6 +432,9 @@
         },
         "note": {
           "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/run_usage"
         }
       },
       "description": "An item of a fanout."
@@ -512,6 +522,9 @@
           "items": {
             "$ref": "#/$defs/shell"
           }
+        },
+        "usage": {
+          "$ref": "#/$defs/run_usage"
         }
       },
       "description": "A node of the graph, or a reviewer of a loop, and what the run did at it."
@@ -564,6 +577,9 @@
         },
         "step": {
           "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/run_usage"
         }
       },
       "description": "A task of the run and its copies of the body nodes."
@@ -773,6 +789,61 @@
         }
       },
       "description": "What the model read of the ledger."
+    },
+    "run_usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "in_tok",
+        "out_tok",
+        "cache_tok",
+        "turns",
+        "cost_usd",
+        "cost_estimated",
+        "sessions"
+      ],
+      "properties": {
+        "in_tok": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "out_tok": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cache_tok": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "turns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cost_estimated": {
+          "type": "boolean"
+        },
+        "billed_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "compactions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sessions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "local_sessions": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "description": "What the sessions placed at a run, node, item or task used, with the count of sessions and of those a local model ran. Absent where no session is placed."
     }
   }
 }
