@@ -238,3 +238,33 @@ func TestGraphVerdictNeedsContract(t *testing.T) {
 		t.Error("Decode of a view whose verdict has a machine part after a refusal = nil error")
 	}
 }
+
+func TestStoreRoleCarriesItsOptions(t *testing.T) {
+	store := GraphStore{
+		Roles: []GraphStoreRole{
+			{Name: "designer", Agent: "scripted", Model: "none", Options: map[string]any{"script": "toy.yaml"}},
+			{Name: "planner", Agent: "claude-code", Model: "opus"},
+		},
+		Packs:  []GraphStorePack{},
+		Realms: []GraphStoreRealm{},
+		About:  About(),
+	}
+	raw, err := json.Marshal(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decode[GraphStore](ContractGraphStore, raw)
+	if err != nil {
+		t.Fatalf("Decode of a store with a role's options = %v; want nil", err)
+	}
+	if !reflect.DeepEqual(got, store) {
+		t.Errorf("the round trip changed the store:\n%+v\n%+v", store, got)
+	}
+	if strings.Contains(string(raw), `"planner","agent":"claude-code","model":"opus","options"`) {
+		t.Error("a role with no options writes an options key")
+	}
+	bad := strings.Replace(string(raw), `{"script":"toy.yaml"}`, `"toy.yaml"`, 1)
+	if err := Validate(ContractGraphStore, []byte(bad)); err == nil {
+		t.Error("options as a string validated")
+	}
+}
