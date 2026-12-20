@@ -77,3 +77,12 @@ func TestScriptIsNoLongerACommonField(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOldScriptRoleIsToldWhereScriptWent(t *testing.T) {
+	y := "roles:\n  planner: { agent: scripted, model: none, script: toy.yaml }\n" + optCaps
+	_, err := ParseFactory("factory.yaml", []byte(y), ad)
+	want := "factory.yaml: role planner: script: is now options: { script: toy.yaml }"
+	if err == nil || err.Error() != want {
+		t.Errorf("ParseFactory() = %v, want %q", err, want)
+	}
+}

@@ -287,6 +287,9 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkOldScript(file, doc); err != nil {
+		return nil, err
+	}
 	if err := checkCaps(file, doc, ad); err != nil {
 		return nil, err
 	}
@@ -354,6 +357,23 @@ func checkAgents(file string, doc any, ad Adapters) error {
 		return nil
 	}
 	return fmt.Errorf("%s: jsonschema validation failed with 'https://github.com/ouroboric-dev/gungnir/schema/factory.schema.json#'%s", file, strings.Join(lines, ""))
+}
+
+// checkOldScript tells the operator of a config from before options: where script went. A role that has a
+// top-level script and no options: is an old one; the hint is no compatibility layer, the config is still refused.
+func checkOldScript(file string, doc any) error {
+	root, _ := doc.(map[string]any)
+	roles, _ := root["roles"].(map[string]any)
+	for _, name := range sortedKeys(roles) {
+		role, _ := roles[name].(map[string]any)
+		if _, has := role["options"]; has {
+			continue
+		}
+		if script, ok := role["script"]; ok {
+			return fmt.Errorf("%s: role %s: script: is now options: { script: %v }", file, name, script)
+		}
+	}
+	return nil
 }
 
 func checkCaps(file string, doc any, ad Adapters) error {
