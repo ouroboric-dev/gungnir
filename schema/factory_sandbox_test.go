@@ -18,7 +18,7 @@ sandbox:
 `
 
 func TestFactorySandboxSection(t *testing.T) {
-	f, err := ParseFactory("factory.yaml", []byte(realRoles+fullCaps+sandboxBlock+"skills:\n  private_dir: /home/ana/skills\n"))
+	f, err := ParseFactory("factory.yaml", []byte(realRoles+fullCaps+sandboxBlock+"skills:\n  private_dir: /home/ana/skills\n"), ad)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestFactorySandboxSection(t *testing.T) {
 		t.Errorf("the sandbox and skills sections were not read: %+v %+v", f.Sandbox, f.Skills)
 	}
 	// Scripted roles need no sandbox.
-	if f, err := ParseFactory("factory.yaml", []byte(scriptedRoles+fullCaps)); err != nil || f.Sandbox != nil {
+	if f, err := ParseFactory("factory.yaml", []byte(scriptedRoles+fullCaps), ad); err != nil || f.Sandbox != nil {
 		t.Errorf("a scripted-only config: %v, sandbox %v", err, f.Sandbox)
 	}
 }
@@ -44,7 +44,7 @@ func TestFactorySandboxRefusals(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := ParseFactory("factory.yaml", []byte(c.yaml))
+			_, err := ParseFactory("factory.yaml", []byte(c.yaml), ad)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("ParseFactory() = %v, want an error naming %q", err, c.want)
 			}
@@ -55,7 +55,7 @@ func TestFactorySandboxRefusals(t *testing.T) {
 func TestRolePrice(t *testing.T) {
 	roles := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y, price: { input: 0.14, output: 0.28, cache_read: 0.014 } }\n"
 	caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
-	f, err := ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock))
+	f, err := ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock), ad)
 	if err != nil || f.Roles["reviewer"].Price == nil || f.Roles["reviewer"].Price.Output != 0.28 {
 		t.Fatalf("ParseFactory() = %+v, %v", f, err)
 	}
@@ -65,7 +65,7 @@ func TestRolePrice(t *testing.T) {
 		"an unknown price": "{ input: 1, output: 1, discount: 2 }",
 	} {
 		bad := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y, price: " + p + " }\n"
-		if _, err := ParseFactory("factory.yaml", []byte(bad+caps+sandboxBlock)); err == nil {
+		if _, err := ParseFactory("factory.yaml", []byte(bad+caps+sandboxBlock), ad); err == nil {
 			t.Errorf("%s: ParseFactory() = nil, want an error", name)
 		}
 	}
@@ -83,7 +83,7 @@ func TestRolePriceMustBeFinite(t *testing.T) {
 			"price.cache_write": "{ input: 1, output: 1, cache_write: " + bad + " }",
 		} {
 			roles := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y, price: " + price + " }\n"
-			_, err := ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock))
+			_, err := ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock), ad)
 			if err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "key") {
 				t.Errorf("%s = %s: ParseFactory() error = %v, want a refusal naming %s", name, bad, err, name)
 			}
@@ -95,7 +95,7 @@ func TestRolePriceMustBeFinite(t *testing.T) {
 func TestRolePriceMayBeZero(t *testing.T) {
 	roles := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y, price: { input: 0, output: 0, cache_read: 0 } }\n"
 	caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
-	if _, err := ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock)); err != nil {
+	if _, err := ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock), ad); err != nil {
 		t.Errorf("ParseFactory() error = %v, want none", err)
 	}
 }
@@ -104,7 +104,7 @@ func TestRoleReasoning(t *testing.T) {
 	caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
 	load := func(setting string) (*Factory, error) {
 		roles := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y" + setting + " }\n"
-		return ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock))
+		return ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock), ad)
 	}
 	for _, v := range []string{"low", "medium", "high", "off"} {
 		f, err := load(", reasoning: " + v)
@@ -118,7 +118,7 @@ func TestRoleReasoning(t *testing.T) {
 	}
 	// Every agent type accepts the setting, as it accepts price.
 	for _, role := range []string{"{ agent: claude-code, model: m, reasoning: low }", "{ agent: scripted, model: m, script: s.sh, reasoning: off }"} {
-		if _, err := ParseFactory("factory.yaml", []byte("roles:\n  r: "+role+"\n"+caps+sandboxBlock)); err != nil {
+		if _, err := ParseFactory("factory.yaml", []byte("roles:\n  r: "+role+"\n"+caps+sandboxBlock), ad); err != nil {
 			t.Errorf("%s: ParseFactory() = %v", role, err)
 		}
 	}
@@ -140,7 +140,7 @@ func TestRoleInactivity(t *testing.T) {
 	caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
 	load := func(setting string) (*Factory, error) {
 		roles := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y" + setting + " }\n"
-		return ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock))
+		return ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock), ad)
 	}
 	for _, v := range []string{"30s", "5m", "10m", "1h"} {
 		f, err := load(", inactivity: " + v)

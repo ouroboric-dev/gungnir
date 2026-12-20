@@ -158,32 +158,22 @@ func (c Cap) Reached(scope gungnir.CapScope, u gungnir.Usage, usd bool) *gungnir
 }
 
 // PaysPerToken reports whether any role of f bills a paid API, so the caps count dollars.
-func (f *Factory) PaysPerToken() bool {
+func (f *Factory) PaysPerToken(ad Adapters) bool {
 	for _, r := range f.Roles {
-		if PaidModel(r.Agent, r.Model) {
+		if PaidModel(ad, r.Agent, r.Model) {
 			return true
 		}
 	}
 	return false
 }
 
-// agents are the adapters factory.schema.json accepts.
-var agents = []string{"claude-code", "opencode", "scripted"}
-
-// KnownAgent reports whether agent is an adapter this schema accepts.
-func KnownAgent(agent string) bool { return slices.Contains(agents, agent) }
-
-// PaidAPI reports whether an adapter bills a paid API. Only adapters known to run on a
-// subscription or at no cost return false, so a new adapter needs a spend limit until it is listed.
-func PaidAPI(agent string) bool { return agent != "claude-code" && agent != "scripted" }
-
 // PaidModel reports whether a role on agent and model bills a paid API: false for a local model, and
-// otherwise PaidAPI(agent).
-func PaidModel(agent, model string) bool {
+// otherwise what the adapters say. An adapter they don't know is paid, so it needs a spend limit.
+func PaidModel(ad Adapters, agent, model string) bool {
 	if _, local := LocalModel(model); local {
 		return false
 	}
-	return PaidAPI(agent)
+	return ad.Paid(Role{Agent: agent, Model: model})
 }
 
 // localPrefix starts the reference of a model that a local server runs.
@@ -212,9 +202,9 @@ func (f *Factory) LocalModels() []string {
 	return names
 }
 
-// checkLocal refuses a role that names a local model wrongly: on an adapter other than opencode, with a
+// checkLocal refuses a role that names a local model wrongly: on an adapter that cannot run one, with a
 // bad name, with reasoning (the model list sets the effort), or without an absolute models.file.
-func (f *Factory) checkLocal() error {
+func (f *Factory) checkLocal(ad Adapters) error {
 	needFile := ""
 	for _, name := range sortedKeys(f.Roles) {
 		r := f.Roles[name]
@@ -222,8 +212,8 @@ func (f *Factory) checkLocal() error {
 			continue
 		}
 		switch {
-		case r.Agent != "opencode":
-			return fmt.Errorf("role %s: model %s is local, and only opencode roles run local models, not %s", name, r.Model, r.Agent)
+		case !ad.RunsLocal(r.Agent):
+			return fmt.Errorf("role %s: model %s is local, and only %s roles run local models, not %s", name, r.Model, localAdapters(ad), r.Agent)
 		case !localName.MatchString(strings.TrimPrefix(r.Model, localPrefix)):
 			return fmt.Errorf("role %s: model %q is not local/<name> with a name of 1 to 64 characters from a-z, 0-9, '.', '_' and '-', starting with a letter or digit", name, r.Model)
 		case r.Reasoning != "":
@@ -243,6 +233,17 @@ func (f *Factory) checkLocal() error {
 		return fmt.Errorf("models.file %q must be a clean, absolute path to the model list", m.File)
 	}
 	return nil
+}
+
+// localAdapters names the adapters that run local models, joined with " or ".
+func localAdapters(ad Adapters) string {
+	var names []string
+	for _, n := range ad.Names() {
+		if ad.RunsLocal(n) {
+			names = append(names, n)
+		}
+	}
+	return strings.Join(names, " or ")
 }
 
 // CapsError lists the cap fields that factory.yaml lacks.
@@ -269,25 +270,28 @@ func (e *CapsError) Error() string {
 }
 
 // LoadFactory reads and parses a factory.yaml file.
-func LoadFactory(path string) (*Factory, error) {
+func LoadFactory(path string, ad Adapters) (*Factory, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return ParseFactory(path, data)
+	return ParseFactory(path, data, ad)
 }
 
 // ParseFactory parses factory.yaml. Incomplete caps give a *CapsError before any other check, so
 // the operator learns what to set. The gate overrides are checked against the file's own mode.
-func ParseFactory(file string, data []byte) (*Factory, error) {
+func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	doc, err := decodeYAML(file, data)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkCaps(file, doc); err != nil {
+	if err := checkCaps(file, doc, ad); err != nil {
 		return nil, err
 	}
 	if err := validate(file, "factory.schema.json", doc); err != nil {
+		return nil, err
+	}
+	if err := checkAgents(file, doc, ad); err != nil {
 		return nil, err
 	}
 	var f Factory
@@ -303,7 +307,7 @@ func ParseFactory(file string, data []byte) (*Factory, error) {
 	if err := f.CheckGates(f.Mode); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
-	if err := f.checkLocal(); err != nil {
+	if err := f.checkLocal(ad); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := f.checkInactivity(); err != nil {
@@ -320,23 +324,42 @@ func ParseFactory(file string, data []byte) (*Factory, error) {
 			}
 		}
 	}
-	if err := f.checkSandbox(); err != nil {
+	if err := f.checkSandbox(ad); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	return &f, nil
 }
 
-func checkCaps(file string, doc any) error {
+// checkAgents refuses a role whose agent the adapters don't know, in the words the schema's enum used, so the
+// text of the refusal is what it always was.
+func checkAgents(file string, doc any, ad Adapters) error {
+	root, _ := doc.(map[string]any)
+	roles, _ := root["roles"].(map[string]any)
+	var lines []string
+	for _, name := range sortedKeys(roles) {
+		role, _ := roles[name].(map[string]any)
+		if agent, _ := role["agent"].(string); !ad.Known(agent) {
+			ptr := strings.NewReplacer("~", "~0", "/", "~1").Replace(name)
+			lines = append(lines, fmt.Sprintf("\n- at '/roles/%s/agent': value must be one of '%s'", ptr, strings.Join(ad.Names(), "', '")))
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s: jsonschema validation failed with 'https://github.com/ouroboric-dev/gungnir/schema/factory.schema.json#'%s", file, strings.Join(lines, ""))
+}
+
+func checkCaps(file string, doc any, ad Adapters) error {
 	root, _ := doc.(map[string]any)
 	roles, _ := root["roles"].(map[string]any)
 	paid := ""
 	for _, name := range sortedKeys(roles) {
 		role, _ := roles[name].(map[string]any)
-		// An unknown agent is the schema's to refuse, by name; it never asks for a spend limit.
+		// An unknown agent is refused by checkAgents, by name; it never asks for a spend limit.
 		agent, _ := role["agent"].(string)
 		model, _ := role["model"].(string)
 		// A model that starts with local/ is the Go checks' to refuse when its name is bad; it asks for no spend limit.
-		if KnownAgent(agent) && !strings.HasPrefix(model, localPrefix) && PaidModel(agent, model) {
+		if ad.Known(agent) && !strings.HasPrefix(model, localPrefix) && PaidModel(ad, agent, model) {
 			paid = fmt.Sprintf("role %s runs on %s, which bills a paid API", name, agent)
 			break
 		}
@@ -383,7 +406,7 @@ func (f *Factory) CheckGates(mode gungnir.Mode) error {
 
 // checkSandbox refuses a real agent without a sandbox: an adapter for a real tool never runs on the
 // host (spec §6), and a sandbox that names the host's root or lists a path twice is ambiguous.
-func (f *Factory) checkSandbox() error {
+func (f *Factory) checkSandbox(ad Adapters) error {
 	if j := f.Budget.Journal; j != "" && (!filepath.IsAbs(j) || filepath.Clean(j) != j) {
 		return fmt.Errorf("budget.journal %q must be a clean, absolute path", j)
 	}
@@ -406,7 +429,7 @@ func (f *Factory) checkSandbox() error {
 	}
 	if f.Sandbox == nil {
 		for _, r := range sortedKeys(f.Roles) {
-			if agent := f.Roles[r].Agent; agent != "scripted" {
+			if agent := f.Roles[r].Agent; ad.SandboxOnly(agent) {
 				return fmt.Errorf("role %s runs on %s, which runs only in a sandbox; add a sandbox section (spec §6)", r, agent)
 			}
 		}

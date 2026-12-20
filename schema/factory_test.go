@@ -44,7 +44,7 @@ func TestFactorySchemaRequiresCaps(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := ParseFactory("factory.yaml", []byte(c.yaml))
+			_, err := ParseFactory("factory.yaml", []byte(c.yaml), ad)
 			var ce *CapsError
 			if !errors.As(err, &ce) {
 				t.Fatalf("ParseFactory() error = %v, want a *CapsError", err)
@@ -71,7 +71,7 @@ func TestFactorySchemaRequiresCaps(t *testing.T) {
 		}
 	})
 	t.Run("complete caps parse", func(t *testing.T) {
-		f, err := ParseFactory("factory.yaml", []byte(scriptedRoles+fullCaps))
+		f, err := ParseFactory("factory.yaml", []byte(scriptedRoles+fullCaps), ad)
 		if err != nil {
 			t.Fatalf("ParseFactory() = %v", err)
 		}
@@ -79,7 +79,7 @@ func TestFactorySchemaRequiresCaps(t *testing.T) {
 			t.Errorf("got %+v", f)
 		}
 		if _, err := ParseFactory("factory.yaml", []byte(paidRoles+
-			"budget:\n  per_run: { tokens: 1000, turns: 10, usd: 5 }\n  per_day: { tokens: 2000, turns: 20, usd: 10 }\n"+sandboxBlock)); err != nil {
+			"budget:\n  per_run: { tokens: 1000, turns: 10, usd: 5 }\n  per_day: { tokens: 2000, turns: 20, usd: 10 }\n"+sandboxBlock), ad); err != nil {
 			t.Errorf("paid roles with spend limits: %v", err)
 		}
 	})
@@ -100,7 +100,7 @@ func TestFactoryRefusesWhatItCannotReadExactly(t *testing.T) {
 		"a non-string key":     scriptedRoles + fullCaps + "1: x\n",
 	}
 	for name, y := range cases {
-		if _, err := ParseFactory("factory.yaml", []byte(y)); err == nil {
+		if _, err := ParseFactory("factory.yaml", []byte(y), ad); err == nil {
 			t.Errorf("%s: ParseFactory() = nil error", name)
 		}
 	}
@@ -108,7 +108,7 @@ func TestFactoryRefusesWhatItCannotReadExactly(t *testing.T) {
 
 func TestFactoryGateOverrides(t *testing.T) {
 	parse := func(mode, gates string) error {
-		_, err := ParseFactory("factory.yaml", []byte("mode: "+mode+"\ngates: "+gates+"\n"+scriptedRoles+fullCaps))
+		_, err := ParseFactory("factory.yaml", []byte("mode: "+mode+"\ngates: "+gates+"\n"+scriptedRoles+fullCaps), ad)
 		return err
 	}
 	for _, g := range gungnir.Gates() {
@@ -129,7 +129,7 @@ func TestFactoryGateOverrides(t *testing.T) {
 	if err := parse("unattended", "{ design: auto }"); err != nil {
 		t.Errorf("design: auto in unattended mode: %v", err)
 	}
-	f, err := ParseFactory("factory.yaml", []byte("mode: unattended\ngates: { design: auto }\n"+scriptedRoles+fullCaps))
+	f, err := ParseFactory("factory.yaml", []byte("mode: unattended\ngates: { design: auto }\n"+scriptedRoles+fullCaps), ad)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestFactoryGateOverrides(t *testing.T) {
 // The UI gate overrides as design does (spec §7.1: "stop (default; explicit override only)").
 func TestFactoryUIGateOverride(t *testing.T) {
 	parse := func(mode, gates string) error {
-		_, err := ParseFactory("factory.yaml", []byte("mode: "+mode+"\ngates: "+gates+"\n"+scriptedRoles+fullCaps))
+		_, err := ParseFactory("factory.yaml", []byte("mode: "+mode+"\ngates: "+gates+"\n"+scriptedRoles+fullCaps), ad)
 		return err
 	}
 	for _, mode := range []string{"step-by-step", "key-points"} {
@@ -152,7 +152,7 @@ func TestFactoryUIGateOverride(t *testing.T) {
 	if err := parse("unattended", "{ ui: auto }"); err != nil {
 		t.Errorf("ui: auto in unattended mode: %v", err)
 	}
-	f, err := ParseFactory("factory.yaml", []byte("mode: unattended\ngates: { ui: auto }\n"+scriptedRoles+fullCaps))
+	f, err := ParseFactory("factory.yaml", []byte("mode: unattended\ngates: { ui: auto }\n"+scriptedRoles+fullCaps), ad)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestFactoryUIGateOverride(t *testing.T) {
 // The scenarios gate passes on its own in unattended mode (spec §7.1), so an override may only set stop, as for plan.
 func TestFactoryScenariosGateOverride(t *testing.T) {
 	parse := func(mode, gates string) error {
-		_, err := ParseFactory("factory.yaml", []byte("mode: "+mode+"\ngates: "+gates+"\n"+scriptedRoles+fullCaps))
+		_, err := ParseFactory("factory.yaml", []byte("mode: "+mode+"\ngates: "+gates+"\n"+scriptedRoles+fullCaps), ad)
 		return err
 	}
 	for _, mode := range []string{"step-by-step", "key-points", "unattended"} {
@@ -180,21 +180,21 @@ func TestFactoryScenariosGateOverride(t *testing.T) {
 // An unknown agent is reported as unknown, not as a paid API that needs a spend limit: the operator
 // would set usd only to learn the agent doesn't exist.
 func TestFactoryNamesAnUnknownAgentBeforeAskingForASpendLimit(t *testing.T) {
-	_, err := ParseFactory("factory.yaml", []byte("roles:\n  planner: { agent: codex, model: x }\n"+fullCaps))
+	_, err := ParseFactory("factory.yaml", []byte("roles:\n  planner: { agent: codex, model: x }\n"+fullCaps), ad)
 	var ce *CapsError
 	if err == nil || errors.As(err, &ce) || !strings.Contains(err.Error(), "agent") {
 		t.Errorf("ParseFactory() = %v, want the schema's refusal of the agent, not a *CapsError", err)
 	}
-	if !KnownAgent("scripted") || KnownAgent("codex") {
+	if !ad.Known("scripted") || ad.Known("codex") {
 		t.Error("KnownAgent is wrong")
 	}
-	for _, a := range agents { // the Go list and the schema's enum must agree
+	for _, a := range ad.Names() { // the Go list and the schema's enum must agree
 		caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
 		script := ""
 		if a == "scripted" {
 			script = ", script: s.yaml"
 		}
-		if _, err := ParseFactory("factory.yaml", []byte("roles:\n  r: { agent: "+a+", model: m"+script+" }\n"+caps+sandboxBlock)); err != nil {
+		if _, err := ParseFactory("factory.yaml", []byte("roles:\n  r: { agent: "+a+", model: m"+script+" }\n"+caps+sandboxBlock), ad); err != nil {
 			t.Errorf("known agent %s: %v", a, err)
 		}
 	}
@@ -234,32 +234,32 @@ func TestCapReached(t *testing.T) {
 func TestPaysPerToken(t *testing.T) {
 	sub := &Factory{Roles: map[string]Role{"a": {Agent: "claude-code"}, "b": {Agent: "scripted"}}}
 	paid := &Factory{Roles: map[string]Role{"a": {Agent: "claude-code"}, "b": {Agent: "opencode"}}}
-	if sub.PaysPerToken() || !paid.PaysPerToken() {
-		t.Errorf("PaysPerToken() = %v and %v, want false and true", sub.PaysPerToken(), paid.PaysPerToken())
+	if sub.PaysPerToken(ad) || !paid.PaysPerToken(ad) {
+		t.Errorf("PaysPerToken() = %v and %v, want false and true", sub.PaysPerToken(ad), paid.PaysPerToken(ad))
 	}
 }
 
 func TestBudgetJournal(t *testing.T) {
 	caps := "budget:\n  per_run: { tokens: 1, turns: 1 }\n  per_day: { tokens: 1, turns: 1 }\n  journal: "
-	f, err := ParseFactory("factory.yaml", []byte(scriptedRoles+caps+"/var/lib/ygg/spend\n"))
+	f, err := ParseFactory("factory.yaml", []byte(scriptedRoles+caps+"/var/lib/ygg/spend\n"), ad)
 	if err != nil || f.Budget.Journal != "/var/lib/ygg/spend" {
 		t.Fatalf("ParseFactory() = %+v, %v", f, err)
 	}
-	if f, err := ParseFactory("factory.yaml", []byte(scriptedRoles+strings.TrimSuffix(caps, "  journal: "))); err != nil || f.Budget.Journal != "" {
+	if f, err := ParseFactory("factory.yaml", []byte(scriptedRoles+strings.TrimSuffix(caps, "  journal: ")), ad); err != nil || f.Budget.Journal != "" {
 		t.Errorf("no journal: %+v, %v; want it empty", f, err)
 	}
 	for name, j := range map[string]string{"relative": "spend", "unclean": "/var/../spend", "empty": `""`} {
-		if _, err := ParseFactory("factory.yaml", []byte(scriptedRoles+caps+j+"\n")); err == nil {
+		if _, err := ParseFactory("factory.yaml", []byte(scriptedRoles+caps+j+"\n"), ad); err == nil {
 			t.Errorf("%s journal %q: ParseFactory() = nil, want an error", name, j)
 		}
 	}
 }
 
 func TestEscalationCanBeSetToStopButNeverToAuto(t *testing.T) {
-	if _, err := ParseFactory("factory.yaml", []byte(scriptedRoles+fullCaps+"gates:\n  escalation: stop\n")); err != nil {
+	if _, err := ParseFactory("factory.yaml", []byte(scriptedRoles+fullCaps+"gates:\n  escalation: stop\n"), ad); err != nil {
 		t.Errorf("escalation: stop: %v", err)
 	}
-	_, err := ParseFactory("factory.yaml", []byte(scriptedRoles+fullCaps+"gates:\n  escalation: auto\n"))
+	_, err := ParseFactory("factory.yaml", []byte(scriptedRoles+fullCaps+"gates:\n  escalation: auto\n"), ad)
 	if err == nil || !strings.Contains(err.Error(), "gates.escalation") {
 		t.Errorf("escalation: auto: ParseFactory() = %v, want an error naming gates.escalation", err)
 	}
@@ -276,7 +276,7 @@ func TestARoleSaysWhetherItReadsImages(t *testing.T) {
 roles:
   planner: { agent: opencode, model: openrouter/qwen }
   reviewer-spec: { agent: opencode, model: openrouter/qwen/qwen4-35b-a3b, images: true }
-`+paidCaps+sandboxBlock))
+`+paidCaps+sandboxBlock), ad)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ roles:
 	if _, err := ParseFactory("factory.yaml", []byte(`
 roles:
   planner: { agent: opencode, model: openrouter/qwen, images: "yes" }
-`+paidCaps+sandboxBlock)); err == nil {
+`+paidCaps+sandboxBlock), ad); err == nil {
 		t.Error("a text value for images was accepted")
 	}
 }
