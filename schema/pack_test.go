@@ -222,3 +222,22 @@ func TestARealmNamesItsScenariosCheckAndStepPatterns(t *testing.T) {
 		t.Errorf("steps.txt, a link to a file of the realm: LoadPack() = %v, want %q", err, linked)
 	}
 }
+
+// A pack's role names an adapter by its name (the registry decides which exist, not the pack schema).
+func TestAPackNamesPi(t *testing.T) {
+	pack := "name: x\nversion: 0.1.0\nroles:\n  implementer: { agent: pi, model: local/q }\n"
+	p, err := LoadPack(recipeRealm(t, pack))
+	if err != nil {
+		t.Fatalf("LoadPack() = %v", err)
+	}
+	if got := p.Roles["implementer"].Agent; got != "pi" {
+		t.Errorf("Agent = %q, want pi", got)
+	}
+}
+
+func TestAPackRoleNameIsAPattern(t *testing.T) {
+	pack := "name: x\nversion: 0.1.0\nroles:\n  implementer: { agent: Not_A_Name, model: local/q }\n"
+	if _, err := LoadPack(recipeRealm(t, pack)); err == nil || !strings.Contains(err.Error(), "agent") {
+		t.Errorf("LoadPack() = %v, want an error naming agent", err)
+	}
+}
