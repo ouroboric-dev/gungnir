@@ -12,7 +12,7 @@ import (
 
 const scriptedRoles = `
 roles:
-  planner: { agent: scripted, model: none, script: toy.script.yaml }
+  planner: { agent: scripted, model: none, options: { script: toy.script.yaml } }
 `
 
 const paidRoles = `
@@ -192,7 +192,7 @@ func TestFactoryNamesAnUnknownAgentBeforeAskingForASpendLimit(t *testing.T) {
 		caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
 		script := ""
 		if a == "scripted" {
-			script = ", script: s.yaml"
+			script = ", options: { script: s.yaml }"
 		}
 		if _, err := ParseFactory("factory.yaml", []byte("roles:\n  r: { agent: "+a+", model: m"+script+" }\n"+caps+sandboxBlock), ad); err != nil {
 			t.Errorf("known agent %s: %v", a, err)

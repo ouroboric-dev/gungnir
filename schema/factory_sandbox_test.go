@@ -117,7 +117,7 @@ func TestRoleReasoning(t *testing.T) {
 		t.Errorf("unset: ParseFactory() = %+v, %v, want an empty Reasoning", f, err)
 	}
 	// Every agent type accepts the setting, as it accepts price.
-	for _, role := range []string{"{ agent: claude-code, model: m, reasoning: low }", "{ agent: scripted, model: m, script: s.sh, reasoning: off }"} {
+	for _, role := range []string{"{ agent: claude-code, model: m, reasoning: low }", "{ agent: scripted, model: m, options: { script: s.sh }, reasoning: off }"} {
 		if _, err := ParseFactory("factory.yaml", []byte("roles:\n  r: "+role+"\n"+caps+sandboxBlock), ad); err != nil {
 			t.Errorf("%s: ParseFactory() = %v", role, err)
 		}

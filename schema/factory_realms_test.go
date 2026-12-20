@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-const factoryHead = "roles:\n  implementer: { agent: scripted, model: none, script: s.yaml }\nbudget:\n  per_run: { tokens: 1000, turns: 10 }\n  per_day: { tokens: 2000, turns: 20 }\n"
+const factoryHead = "roles:\n  implementer: { agent: scripted, model: none, options: { script: s.yaml } }\nbudget:\n  per_run: { tokens: 1000, turns: 10 }\n  per_day: { tokens: 2000, turns: 20 }\n"
 
 func TestFactoryNamesWhereTheRealmsAre(t *testing.T) {
 	f, err := ParseFactory("factory.yaml", []byte(factoryHead+"realms:\n  dir: /home/op/yggdrasil\n"), ad)
