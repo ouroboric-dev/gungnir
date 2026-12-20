@@ -9,7 +9,7 @@ import (
 const graderBlock = "grader:\n  tasks_dir: /home/op/mimir\n  suite_dir: /home/op/suites\n  timeout: 30m\n  memory: 4g\n  cpus: 4\n"
 
 func TestFactoryNamesTheGrader(t *testing.T) {
-	f, err := ParseFactory("factory.yaml", []byte(factoryHead+graderBlock))
+	f, err := ParseFactory("factory.yaml", []byte(factoryHead+graderBlock), ad)
 	if err != nil {
 		t.Fatalf("ParseFactory() = %v", err)
 	}
@@ -17,7 +17,7 @@ func TestFactoryNamesTheGrader(t *testing.T) {
 	if g == nil || g.TasksDir != "/home/op/mimir" || g.SuiteDir != "/home/op/suites" || time.Duration(g.Timeout) != 30*time.Minute || g.Memory != "4g" || g.CPUs != 4 {
 		t.Errorf("Grader = %+v", g)
 	}
-	if f, err := ParseFactory("factory.yaml", []byte(factoryHead)); err != nil || f.Grader != nil {
+	if f, err := ParseFactory("factory.yaml", []byte(factoryHead), ad); err != nil || f.Grader != nil {
 		t.Errorf("a config with no grader = %+v, %v", f, err)
 	}
 }
@@ -43,7 +43,7 @@ func TestTheGraderBlockIsRefusedWhenItIsNotExact(t *testing.T) {
 		"an unknown field":            {graderBlock + "  network: true\n", "network"},
 	}
 	for name, c := range cases {
-		_, err := ParseFactory("factory.yaml", []byte(factoryHead+c.yaml))
+		_, err := ParseFactory("factory.yaml", []byte(factoryHead+c.yaml), ad)
 		if err == nil {
 			t.Errorf("%s: ParseFactory() = nil error", name)
 		} else if !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "no complete budget caps") {
@@ -53,14 +53,14 @@ func TestTheGraderBlockIsRefusedWhenItIsNotExact(t *testing.T) {
 }
 
 func TestTheGraderMayAskForNoLimitAndOnlyByWritingIt(t *testing.T) {
-	f, err := ParseFactory("factory.yaml", []byte(factoryHead+strings.NewReplacer("memory: 4g", "memory: none", "cpus: 4", "cpus: 0").Replace(graderBlock)))
+	f, err := ParseFactory("factory.yaml", []byte(factoryHead+strings.NewReplacer("memory: 4g", "memory: none", "cpus: 4", "cpus: 0").Replace(graderBlock)), ad)
 	if err != nil {
 		t.Fatalf("ParseFactory() = %v", err)
 	}
 	if m, c := f.Grader.Limits(); m != "" || c != 0 {
 		t.Errorf("Limits() = %q, %d; want no limit", m, c)
 	}
-	f, err = ParseFactory("factory.yaml", []byte(factoryHead+graderBlock))
+	f, err = ParseFactory("factory.yaml", []byte(factoryHead+graderBlock), ad)
 	if err != nil {
 		t.Fatal(err)
 	}

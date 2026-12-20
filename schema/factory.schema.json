@@ -114,7 +114,7 @@
       "additionalProperties": false,
       "required": ["agent", "model"],
       "properties": {
-        "agent": { "enum": ["claude-code", "opencode", "scripted"] },
+        "agent": { "type": "string", "description": "an adapter of the registry; the loader refuses a name it does not know" },
         "model": { "type": "string", "minLength": 1 },
         "script": { "type": "string", "minLength": 1 },
         "reasoning": { "enum": ["low", "medium", "high", "off"], "description": "the reasoning effort the adapter asks of the model on every request; absent means high; claude-code and scripted roles ignore it" },

@@ -96,7 +96,7 @@ type Usage struct {
 	Compactions   int64   `json:"compactions,omitempty"`
 	CostUSD       float64 `json:"cost_usd"`
 	CostEstimated bool    `json:"cost_estimated"`
-	// BilledUSD is the part of CostUSD that an adapter bills to a paid API (see schema.PaidAPI). A subscription's
+	// BilledUSD is the part of CostUSD that an adapter bills to a paid API (see schema.PaidModel). A subscription's
 	// sessions have a cost figure, what they would cost on the API, and bill nothing. The dollar caps count this.
 	BilledUSD float64 `json:"billed_usd,omitempty"`
 }
