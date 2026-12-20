@@ -342,5 +342,9 @@ type RunListEntry struct {
 	Created      *time.Time `json:"created,omitempty"`
 	Updated      *time.Time `json:"updated,omitempty"`
 	Live         *bool      `json:"live,omitempty"`
+	Product      *string    `json:"product,omitempty"` // optional, a run only: the product, leaf and brief the index holds
+	Leaf         *string    `json:"leaf,omitempty"`
+	Brief        *string    `json:"brief,omitempty"`
+	CostUSD      *float64   `json:"cost_usd,omitempty"` // optional, a run only: the run's cost, when known
 	Error        string     `json:"error,omitempty"`
 }

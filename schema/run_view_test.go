@@ -370,3 +370,43 @@ func TestRunViewAnswers(t *testing.T) {
 		}
 	}
 }
+
+// TestRunListEntryDashboardFields holds the optional fields of RD-T02: only on the full branch.
+func TestRunListEntryDashboardFields(t *testing.T) {
+	full := `{"id": "r1", "graph": "software", "graph_version": "1", "status": "done", "state": "done",
+     "created": "2026-12-08T10:00:00Z", "updated": "2026-12-08T11:00:00Z", "live": false`
+	list := func(entry string) []byte { return []byte(`{"project": "/p", "runs": [` + entry + `]}`) }
+	ok := map[string]string{
+		"all four":      full + `, "product": "example-studio", "leaf": "tools/hello", "brief": "Say hello", "cost_usd": 0.5}`,
+		"zero cost":     full + `, "cost_usd": 0}`,
+		"an error only": `{"id": "x", "error": "the run's folder is gone"}`,
+	}
+	for name, e := range ok {
+		if err := Validate(ContractRunList, list(e)); err != nil {
+			t.Errorf("%s: Validate = %v; want nil", name, err)
+		}
+	}
+	bad := map[string]string{
+		"error with product": `{"id": "x", "error": "gone", "product": "p"}`,
+		"error with cost":    `{"id": "x", "error": "gone", "cost_usd": 1}`,
+		"negative cost":      full + `, "cost_usd": -1}`,
+		"product not string": full + `, "product": 3}`,
+	}
+	for name, e := range bad {
+		if err := Validate(ContractRunList, list(e)); err == nil {
+			t.Errorf("%s: Validate = nil; want an error", name)
+		}
+	}
+	got, err := Decode[RunList](ContractRunList, list(ok["all four"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := got.Runs[0]
+	if e.Product == nil || *e.Product != "example-studio" || e.Leaf == nil || e.Brief == nil || e.CostUSD == nil || *e.CostUSD != 0.5 {
+		t.Errorf("decoded entry = %+v", e)
+	}
+	raw, _ := json.Marshal(RunListEntry{ID: "x", Error: "gone"})
+	if strings.Contains(string(raw), "product") || strings.Contains(string(raw), "cost_usd") {
+		t.Errorf("an error entry wrote a dashboard field: %s", raw)
+	}
+}
