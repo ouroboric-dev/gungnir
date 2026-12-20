@@ -188,7 +188,7 @@ func TestFactoryNamesAnUnknownAgentBeforeAskingForASpendLimit(t *testing.T) {
 	if !ad.Known("scripted") || ad.Known("codex") {
 		t.Error("KnownAgent is wrong")
 	}
-	for _, a := range ad.Names() { // the Go list and the schema's enum must agree
+	for _, a := range ad.Names() { // every adapter the registry names must load
 		caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
 		script := ""
 		if a == "scripted" {

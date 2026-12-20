@@ -15,7 +15,7 @@ func TestLoadFactoryRefusesAnUnknownAgent(t *testing.T) {
 	if err == nil || err.Error() != want {
 		t.Errorf("error = %q, want %q", err, want)
 	}
-	// Two faults: the schema's other fault and the agent come together, as they did.
+	// Two roles with an unknown agent: both are named, in role order.
 	_, err = ParseFactory("factory.yaml", []byte("roles:\n  b: { agent: codex, model: x }\n  a: { agent: gone, model: x }\n"+fullCaps), ad)
 	for _, p := range []string{"/roles/a/agent", "/roles/b/agent"} {
 		if err == nil || !strings.Contains(err.Error(), "- at '"+p+"': value must be one of 'claude-code', 'opencode', 'scripted'") {
@@ -24,6 +24,15 @@ func TestLoadFactoryRefusesAnUnknownAgent(t *testing.T) {
 	}
 	if err != nil && strings.Index(err.Error(), "/roles/a/") > strings.Index(err.Error(), "/roles/b/") {
 		t.Errorf("error = %v, want the roles in order", err)
+	}
+}
+
+func TestLoadFactoryRefusesAnEmptyAgentAsUnknown(t *testing.T) {
+	want := "factory.yaml: jsonschema validation failed with 'https://github.com/ouroboric-dev/gungnir/schema/factory.schema.json#'\n" +
+		"- at '/roles/planner/agent': value must be one of 'claude-code', 'opencode', 'scripted'"
+	_, err := ParseFactory("factory.yaml", []byte("roles:\n  planner: { agent: \"\", model: x }\n"+fullCaps), ad)
+	if err == nil || err.Error() != want {
+		t.Errorf("error = %q, want %q", err, want)
 	}
 }
 
