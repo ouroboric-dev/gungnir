@@ -162,7 +162,7 @@ func (c Cap) Reached(scope gungnir.CapScope, u gungnir.Usage, usd bool) *gungnir
 // PaysPerToken reports whether any role of f bills a paid API, so the caps count dollars.
 func (f *Factory) PaysPerToken(ad Adapters) bool {
 	for _, r := range f.Roles {
-		if PaidModel(ad, r.Agent, r.Model) {
+		if _, local := LocalModel(r.Model); !local && ad.Paid(r) {
 			return true
 		}
 	}
@@ -171,6 +171,7 @@ func (f *Factory) PaysPerToken(ad Adapters) bool {
 
 // PaidModel reports whether a role on agent and model bills a paid API: false for a local model, and
 // otherwise what the adapters say. An adapter they don't know is paid, so it needs a spend limit.
+// It is for a caller that has only the agent and the model: Paid then sees a Role with only Agent and Model set.
 func PaidModel(ad Adapters, agent, model string) bool {
 	if _, local := LocalModel(model); local {
 		return false
