@@ -167,7 +167,9 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   node in a run whose state is neither `running` nor `unknown`; `Decode` calls it. `ygg.run-list/v1` (`RunList`)
   is the runs of one project: each entry is a run (`graph`, `graph_version`, `status`, `state`, `created`,
   `updated`, `live`) or an `error` for a folder the list cannot read, never both (`oneOf`). Both schemas hold no
-  pixel and no word of the page. A date-time is checked by a `pattern`. A builder gives an empty array, never null, for every required
+  pixel and no word of the page. A run entry MAY carry `product`, `leaf`, `brief` and `cost_usd` (RD-T02); the
+  `error` entry stays closed. `ygg.workspace-list/v1` (`WorkspaceList`) is the dashboard's workspaces, each with
+  `name`, `running` and `total`. A date-time is checked by a `pattern`. A builder gives an empty array, never null, for every required
   list (a nil Go slice is written as `null`, which the schema refuses); tests hold the rule.
   A run, node, item or task of the view MAY carry `usage` (`RunViewUsage`, DD-T02): Gungnir's `Usage` (`in_tok`,
   `out_tok`, `cache_tok`, `turns`, `compactions`, `cost_usd`, `cost_estimated`, `billed_usd`) with `sessions` and
