@@ -444,6 +444,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - `roles.<role>.inactivity` (a Go duration from `30s` to `1h`, such as `10m`) sets how long the `opencode` adapter waits for
   a session's output before it stops the session (`Config.Inactivity`); unset means the adapter's default of five minutes.
   `claude-code` and `scripted` roles ignore it, and the factory check refuses a value that is not a duration in that range.
+- `workspace` (a name such as `example-studio`: `^[a-z][a-z0-9-]{0,31}$`, never `a` or `api`; `ValidWorkspace` holds the rule) names the workspace of the run dashboard; unset means none, and the factory check refuses any other value.
 
 ## Depends on
 

@@ -32,6 +32,8 @@ type Factory struct {
 	// against the parameters the graph declares.
 	Params       map[string]map[string]any `yaml:"params"`
 	DefaultGraph string                    `yaml:"default_graph"` // a graph ref; the run's graph when --graph is not given (slice 2)
+	// Workspace names the workspace of the run dashboard: lower case words joined by dashes, 32 characters at most.
+	Workspace string `yaml:"workspace,omitempty"`
 }
 
 // LibraryDir says where a process library is and whether the graph editor may write to it.
@@ -307,6 +309,9 @@ func ParseFactory(file string, data []byte) (*Factory, error) {
 	if err := f.checkInactivity(); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
+	if w := f.Workspace; w != "" && !ValidWorkspace(w) {
+		return nil, fmt.Errorf("%s: workspace %q is not a workspace name (lower case letters, digits and dashes, starting with a letter, 32 characters at most, not %q or %q)", file, w, "a", "api")
+	}
 	// YAML and the schema refuse a non-finite or negative price first; this holds the line for a change there. 0 is allowed, as in the schema.
 	for _, name := range sortedKeys(f.Roles) {
 		if p := f.Roles[name].Price; p != nil {
@@ -508,4 +513,12 @@ func (f *Factory) checkLibraries() error {
 		}
 	}
 	return nil
+}
+
+var workspaceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// ValidWorkspace reports whether name can name a workspace: it starts with a lower case letter, holds lower case
+// letters, digits and dashes, is 32 characters at most, and is neither "a" nor "api", which the dashboard's paths use.
+func ValidWorkspace(name string) bool {
+	return workspaceName.MatchString(name) && name != "a" && name != "api"
 }
