@@ -118,7 +118,7 @@
         "model": { "type": "string", "minLength": 1 },
         "options": { "type": "object", "description": "the adapter's own settings, such as the script of a scripted role; the adapter holds the block to its own schema, so the loader reads none of it" },
         "reasoning": { "enum": ["low", "medium", "high", "off"], "description": "the reasoning effort the adapter asks of the model on every request; absent means high; claude-code and scripted roles ignore it" },
-        "inactivity": { "type": "string", "minLength": 1, "description": "a duration from 30s to 1h, such as 10m: how long the adapter waits for output before it stops the session; absent means 5m for opencode and no limit for claude-code; scripted roles ignore it" },
+        "inactivity": { "type": "string", "minLength": 1, "description": "a duration from 30s to 1h, such as 10m: how long the adapter waits for output before it stops the session; absent means 5m for opencode and pi, no limit for claude-code; scripted roles ignore it" },
         "images": { "type": "boolean", "description": "the role's model reads images; absent means false; claude-code reads them always, opencode attaches them only when this is true" },
         "price": {
           "type": "object",

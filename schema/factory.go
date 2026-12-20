@@ -94,7 +94,7 @@ type Role struct {
 	Model      string `yaml:"model"`
 	Price      *Price `yaml:"price"`      // optional: dollars per million tokens, for a tool that reports no cost of its own (spec §5)
 	Reasoning  string `yaml:"reasoning"`  // optional: low, medium, high or off; "" means unset, and the adapter applies high (spec §5)
-	Inactivity string `yaml:"inactivity"` // optional: a Go duration from 30s to 1h; how long the adapter waits for output before it stops a session; "" means unset: opencode applies 5m, claude-code no limit, and scripted ignores it
+	Inactivity string `yaml:"inactivity"` // optional: a Go duration from 30s to 1h; how long the adapter waits for output before it stops a session; "" means unset: opencode and pi apply 5m, claude-code no limit, and scripted ignores it
 	Images     bool   `yaml:"images"`     // optional: the role's model reads images; false when unset. opencode needs it to attach pictures
 	// Options is the adapter's own block, such as the script of a scripted role. The loader reads none of it: the
 	// adapter's spec holds it to a schema (Adapters.CheckOptions).

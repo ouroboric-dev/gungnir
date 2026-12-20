@@ -36,7 +36,7 @@
         "additionalProperties": false,
         "required": ["agent", "model"],
         "properties": {
-          "agent": { "enum": ["claude-code", "opencode", "scripted"] },
+          "agent": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
           "model": { "type": "string", "minLength": 1 }
         }
       }
