@@ -67,6 +67,15 @@ const (
 // (spec §4.2, §9.4).
 const WhenUIRealm = "ui-realm"
 
+// WhenLastTask is the condition of a loop node that runs only for the last task of a leaf.
+const WhenLastTask = "last-task"
+
+// The values of a loop's full: when its checks run in full.
+const (
+	FullLast = "last" // on the last task of a leaf
+	FullTask = "task" // on every task
+)
+
 // RealmFrom says whose files a node uses: the graph pack's (the default) or the realm of the task's leaf.
 const (
 	RealmLeaf = "leaf"
@@ -139,7 +148,7 @@ type Node struct {
 	Generated  []string   `yaml:"generated"`  // pointer: generated files of the parent umbrella, committed with the move under the shrink guard
 
 	Scratch bool          `yaml:"scratch"`          // agent: runs in a scratch workspace, not a leaf, and writes its documents to out/ (spec §3.3 rule 1)
-	When    string        `yaml:"when"`             // agent: a condition under which it runs, WhenUIRealm; Odin skips it, and what publishes it, when it does not hold
+	When    string        `yaml:"when"`             // agent: a condition under which it runs, WhenUIRealm; loop: WhenLastTask; Odin skips it, and what publishes it, when it does not hold
 	Reviews string        `yaml:"reviews"`          // agent (scratch): an earlier scratch agent whose out/ this one reads, as reviewed/ in its own workspace (spec §4.2, the design-conformance review). On a fanout the key is a number, which ParseGraph moves to ReviewRounds
 	From    string        `yaml:"from"`             // publish: the scratch agent whose output is published; tasks: the node whose output is the plan (ygg.plan/v1); init: the leaves file
 	To      string        `yaml:"to"`               // publish: the folder of the project its files go to
@@ -164,6 +173,10 @@ type Node struct {
 	// ScenariosTimeout is the longest the scenarios rung of a loop with Scenarios may run, in place of the ladder's
 	// fixed limit; DefaultScenariosTimeout when unset. A loop without Scenarios takes no such key.
 	ScenariosTimeout Duration `yaml:"scenarios_timeout"`
+	// Full is when a loop's checks run in full, FullLast or FullTask; empty means every attempt.
+	Full string `yaml:"full"`
+	// ChecksFirst makes a loop run its checks before its first agent session; false when absent.
+	ChecksFirst bool `yaml:"checks_first"`
 
 	// ReviewRounds is a fanout's reviews: how many times one item is reviewed at most. ParseGraph sets it from the
 	// key reviews (0 to MaxReviews); DefaultReviews when the body holds a review node and the key is unset; 0 is no
