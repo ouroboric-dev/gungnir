@@ -10,8 +10,9 @@ This file only adds rules for this repo.
 
 - Build and test: `go test ./...`. Lint: `go vet ./...`.
 - One test (OU-WI-10): `go test -run '^TestName$' ./pkg/` (add `/Sub$` after the test name for one subtest); the full run stays the CI verdict.
-- Every interface and schema lives here. A change here comes with a PR in each affected component
-  (spec §1).
+- Every interface that crosses components, and every schema, lives here. A change here comes with a PR in each
+  affected component (spec §1). A port that only one component's own packages use stays in that component, such as
+  gleipnir's `session.Driver` (agent adapters spec §3.1).
 - Architecture: `docs/architecture.md`.
 
 ## Standards
