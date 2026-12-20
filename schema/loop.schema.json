@@ -33,6 +33,8 @@
     },
     "scenarios": { "type": "boolean", "description": "true: the loop runs the scenarios that are due as its last rung, after the leaf's checks and before the reviewers" },
     "scenarios_timeout": { "$ref": "#/$defs/duration", "description": "the longest the scenarios rung may run; only with scenarios: true; unset, the loop node takes 15m" },
+    "full": { "enum": ["last", "task"], "description": "when the loop's checks run in full: on the last task of a leaf, or on every task" },
+    "checks_first": { "type": "boolean", "description": "true: the loop runs the checks before the implementer's first attempt" },
     "switches": {
       "type": "object",
       "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },

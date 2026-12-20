@@ -31,6 +31,8 @@ type Loop struct {
 	// ScenariosTimeout bounds the scenarios rung; only with Scenarios. Unset, the flat node takes DefaultScenariosTimeout.
 	ScenariosTimeout Duration         `yaml:"scenarios_timeout"`
 	Params           map[string]Param `yaml:"params"`
+	Full             string           `yaml:"full"`         // FullLast or FullTask; empty: the checks run in full on every attempt
+	ChecksFirst      bool             `yaml:"checks_first"` // the checks run before the implementer's first attempt
 }
 
 // The bounds the flat graph puts on a loop node (graph.schema.json); a part that passes them can't be refused later
