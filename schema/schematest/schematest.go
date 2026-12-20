@@ -3,6 +3,9 @@ package schematest
 
 import (
 	"slices"
+	"strings"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/ouroboric-dev/gungnir/schema"
 )
@@ -27,3 +30,24 @@ func (Adapters) RunsLocal(name string) bool { return name == "opencode" }
 
 // SandboxOnly is false for scripted only.
 func (Adapters) SandboxOnly(name string) bool { return name != "scripted" }
+
+// scriptedOptions is the options schema of the scripted adapter: a script, and nothing else.
+var scriptedOptions = func() *jsonschema.Schema {
+	doc, err := jsonschema.UnmarshalJSON(strings.NewReader(`{"type": "object", "properties": {"script": {"type": "string", "minLength": 1}}, "required": ["script"], "additionalProperties": false}`))
+	if err != nil {
+		panic(err)
+	}
+	c := jsonschema.NewCompiler()
+	if err := c.AddResource("scripted-options.json", doc); err != nil {
+		panic(err)
+	}
+	return c.MustCompile("scripted-options.json")
+}()
+
+// CheckOptions holds a scripted role's options to its schema; the other adapters take none.
+func (Adapters) CheckOptions(r schema.Role) error {
+	if r.Agent == "scripted" {
+		return schema.ValidateOptions(r, scriptedOptions)
+	}
+	return schema.ValidateOptions(r, nil)
+}

@@ -103,9 +103,9 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   model (`local/<name>` on an adapter that runs one) bills nothing either: `schema.PaidModel(ad, agent, model)` is false
   for it, and the dollar caps (`PaysPerToken(ad)`, the caps check) use `PaidModel`; `ad.Paid(role)` stays the answer for
   an adapter alone. The schema never names an adapter: it asks `schema.Adapters` (`Known`, `Names`, `Paid`, `RunsLocal`,
-  `SandboxOnly`), which `agent.Registry` implements. `schema/schematest` holds a stand-in for tests.
+  `SandboxOnly`, `CheckOptions`), which `agent.Registry` implements. `schema/schematest` holds a stand-in for tests.
 - Describes the agent adapters: package `agent` holds `Spec` (name, how to make the adapter, whether it reads images, is
-  paid, runs local models, runs only in a sandbox, and its firewall hosts), `Registry` (the list of specs), `Hosts` and
+  paid, runs local models, runs only in a sandbox, its firewall hosts and the JSON schema of its `options:`), `Registry` (the list of specs), `Hosts` and
   `ResolveLocal`, which reads a `local/<name>` model from the model list. The adapters live in gleipnir.
 - Defines the model list of the local models: `models.schema.json`, `ParseModels` (the schema, then the checks it cannot make:
   one DNS label for the server name, a port that is not 8080, clean absolute folders, plain `args` keys and values) and
@@ -448,9 +448,15 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `factory.yaml`
   `roles.<role>.images` (a boolean, false by default) says that the role's model reads images; `claude-code` reads them
   whatever it says.
-- `roles.<role>.inactivity` (a Go duration from `30s` to `1h`, such as `10m`) sets how long the `opencode` adapter waits for
-  a session's output before it stops the session (`Config.Inactivity`); unset means the adapter's default of five minutes.
-  `claude-code` and `scripted` roles ignore it, and the factory check refuses a value that is not a duration in that range.
+- `roles.<role>.inactivity` (a Go duration from `30s` to `1h`, such as `10m`) sets how long an adapter waits for a
+  session's output before it stops the session (`Config.Inactivity`); unset means five minutes for `opencode` and no limit
+  for `claude-code`. `scripted` roles ignore it, and the factory check refuses a value that is not a duration in that range.
+- `roles.<role>.options` (`Role.Options`, a map) is the adapter's own block, such as `options: { script: toy.yaml }` of a
+  `scripted` role. The JSON schema asks only for an object; after its other checks the loader calls `Adapters.CheckOptions`
+  for every role, and `agent.Registry` holds the block to the `Options` schema of the adapter's spec (`schema.ValidateOptions`).
+  An unknown key, a wrong type or a missing key is an error of one line that names the role and the key, such as
+  `role designer: options: unknown key "scrpt"`; an adapter whose spec has no schema takes no options. `script:` is no
+  longer a field of the role.
 - `workspace` (a name such as `example-studio`: `^[a-z][a-z0-9-]{0,31}$`, never `a` or `api`; `ValidWorkspace` holds the rule) names the workspace of the run dashboard; unset means none, and the factory check refuses any other value.
 
 ## Depends on

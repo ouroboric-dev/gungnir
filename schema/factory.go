@@ -92,11 +92,13 @@ type Skills struct {
 type Role struct {
 	Agent      string `yaml:"agent"`
 	Model      string `yaml:"model"`
-	Script     string `yaml:"script"`     // scripted adapter only: the script, relative to factory.yaml
 	Price      *Price `yaml:"price"`      // optional: dollars per million tokens, for a tool that reports no cost of its own (spec §5)
 	Reasoning  string `yaml:"reasoning"`  // optional: low, medium, high or off; "" means unset, and the adapter applies high (spec §5)
-	Inactivity string `yaml:"inactivity"` // optional: a Go duration from 30s to 1h; how long the opencode adapter waits for output before it stops a session; "" means unset, and the adapter applies 5m
+	Inactivity string `yaml:"inactivity"` // optional: a Go duration from 30s to 1h; how long the adapter waits for output before it stops a session; "" means unset: opencode applies 5m, claude-code no limit, and scripted ignores it
 	Images     bool   `yaml:"images"`     // optional: the role's model reads images; false when unset. opencode needs it to attach pictures
+	// Options is the adapter's own block, such as the script of a scripted role. The loader reads none of it: the
+	// adapter's spec holds it to a schema (Adapters.CheckOptions).
+	Options map[string]any `yaml:"options"`
 }
 
 // Price is a model's price in dollars per million tokens.
@@ -326,6 +328,11 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	}
 	if err := f.checkSandbox(ad); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	for _, name := range sortedKeys(f.Roles) {
+		if err := ad.CheckOptions(f.Roles[name]); err != nil {
+			return nil, fmt.Errorf("%s: role %s: %w", file, name, err)
+		}
 	}
 	return &f, nil
 }

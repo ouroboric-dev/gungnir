@@ -113,6 +113,8 @@ type GraphStoreRole struct {
 	Reasoning  string `json:"reasoning,omitempty"`
 	Images     bool   `json:"images,omitempty"`
 	Inactivity string `json:"inactivity,omitempty"`
+	// Options is the role's options: block, as factory.yaml writes it; the adapter's own schema checks it.
+	Options map[string]any `json:"options,omitempty"`
 }
 
 // GraphStoreRealm is a realm of factory.yaml and the check ladder of its recipe, in order.

@@ -72,6 +72,10 @@
           },
           "inactivity": {
             "type": "string"
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": {}
           }
         }
       }

@@ -26,3 +26,19 @@ func TestAdaptersIsTheCapabilityTable(t *testing.T) {
 		}
 	}
 }
+
+func TestAdaptersCheckOptions(t *testing.T) {
+	a := Adapters{}
+	if err := a.CheckOptions(schema.Role{Agent: "scripted", Options: map[string]any{"script": "s.yaml"}}); err != nil {
+		t.Errorf("a script: %v", err)
+	}
+	if err := a.CheckOptions(schema.Role{Agent: "scripted"}); err == nil {
+		t.Error("scripted with no options: nil error")
+	}
+	if err := a.CheckOptions(schema.Role{Agent: "claude-code"}); err != nil {
+		t.Errorf("claude-code with none: %v", err)
+	}
+	if err := a.CheckOptions(schema.Role{Agent: "opencode", Options: map[string]any{"x": 1}}); err == nil {
+		t.Error("opencode with options: nil error")
+	}
+}

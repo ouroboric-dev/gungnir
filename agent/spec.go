@@ -83,6 +83,16 @@ func (r Registry) SandboxOnly(name string) bool {
 	return !ok || s.SandboxOnly
 }
 
+// CheckOptions holds the role's options: block to the schema of its adapter's spec. A role on an adapter the
+// registry does not hold is none of its business: the unknown-agent check refused it before.
+func (r Registry) CheckOptions(role schema.Role) error {
+	s, ok := r.Find(role.Agent)
+	if !ok {
+		return nil
+	}
+	return schema.ValidateOptions(role, s.Options)
+}
+
 // Hosts returns the hosts a sandbox must open for the role's adapter: the model's API. A local model has none,
 // as the sandbox reaches the model server over its own network.
 func Hosts(r Registry, role schema.Role) []string {

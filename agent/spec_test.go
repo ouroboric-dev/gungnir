@@ -2,7 +2,10 @@ package agent
 
 import (
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/ouroboric-dev/gungnir/schema"
 )
@@ -92,5 +95,37 @@ func TestRegistryAnswersTheSchema(t *testing.T) {
 	// A spec with no Paid func is free; an adapter the registry doesn't know needs a spend limit.
 	if !r.Paid(schema.Role{Agent: "alpha"}) || r.Paid(schema.Role{Agent: "beta"}) || !r.Paid(schema.Role{Agent: "codex"}) {
 		t.Error("Paid is wrong")
+	}
+}
+
+func TestRegistryChecksOptionsAgainstTheSpec(t *testing.T) {
+	doc, err := jsonschema.UnmarshalJSON(strings.NewReader(`{"type": "object", "properties": {"script": {"type": "string", "minLength": 1}}, "required": ["script"], "additionalProperties": false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := jsonschema.NewCompiler()
+	if err := c.AddResource("o.json", doc); err != nil {
+		t.Fatal(err)
+	}
+	r := Registry{{Name: "scripted", Options: c.MustCompile("o.json")}, {Name: "opencode"}}
+	for name, tc := range map[string]struct {
+		role schema.Role
+		want string // "" means no error
+	}{
+		"a good block":                 {schema.Role{Agent: "scripted", Options: map[string]any{"script": "s.yaml"}}, ""},
+		"an unknown key":               {schema.Role{Agent: "scripted", Options: map[string]any{"script": "s", "x": 1}}, `options: unknown key "x"`},
+		"a yaml int where a string is": {schema.Role{Agent: "scripted", Options: map[string]any{"script": 3}}, "options: script must be a string"},
+		"a missing key":                {schema.Role{Agent: "scripted"}, "options: missing script"},
+		"none on a spec with none":     {schema.Role{Agent: "opencode"}, ""},
+		"some on a spec with none":     {schema.Role{Agent: "opencode", Options: map[string]any{"b": 1, "a": 2}}, `opencode takes no options (got "a", "b")`},
+		"an agent it does not know":    {schema.Role{Agent: "codex", Options: map[string]any{"a": 1}}, ""},
+	} {
+		err := r.CheckOptions(tc.role)
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%s: %v", name, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
 	}
 }
