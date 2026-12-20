@@ -100,8 +100,13 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `brief_changed`, `bad_manifest` or `bad_task`.
 - Defines `Usage.BilledUSD`, the part of a session's cost that a paid API bills. The dollar caps count it, and not the
   cost figure of a subscription's sessions, which is what they would cost on the API and which nobody charges. A local
-  model (`local/<name>` on an `opencode` role) bills nothing either: `schema.PaidModel(agent, model)` is false for it, and the dollar caps (`PaysPerToken`, the caps
-  check) use `PaidModel`; `PaidAPI(agent)` stays the answer for an adapter alone.
+  model (`local/<name>` on an adapter that runs one) bills nothing either: `schema.PaidModel(ad, agent, model)` is false
+  for it, and the dollar caps (`PaysPerToken(ad)`, the caps check) use `PaidModel`; `ad.Paid(role)` stays the answer for
+  an adapter alone. The schema never names an adapter: it asks `schema.Adapters` (`Known`, `Names`, `Paid`, `RunsLocal`,
+  `SandboxOnly`), which `agent.Registry` implements. `schema/schematest` holds a stand-in for tests.
+- Describes the agent adapters: package `agent` holds `Spec` (name, how to make the adapter, whether it reads images, is
+  paid, runs local models, runs only in a sandbox, and its firewall hosts), `Registry` (the list of specs), `Hosts` and
+  `ResolveLocal`, which reads a `local/<name>` model from the model list. The adapters live in gleipnir.
 - Defines the model list of the local models: `models.schema.json`, `ParseModels` (the schema, then the checks it cannot make:
   one DNS label for the server name, a port that is not 8080, clean absolute folders, plain `args` keys and values) and
   `Preset`, which writes llama-server's preset INI. The `models:` section of `factory.yaml` holds `file`, the path of that
