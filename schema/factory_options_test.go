@@ -58,7 +58,7 @@ func TestAnOptionsKeyTheAdapterDoesNotKnowIsRefused(t *testing.T) {
 func TestOptionsOnAnAdapterThatTakesNoneAreRefused(t *testing.T) {
 	y := "roles:\n  implementer: { agent: opencode, model: m, options: { script: s.yaml } }\n" + optCaps
 	_, err := ParseFactory("factory.yaml", []byte(y), ad)
-	if err == nil || !strings.Contains(err.Error(), "factory.yaml: role implementer: opencode takes no options") {
+	if err == nil || !strings.Contains(err.Error(), "factory.yaml: role implementer: opencode takes no options (got \"script\")") {
 		t.Errorf("ParseFactory() = %v", err)
 	}
 	// An empty block is no options.

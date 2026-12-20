@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -37,7 +38,12 @@ type Adapters interface {
 func ValidateOptions(role Role, opts *jsonschema.Schema) error {
 	if opts == nil {
 		if len(role.Options) > 0 {
-			return fmt.Errorf("%s takes no options", role.Agent)
+			keys := make([]string, 0, len(role.Options))
+			for k := range role.Options {
+				keys = append(keys, fmt.Sprintf("%q", k))
+			}
+			slices.Sort(keys)
+			return fmt.Errorf("%s takes no options (got %s)", role.Agent, strings.Join(keys, ", "))
 		}
 		return nil
 	}
@@ -105,7 +111,7 @@ func typeWords(want []string) string {
 	names := make([]string, len(want))
 	for i, w := range want {
 		a := "a "
-		if strings.Contains("aeiou", w[:1]) {
+		if w != "" && strings.Contains("aeiou", w[:1]) {
 			a = "an "
 		}
 		names[i] = a + w

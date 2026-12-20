@@ -117,7 +117,7 @@ func TestRegistryChecksOptionsAgainstTheSpec(t *testing.T) {
 		"a yaml int where a string is": {schema.Role{Agent: "scripted", Options: map[string]any{"script": 3}}, "options: script must be a string"},
 		"a missing key":                {schema.Role{Agent: "scripted"}, "options: missing script"},
 		"none on a spec with none":     {schema.Role{Agent: "opencode"}, ""},
-		"some on a spec with none":     {schema.Role{Agent: "opencode", Options: map[string]any{"a": 1}}, "opencode takes no options"},
+		"some on a spec with none":     {schema.Role{Agent: "opencode", Options: map[string]any{"b": 1, "a": 2}}, `opencode takes no options (got "a", "b")`},
 		"an agent it does not know":    {schema.Role{Agent: "codex", Options: map[string]any{"a": 1}}, ""},
 	} {
 		err := r.CheckOptions(tc.role)
