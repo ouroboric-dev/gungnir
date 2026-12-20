@@ -83,6 +83,7 @@
       "additionalProperties": { "type": "object" }
     },
     "default_graph": { "type": "string", "description": "a graph ref, <library>/<graph>" },
+    "workspace": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$", "not": { "enum": ["a", "api"] }, "description": "the name of the run dashboard's workspace" },
     "graphs": {
       "type": "object",
       "additionalProperties": false,
