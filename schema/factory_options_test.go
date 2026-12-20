@@ -77,3 +77,24 @@ func TestScriptIsNoLongerACommonField(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOldScriptRoleIsToldWhereScriptWent(t *testing.T) {
+	y := "roles:\n  planner: { agent: scripted, model: none, script: toy.yaml }\n" + optCaps
+	_, err := ParseFactory("factory.yaml", []byte(y), ad)
+	want := "factory.yaml: role planner: script: is now options: { script: toy.yaml }"
+	if err == nil || err.Error() != want {
+		t.Errorf("ParseFactory() = %v, want %q", err, want)
+	}
+}
+
+// priceAdapters pays only for a role that has a price, so Paid must see the whole role.
+type priceAdapters struct{ testAdapters }
+
+func (priceAdapters) Paid(r Role) bool { return r.Price != nil }
+
+func TestPaysPerTokenAsksPaidWithTheWholeRole(t *testing.T) {
+	f := &Factory{Roles: map[string]Role{"p": {Agent: "opencode", Model: "m", Price: &Price{Input: 1, Output: 1}}}}
+	if !f.PaysPerToken(priceAdapters{}) {
+		t.Error("PaysPerToken() = false, want true for a role with a price")
+	}
+}

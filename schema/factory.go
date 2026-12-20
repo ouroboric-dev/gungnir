@@ -162,7 +162,7 @@ func (c Cap) Reached(scope gungnir.CapScope, u gungnir.Usage, usd bool) *gungnir
 // PaysPerToken reports whether any role of f bills a paid API, so the caps count dollars.
 func (f *Factory) PaysPerToken(ad Adapters) bool {
 	for _, r := range f.Roles {
-		if PaidModel(ad, r.Agent, r.Model) {
+		if _, local := LocalModel(r.Model); !local && ad.Paid(r) {
 			return true
 		}
 	}
@@ -171,6 +171,7 @@ func (f *Factory) PaysPerToken(ad Adapters) bool {
 
 // PaidModel reports whether a role on agent and model bills a paid API: false for a local model, and
 // otherwise what the adapters say. An adapter they don't know is paid, so it needs a spend limit.
+// It is for a caller that has only the agent and the model: Paid then sees a Role with only Agent and Model set.
 func PaidModel(ad Adapters, agent, model string) bool {
 	if _, local := LocalModel(model); local {
 		return false
@@ -287,6 +288,9 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkOldScript(file, doc); err != nil {
+		return nil, err
+	}
 	if err := checkCaps(file, doc, ad); err != nil {
 		return nil, err
 	}
@@ -354,6 +358,23 @@ func checkAgents(file string, doc any, ad Adapters) error {
 		return nil
 	}
 	return fmt.Errorf("%s: jsonschema validation failed with 'https://github.com/ouroboric-dev/gungnir/schema/factory.schema.json#'%s", file, strings.Join(lines, ""))
+}
+
+// checkOldScript tells the operator of a config from before options: where script went. A role that has a
+// top-level script and no options: is an old one; the hint is no compatibility layer, the config is still refused.
+func checkOldScript(file string, doc any) error {
+	root, _ := doc.(map[string]any)
+	roles, _ := root["roles"].(map[string]any)
+	for _, name := range sortedKeys(roles) {
+		role, _ := roles[name].(map[string]any)
+		if _, has := role["options"]; has {
+			continue
+		}
+		if script, ok := role["script"]; ok {
+			return fmt.Errorf("%s: role %s: script: is now options: { script: %v }", file, name, script)
+		}
+	}
+	return nil
 }
 
 func checkCaps(file string, doc any, ad Adapters) error {

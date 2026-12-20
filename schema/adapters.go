@@ -21,7 +21,8 @@ type Adapters interface {
 	Known(name string) bool
 	// Names lists the adapters in the order the registry holds them.
 	Names() []string
-	// Paid reports whether the role bills a paid API. An adapter that is not known is paid.
+	// Paid reports whether the role bills a paid API. An adapter that is not known is paid. PaysPerToken
+	// passes the whole role; PaidModel, for a caller with only the agent and the model, passes only Agent and Model.
 	Paid(role Role) bool
 	// RunsLocal reports whether the adapter may name a local/<name> model.
 	RunsLocal(name string) bool
