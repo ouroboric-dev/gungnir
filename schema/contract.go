@@ -44,6 +44,7 @@ const (
 	ContractGraphStore      Contract = "ygg.graph-store/v1"
 	ContractRunView         Contract = "ygg.run-view/v1"
 	ContractRunList         Contract = "ygg.run-list/v1"
+	ContractWorkspaceList   Contract = "ygg.workspace-list/v1"
 	ContractProcess         Contract = "ygg.process/v1"
 	ContractAPI             Contract = "ygg.contract/v1"
 	ContractScenarios       Contract = "ygg.scenarios/v1"
@@ -75,6 +76,7 @@ var schemaNames = map[Contract]string{
 	ContractGraphStore:      "graph-store.schema.json",
 	ContractRunView:         "run-view.schema.json",
 	ContractRunList:         "run-list.schema.json",
+	ContractWorkspaceList:   "workspace-list.schema.json",
 	ContractProcess:         "process.schema.json",
 	ContractAPI:             "contract.schema.json",
 	ContractScenarios:       "scenarios.schema.json",
@@ -89,7 +91,7 @@ func Contracts() []Contract {
 		ContractDesign, ContractSpec, ContractConformance, ContractPlan, ContractReuseReview, ContractReview,
 		ContractImplement, ContractCheck, ContractRetro, ContractUI, ContractUIOutline, ContractUIRecipes, ContractUIScreen, ContractUIReview,
 		ContractDecisions, ContractJudgement, ContractRecord,
-		ContractGraphView, ContractGraphStore, ContractRunView, ContractRunList, ContractProcess, ContractAPI, ContractScenarios,
+		ContractGraphView, ContractGraphStore, ContractRunView, ContractRunList, ContractWorkspaceList, ContractProcess, ContractAPI, ContractScenarios,
 		ContractProposal, ContractDelta, ContractExperimentRetro,
 	}
 }

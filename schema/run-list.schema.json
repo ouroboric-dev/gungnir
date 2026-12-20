@@ -72,6 +72,19 @@
         },
         "live": {
           "type": "boolean"
+        },
+        "product": {
+          "type": "string"
+        },
+        "leaf": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "string"
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
         }
       },
       "description": "A run, or a folder the list cannot read (an error and no other field).",
