@@ -59,6 +59,15 @@
     "brief_sha256": {
       "type": "string"
     },
+    "reference": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
     "roles": {
       "description": "Role name: its agent and model.",
       "type": "object",

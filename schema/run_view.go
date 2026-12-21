@@ -345,6 +345,9 @@ type RunListEntry struct {
 	Product      *string    `json:"product,omitempty"` // optional, a run only: the product, leaf and brief the index holds
 	Leaf         *string    `json:"leaf,omitempty"`
 	Brief        *string    `json:"brief,omitempty"`
+	Reference    *string    `json:"reference,omitempty"`
+	Title        *string    `json:"title,omitempty"`
+	Name         *string    `json:"name,omitempty"`
 	CostUSD      *float64   `json:"cost_usd,omitempty"` // optional, a run only: the run's cost, when known
 	Error        string     `json:"error,omitempty"`
 }

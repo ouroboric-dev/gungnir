@@ -82,6 +82,18 @@
         "brief": {
           "type": "string"
         },
+        "reference": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
         "cost_usd": {
           "type": "number",
           "minimum": 0
