@@ -34,6 +34,30 @@ type Factory struct {
 	DefaultGraph string                    `yaml:"default_graph"` // a graph ref; the run's graph when --graph is not given (slice 2)
 	// Workspace names the workspace of the run dashboard: lower case words joined by dashes, 32 characters at most.
 	Workspace string `yaml:"workspace,omitempty"`
+	// RunName says how a run's name is made; optional.
+	RunName *RunName `yaml:"run_name,omitempty"`
+}
+
+// RunName says how a run's name is made.
+type RunName struct {
+	Reference RunReference `yaml:"reference"`
+}
+
+// RunReference says how the reference in a run's name is found.
+type RunReference struct {
+	Pattern string `yaml:"pattern"` // a Go regular expression with exactly one capture group
+}
+
+// check refuses a pattern that does not compile or does not have exactly one capture group.
+func (r *RunName) check() error {
+	re, err := regexp.Compile(r.Reference.Pattern)
+	if err != nil {
+		return fmt.Errorf("run_name.reference.pattern does not compile: %w", err)
+	}
+	if n := re.NumSubexp(); n != 1 {
+		return fmt.Errorf("run_name.reference.pattern has %d capture groups, wants exactly one", n)
+	}
+	return nil
 }
 
 // LibraryDir says where a process library is and whether the graph editor may write to it.
@@ -321,6 +345,11 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	}
 	if w := f.Workspace; w != "" && !ValidWorkspace(w) {
 		return nil, fmt.Errorf("%s: workspace %q is not a workspace name (lower case letters, digits and dashes, starting with a letter, 32 characters at most, not %q or %q)", file, w, "a", "api")
+	}
+	if f.RunName != nil {
+		if err := f.RunName.check(); err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
 	}
 	// YAML and the schema refuse a non-finite or negative price first; this holds the line for a change there. 0 is allowed, as in the schema.
 	for _, name := range sortedKeys(f.Roles) {
