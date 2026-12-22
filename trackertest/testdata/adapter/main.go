@@ -148,6 +148,9 @@ func errKind(err error, brk string) gungnir.TrackerErrorKind {
 	case errors.As(err, &se):
 		switch int(se) {
 		case http.StatusUnauthorized:
+			if brk == "errors/credential_refused" {
+				return gungnir.TrackerErrorInvalid
+			}
 			return gungnir.TrackerErrorCredentialRefused
 		case http.StatusNotFound:
 			if brk == "errors/not_found" {
@@ -155,10 +158,16 @@ func errKind(err error, brk string) gungnir.TrackerErrorKind {
 			}
 			return gungnir.TrackerErrorNotFound
 		case http.StatusTooManyRequests:
+			if brk == "errors/rate_limited" {
+				return gungnir.TrackerErrorUnreachable
+			}
 			return gungnir.TrackerErrorRateLimited
 		}
 		return gungnir.TrackerErrorInvalid
 	case errors.As(err, &connError{}):
+		if brk == "errors/unreachable" {
+			return gungnir.TrackerErrorNotFound
+		}
 		return gungnir.TrackerErrorUnreachable
 	}
 	return gungnir.TrackerErrorInvalid

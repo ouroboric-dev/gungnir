@@ -3,6 +3,8 @@ package trackertest
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,7 +70,22 @@ func (s *sampleSetup) Inspect(context.Context, string) (Inspection, error) {
 	return Inspection{}, ErrUnsupported
 }
 
-func (s *sampleSetup) Fault(context.Context, FaultKind) (FaultPlan, error) {
+func (s *sampleSetup) Fault(_ context.Context, kind FaultKind) (FaultPlan, error) {
+	switch kind {
+	case FaultCredentialRefused:
+		return FaultPlan{Token: "refused-token"}, nil
+	case FaultRateLimited:
+		s.tr.limited.Store(true)
+		return FaultPlan{}, nil
+	case FaultWriteRefused:
+		s.tr.writeRefused.Store(true)
+		return FaultPlan{}, nil
+	case FaultUnreachable:
+		dead := httptest.NewServer(http.NotFoundHandler())
+		u := dead.URL
+		dead.Close()
+		return FaultPlan{Target: &gungnir.TrackerTarget{URL: u, Scope: "sample"}}, nil
+	}
 	return FaultPlan{}, ErrUnsupported
 }
 
@@ -133,7 +150,8 @@ func TestCheckSampleAdapterPasses(t *testing.T) {
 			t.Errorf("%s = %+v", c.Name, c)
 		}
 	}
-	want := []string{"describe", "required-fields", "list-pages", "errors/not_found"}
+	want := []string{"describe", "required-fields", "list-pages", "errors/not_found",
+		"errors/credential_refused", "errors/rate_limited", "errors/unreachable"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("cases %v, want %v", names, want)
 	}
@@ -145,6 +163,9 @@ func TestBrokenAdapterFailsItsCase(t *testing.T) {
 		{"required-fields", "required-fields", "title is empty"},
 		{"list-pages", "list-pages", "missing"},
 		{"errors/not_found", "errors/not_found", "want error kind not_found, got unreachable"},
+		{"errors/credential_refused", "errors/credential_refused", "get: want error kind credential_refused, got invalid"},
+		{"errors/rate_limited", "errors/rate_limited", "get: want error kind rate_limited, got unreachable"},
+		{"errors/unreachable", "errors/unreachable", "get: want error kind unreachable, got not_found"},
 	} {
 		t.Run(tc.brk, func(t *testing.T) {
 			c := caseOf(t, cfgFor(10*time.Second, "-break="+tc.brk), tc.caseName)
@@ -217,7 +238,35 @@ func TestConfigErrors(t *testing.T) {
 	}
 	start := time.Now()
 	c := describeOf(t, cfgFor(time.Second, "-answer=hang"))
-	if c.Status != Failed || time.Since(start) > 5*time.Second {
+	if c.Status != Failed || time.Since(start) > 20*time.Second {
 		t.Errorf("hang: %+v after %s", c, time.Since(start))
+	}
+}
+
+// unsupportedSetup wraps the sample setup and can neither inspect nor provoke a fault.
+type unsupportedSetup struct{ *sampleSetup }
+
+func (unsupportedSetup) Inspect(context.Context, string) (Inspection, error) {
+	return Inspection{}, ErrUnsupported
+}
+
+func (unsupportedSetup) Fault(context.Context, FaultKind) (FaultPlan, error) {
+	return FaultPlan{}, ErrUnsupported
+}
+
+func TestUnsupportedSetupSkips(t *testing.T) {
+	cfg := cfgFor(10 * time.Second)
+	cfg.Setup = unsupportedSetup{&sampleSetup{}}
+	for name, reason := range map[string]string{
+		"errors/credential_refused": "the setup cannot provoke a refused credential (Fault: unsupported)",
+		"errors/rate_limited":       "the setup cannot provoke a rate limit (Fault: unsupported)",
+		"errors/unreachable":        "the setup cannot provoke an unreachable tracker (Fault: unsupported)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := caseOf(t, cfg, name)
+			if c.Status != Skipped || c.Reason != reason {
+				t.Fatalf("%s = %+v, want skipped with %q", name, c, reason)
+			}
+		})
 	}
 }

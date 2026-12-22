@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ouroboric-dev/gungnir"
 )
@@ -35,6 +36,9 @@ type sampleTracker struct {
 	srv   *httptest.Server
 	token string
 
+	limited      atomic.Bool // every request answers 429
+	writeRefused atomic.Bool // every POST answers 403
+
 	mu    sync.Mutex
 	items []*sampleItem // in key order: items[n-1] is ITEM-n
 }
@@ -45,8 +49,16 @@ func newSampleTracker(token string) *sampleTracker {
 	mux.HandleFunc("GET /items/{key}", t.handleGet)
 	mux.HandleFunc("GET /items", t.handleList)
 	t.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if t.limited.Load() {
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer "+t.token {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodPost && t.writeRefused.Load() {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		mux.ServeHTTP(w, r)

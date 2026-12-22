@@ -36,6 +36,9 @@ var cases = []testCase{
 	{"required-fields", caseRequiredFields},
 	{"list-pages", caseListPages},
 	{"errors/not_found", caseErrNotFound},
+	{"errors/credential_refused", caseErrCredentialRefused},
+	{"errors/rate_limited", caseErrRateLimited},
+	{"errors/unreachable", caseErrUnreachable},
 }
 
 func checkConfig(cfg Config) error {
