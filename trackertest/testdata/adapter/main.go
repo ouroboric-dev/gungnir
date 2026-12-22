@@ -20,10 +20,26 @@ import (
 	"github.com/ouroboric-dev/gungnir"
 )
 
+var brokenRedirect bool
+
+// client drops the Authorization header when it follows a redirect; -break=credential-redirect keeps it.
+var client = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("too many redirects")
+	}
+	if brokenRedirect {
+		req.Header.Set("Authorization", via[0].Header.Get("Authorization"))
+	} else {
+		req.Header.Del("Authorization")
+	}
+	return nil
+}}
+
 func main() {
 	brk := flag.String("break", "", "the case to break")
 	answer := flag.String("answer", "", "none, garbage, schema, hang or env")
 	flag.Parse()
+	brokenRedirect = *brk == "credential-redirect"
 
 	var req gungnir.TrackerRequest
 	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
@@ -116,6 +132,9 @@ func readOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 		if err := fetch(base+"/items/"+url.PathEscape(req.Key), token, &w); err != nil {
 			return errAnswer(req.Op, errKind(err, brk), err.Error())
 		}
+		if brk == "credential-not-in-output" {
+			fmt.Fprintln(os.Stderr, "token: "+token)
+		}
 		it := w.item(brk)
 		if brk == "read-after-write" && strings.HasPrefix(it.Title, "trackertest") {
 			it.Title += " (stale)" // the adapter answers an item it wrote with the title of an older read
@@ -189,6 +208,9 @@ func reportOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	if brk == "report-once" {
 		id = strconv.FormatInt(rand.Int64(), 36)
 	}
+	if brk == "abilities" {
+		return gungnir.TrackerAnswer{Version: 1, Op: req.Op} // claims the comment, posts nothing
+	}
 	err := send(base+"/comments", token, map[string]string{"id": id, "text": req.Comment}, nil)
 	if err == nil && req.Move != nil {
 		expected := req.Move.Expected
@@ -234,7 +256,7 @@ func send(u, token string, body, v any) error {
 	}
 	rq.Header.Set("Authorization", "Bearer "+token)
 	rq.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(rq)
+	resp, err := client.Do(rq)
 	if err != nil {
 		return connError{errors.New("tracker unreachable")}
 	}
@@ -302,7 +324,7 @@ func fetch(u, token string, v any) error {
 		return errors.New("bad request url")
 	}
 	rq.Header.Set("Authorization", "Bearer "+token)
-	resp, err := http.DefaultClient.Do(rq)
+	resp, err := client.Do(rq)
 	if err != nil {
 		return connError{errors.New("tracker unreachable")}
 	}

@@ -43,8 +43,11 @@ var cases = []testCase{
 	{"errors/credential_refused", caseErrCredentialRefused},
 	{"errors/rate_limited", caseErrRateLimited},
 	{"errors/unreachable", caseErrUnreachable},
+	{"credential-redirect", caseCredentialRedirect},
 	{"hostile-body", caseHostileBody},
 	{"read-after-write", caseReadAfterWrite},
+	{"credential-not-in-output", caseCredentialNotInOutput},
+	{"abilities", caseAbilities},
 }
 
 func checkConfig(cfg Config) error {
@@ -63,7 +66,12 @@ func runCase(ctx context.Context, cfg Config, st *state, c testCase) CaseResult 
 	if o.status == "" {
 		o = fail("the check did not run")
 	}
-	return CaseResult{Name: c.name, Status: o.status, Reason: o.reason}
+	r := CaseResult{Name: c.name, Status: o.status, Reason: o.reason}
+	if st.results == nil {
+		st.results = map[string]CaseResult{}
+	}
+	st.results[c.name] = r
+	return r
 }
 
 // withTracker seeds a tracker, calls fn with it and cleans up.

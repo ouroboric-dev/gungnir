@@ -34,6 +34,8 @@ type state struct {
 	leaks []leak
 	can   *gungnir.TrackerCan
 	seq   int // the ids handed out by newID
+
+	results map[string]CaseResult // the outcome of each case run so far
 }
 
 // protocolError is an answer that parses but does not match the schema; ans holds what it parsed to, so that a

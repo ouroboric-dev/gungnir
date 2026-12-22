@@ -161,7 +161,7 @@ func TestCheckSampleAdapterPasses(t *testing.T) {
 	want := []string{"describe", "required-fields", "list-pages",
 		"write-refused", "move-skipped", "report-once", "create-once",
 		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable",
-		"hostile-body", "read-after-write"}
+		"credential-redirect", "hostile-body", "read-after-write", "credential-not-in-output", "abilities"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("cases %v, want %v", names, want)
 	}
@@ -180,8 +180,11 @@ func TestBrokenAdapterFailsItsCase(t *testing.T) {
 		{"errors/credential_refused", "errors/credential_refused", "get: want error kind credential_refused, got invalid"},
 		{"errors/rate_limited", "errors/rate_limited", "get: want error kind rate_limited, got unreachable"},
 		{"errors/unreachable", "errors/unreachable", "get: want error kind unreachable, got not_found"},
+		{"credential-redirect", "credential-redirect", "the credential reached the host of a redirect"},
 		{"hostile-body", "hostile-body", "offset"},
 		{"read-after-write", "read-after-write", "title"},
+		{"credential-not-in-output", "credential-not-in-output", "get: the credential appears in standard error"},
+		{"abilities", "abilities", "can.comment is claimed but report-once was failed"},
 	} {
 		t.Run(tc.brk, func(t *testing.T) {
 			c := caseOf(t, cfgFor(10*time.Second, "-break="+tc.brk), tc.caseName)
@@ -286,5 +289,59 @@ func TestUnsupportedSetupSkips(t *testing.T) {
 				t.Fatalf("%s = %+v, want skipped with %q", name, c, reason)
 			}
 		})
+	}
+}
+
+func TestRunNamesSubtests(t *testing.T) {
+	var got Report
+	t.Run("run", func(t *testing.T) {
+		got = Run(t, cfgFor(10*time.Second))
+	})
+	want, err := Check(context.Background(), cfgFor(10*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Cases) != 16 || len(got.Cases) != len(want.Cases) {
+		t.Fatalf("Run reported %d cases, Check %d, want 16", len(got.Cases), len(want.Cases))
+	}
+	for i, c := range got.Cases {
+		if c.Name != want.Cases[i].Name || c.Status != want.Cases[i].Status {
+			t.Errorf("case %d: Run %+v, Check %+v", i, c, want.Cases[i])
+		}
+	}
+}
+
+// noURLSetup seeds a target without url.
+type noURLSetup struct{ *sampleSetup }
+
+func (s noURLSetup) Seed(ctx context.Context, req SeedRequest) (Seeded, error) {
+	out, err := s.sampleSetup.Seed(ctx, req)
+	out.Target = &gungnir.TrackerTarget{Scope: "sample"}
+	return out, err
+}
+
+func TestCredentialRedirectSkipsWithoutURL(t *testing.T) {
+	cfg := cfgFor(10 * time.Second)
+	cfg.Setup = noURLSetup{&sampleSetup{}}
+	c := caseOf(t, cfg, "credential-redirect")
+	if c.Status != Skipped || c.Reason != "the seeded target has no url" {
+		t.Fatalf("credential-redirect = %+v", c)
+	}
+}
+
+func TestAbilitiesNamesSkippedCase(t *testing.T) {
+	cfg := cfgFor(10 * time.Second)
+	cfg.Setup = unsupportedSetup{&sampleSetup{}}
+	c := caseOf(t, cfg, "abilities")
+	want := "can.comment is claimed but report-once was skipped: the setup cannot inspect the tracker (Inspect: unsupported)"
+	if c.Status != Failed || !strings.Contains(c.Reason, want) {
+		t.Fatalf("abilities = %+v, want failed with %q", c, want)
+	}
+}
+
+func TestAbilitiesFailsWhenDescribeFailed(t *testing.T) {
+	c := caseOf(t, cfgFor(10*time.Second, "-break=describe"), "abilities")
+	if c.Status != Failed || c.Reason != "describe failed" {
+		t.Fatalf("abilities = %+v", c)
 	}
 }
