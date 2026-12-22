@@ -114,6 +114,15 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   checks it with `ValidModelHost` and `ValidModelNetwork`.
 - Defines `Tracker`, and the `Board`, `Card` and `Column` it returns: six columns in reading order, a board that is
   checked (no unknown column, no task twice, a blocked card says why).
+- Defines the tracker work item (`TrackerItem`, `tracker-item.schema.json`, `ygg.tracker-item/v1`) and its revision
+  (`TrackerRevision`: `sha256:` and the hex SHA-256 of the title, one NUL byte and the body). Defines the tracker adapter
+  protocol (`TrackerRequest`, `TrackerAnswer`, `TrackerError`, `tracker-protocol.schema.json`, `ygg.tracker-protocol/v1`),
+  version 1 (`TrackerProtocolVersion`), with the five operations describe, get, list, report and create, and the seven
+  error kinds not_found, credential_refused, rate_limited, unreachable, unsupported, moved and invalid. An item on the
+  wire (`TrackerWireItem`) has no stage. Defines the stage map (`TrackerStages`, `tracker-stages.schema.json`,
+  `ygg.tracker-stages/v1`) with `Check`, `State` and `Apply`; a state the map does not name is an error
+  (`ErrTrackerUnknownState`). `ValidateTrackerItem`, `ValidateTrackerRequest`, `ValidateTrackerAnswer` and
+  `ValidateTrackerStages` check the schemas. These are not the agent adapters of `schema.Adapters` and package `agent`.
 - Defines the ledger fields that `ygg metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a

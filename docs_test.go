@@ -71,6 +71,31 @@ func TestTheArchitecturePageNamesTheTrackerAndTheBoard(t *testing.T) {
 	}
 }
 
+func TestTheArchitecturePageNamesTheTrackerItemAndProtocol(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("docs", "architecture.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	for _, want := range []string{"`TrackerItem`", "`tracker-item.schema.json`", "`TrackerRequest`", "`TrackerAnswer`",
+		"`TrackerError`", "`tracker-protocol.schema.json`", "`TrackerStages`", "`tracker-stages.schema.json`",
+		"`Apply`", "`schema.Adapters`", "credential_refused"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("docs/architecture.md does not mention %q", want)
+		}
+	}
+	old := "- Defines `Tracker`, and the `Board`, `Card` and `Column` it returns: six columns in reading order, a board that is\n" +
+		"  checked (no unknown column, no task twice, a blocked card says why).\n"
+	at := strings.Index(page, old)
+	if at < 0 {
+		t.Fatal("docs/architecture.md lost the Tracker bullet")
+	}
+	rest := page[at+len(old):]
+	if !strings.HasPrefix(rest, "- Defines the tracker work item") {
+		t.Error("the tracker item bullet does not come directly after the Tracker bullet")
+	}
+}
+
 func TestTheArchitecturePageSaysWhatTheDollarCapsCount(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("docs", "architecture.md"))
 	if err != nil {
