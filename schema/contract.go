@@ -53,6 +53,7 @@ const (
 	ContractExperimentRetro Contract = "ygg.experiment-retro/v1"
 	ContractTrackerItem     Contract = "ygg.tracker-item/v1"
 	ContractTrackerStages   Contract = "ygg.tracker-stages/v1"
+	ContractTrackerProtocol Contract = "ygg.tracker-protocol/v1"
 )
 
 // schemaNames maps each contract to its embedded schema file.
@@ -87,6 +88,7 @@ var schemaNames = map[Contract]string{
 	ContractExperimentRetro: "experiment-retro.schema.json",
 	ContractTrackerItem:     "tracker-item.schema.json",
 	ContractTrackerStages:   "tracker-stages.schema.json",
+	ContractTrackerProtocol: "tracker-protocol.schema.json",
 }
 
 // Contracts lists every contract, in a fixed order.
@@ -96,7 +98,7 @@ func Contracts() []Contract {
 		ContractImplement, ContractCheck, ContractRetro, ContractUI, ContractUIOutline, ContractUIRecipes, ContractUIScreen, ContractUIReview,
 		ContractDecisions, ContractJudgement, ContractRecord,
 		ContractGraphView, ContractGraphStore, ContractRunView, ContractRunList, ContractWorkspaceList, ContractProcess, ContractAPI, ContractScenarios,
-		ContractProposal, ContractDelta, ContractExperimentRetro, ContractTrackerItem, ContractTrackerStages,
+		ContractProposal, ContractDelta, ContractExperimentRetro, ContractTrackerItem, ContractTrackerStages, ContractTrackerProtocol,
 	}
 }
 
