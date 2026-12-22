@@ -3,8 +3,6 @@ package trackertest
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,11 +34,34 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-type sampleSetup struct{ srv *httptest.Server }
+type sampleSetup struct{ tr *sampleTracker }
 
-func (s *sampleSetup) Seed(context.Context, SeedRequest) (Seeded, error) {
-	s.srv = httptest.NewServer(http.NotFoundHandler())
-	return Seeded{Target: &gungnir.TrackerTarget{URL: s.srv.URL}, Token: sampleToken}, nil
+func (s *sampleSetup) Seed(_ context.Context, req SeedRequest) (Seeded, error) {
+	if s.tr != nil {
+		s.tr.srv.Close()
+	}
+	s.tr = newSampleTracker(sampleToken)
+	var out Seeded
+	for _, it := range req.Items {
+		state, ok := sampleStates[it.Stage]
+		if !ok {
+			return Seeded{}, fmt.Errorf("unknown stage %q", it.Stage)
+		}
+		out.Keys = append(out.Keys, s.tr.add(it.Title, it.Body, state))
+		out.States = append(out.States, state)
+	}
+	if req.ManyPages && len(out.States) > 0 {
+		state := out.States[0]
+		for s.tr.count(state) < 2*samplePageSize+1 {
+			n := len(out.Keys) + 1
+			out.Keys = append(out.Keys, s.tr.add(fmt.Sprintf("filler %d", n), "", state))
+			out.States = append(out.States, state)
+		}
+	}
+	out.Missing = "ITEM-999999"
+	out.Target = &gungnir.TrackerTarget{URL: s.tr.srv.URL, Scope: "sample"}
+	out.Token = sampleToken
+	return out, nil
 }
 
 func (s *sampleSetup) Inspect(context.Context, string) (Inspection, error) {
@@ -52,9 +73,9 @@ func (s *sampleSetup) Fault(context.Context, FaultKind) (FaultPlan, error) {
 }
 
 func (s *sampleSetup) Cleanup(context.Context) error {
-	if s.srv != nil {
-		s.srv.Close()
-		s.srv = nil
+	if s.tr != nil {
+		s.tr.srv.Close()
+		s.tr = nil
 	}
 	return nil
 }
@@ -85,13 +106,64 @@ func TestCheckSampleAdapterDescribe(t *testing.T) {
 	}
 }
 
+func caseOf(t *testing.T, cfg Config, name string) CaseResult {
+	t.Helper()
+	rep, err := Check(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range rep.Cases {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("no %s case", name)
+	return CaseResult{}
+}
+
+func TestCheckSampleAdapterPasses(t *testing.T) {
+	rep, err := Check(context.Background(), cfgFor(10*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, c := range rep.Cases {
+		names = append(names, c.Name)
+		if c.Status != Passed {
+			t.Errorf("%s = %+v", c.Name, c)
+		}
+	}
+	want := []string{"describe", "required-fields", "list-pages", "errors/not_found"}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Errorf("cases %v, want %v", names, want)
+	}
+}
+
+func TestBrokenAdapterFailsItsCase(t *testing.T) {
+	for _, tc := range []struct{ brk, caseName, word string }{
+		{"describe", "describe", "versions"},
+		{"required-fields", "required-fields", "title is empty"},
+		{"list-pages", "list-pages", "missing"},
+		{"errors/not_found", "errors/not_found", "want error kind not_found, got unreachable"},
+	} {
+		t.Run(tc.brk, func(t *testing.T) {
+			c := caseOf(t, cfgFor(10*time.Second, "-break="+tc.brk), tc.caseName)
+			if c.Status != Failed || !strings.Contains(c.Reason, tc.word) {
+				t.Fatalf("%s = %+v, want failed with %q", tc.caseName, c, tc.word)
+			}
+			if strings.Contains(c.Reason, sampleToken) {
+				t.Fatal("the reason holds the token")
+			}
+		})
+	}
+}
+
 func TestAnswersThatBreakTheProtocol(t *testing.T) {
 	for _, tc := range []struct{ arg, want string }{
 		{"-answer=none", "no answer"},
 		{"-answer=garbage", "does not parse"},
 		{"-answer=schema", "does not match the protocol"},
 		{"-answer=hang", "timed out after"},
-		{"-break=describe", "versions"},
 	} {
 		t.Run(tc.arg, func(t *testing.T) {
 			timeout := 5 * time.Second

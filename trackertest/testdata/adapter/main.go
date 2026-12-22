@@ -3,10 +3,15 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -52,6 +57,8 @@ func main() {
 			"fields": []string{}, "can": gungnir.TrackerCan{Comment: true, Move: true, Create: true},
 			"public": "unknown",
 		}
+	case gungnir.TrackerOpGet, gungnir.TrackerOpList:
+		ans = readOp(req, *brk)
 	default:
 		ans = gungnir.TrackerAnswer{Version: 1, Op: req.Op, Error: &gungnir.TrackerError{
 			Kind: gungnir.TrackerErrorUnsupported, Message: "not supported",
@@ -69,4 +76,111 @@ func envNames() string {
 	}
 	sort.Strings(names)
 	return strings.Join(names, ",")
+}
+
+// wireItem is an item as the sample tracker answers it.
+type wireItem struct {
+	Key   string `json:"key"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	State string `json:"state"`
+}
+
+func (w wireItem) item(brk string) gungnir.TrackerWireItem {
+	title := w.Title
+	if brk == "required-fields" {
+		title = ""
+	}
+	return gungnir.TrackerWireItem{Ref: "sample:" + w.Key, Key: w.Key, Title: title, Body: w.Body, State: w.State}
+}
+
+func errAnswer(op gungnir.TrackerOp, kind gungnir.TrackerErrorKind, msg string) gungnir.TrackerAnswer {
+	return gungnir.TrackerAnswer{Version: 1, Op: op, Error: &gungnir.TrackerError{Kind: kind, Message: msg}}
+}
+
+// readOp answers get and list from the sample tracker.
+func readOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+	if req.Target == nil || req.Target.URL == "" {
+		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
+	}
+	base := req.Target.URL
+	token := os.Getenv("YGG_TRACKER_TOKEN")
+	if req.Op == gungnir.TrackerOpGet {
+		var w wireItem
+		if err := fetch(base+"/items/"+url.PathEscape(req.Key), token, &w); err != nil {
+			return errAnswer(req.Op, errKind(err, brk), err.Error())
+		}
+		it := w.item(brk)
+		return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Item: &it}
+	}
+	items := []gungnir.TrackerWireItem{}
+	for _, state := range req.States {
+		for page := 1; page != 0; {
+			var out struct {
+				Items []wireItem `json:"items"`
+				Next  int        `json:"next"`
+			}
+			u := base + "/items?state=" + url.QueryEscape(state) + "&page=" + strconv.Itoa(page)
+			if err := fetch(u, token, &out); err != nil {
+				return errAnswer(req.Op, errKind(err, brk), err.Error())
+			}
+			for _, w := range out.Items {
+				items = append(items, w.item(brk))
+			}
+			page = out.Next
+			if brk == "list-pages" {
+				page = 0
+			}
+		}
+	}
+	return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Items: items}
+}
+
+type statusError int
+
+func (e statusError) Error() string { return "tracker answered status " + strconv.Itoa(int(e)) }
+
+type connError struct{ error }
+
+func errKind(err error, brk string) gungnir.TrackerErrorKind {
+	var se statusError
+	switch {
+	case errors.As(err, &se):
+		switch int(se) {
+		case http.StatusUnauthorized:
+			return gungnir.TrackerErrorCredentialRefused
+		case http.StatusNotFound:
+			if brk == "errors/not_found" {
+				return gungnir.TrackerErrorUnreachable
+			}
+			return gungnir.TrackerErrorNotFound
+		case http.StatusTooManyRequests:
+			return gungnir.TrackerErrorRateLimited
+		}
+		return gungnir.TrackerErrorInvalid
+	case errors.As(err, &connError{}):
+		return gungnir.TrackerErrorUnreachable
+	}
+	return gungnir.TrackerErrorInvalid
+}
+
+// fetch gets one URL with the bearer token and decodes the JSON answer into v. The token never shows in an error.
+func fetch(u, token string, v any) error {
+	rq, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return errors.New("bad request url")
+	}
+	rq.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(rq)
+	if err != nil {
+		return connError{errors.New("tracker unreachable")}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return statusError(resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(v); err != nil {
+		return errors.New("tracker answer does not parse")
+	}
+	return nil
 }

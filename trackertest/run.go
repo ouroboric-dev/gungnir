@@ -35,6 +35,16 @@ type state struct {
 	can   *gungnir.TrackerCan
 }
 
+// protocolError is an answer that parses but does not match the schema; ans holds what it parsed to, so that a
+// case on the fields of an item can name the field the schema refused.
+type protocolError struct {
+	err error
+	ans gungnir.TrackerAnswer
+}
+
+func (p *protocolError) Error() string { return p.err.Error() }
+func (p *protocolError) Unwrap() error { return p.err }
+
 // runOne runs the adapter once with one request and returns the judged answer. The error text is the reason,
 // prefixed with the op. It never holds the token.
 func runOne(ctx context.Context, cfg Config, st *state, token string, req gungnir.TrackerRequest) (gungnir.TrackerAnswer, error) {
@@ -82,12 +92,14 @@ func runOne(ctx context.Context, cfg Config, st *state, token string, req gungni
 	if !json.Valid(out) {
 		return zero, fmt.Errorf("%s: the answer does not parse as one JSON document", req.Op)
 	}
+	var schemaErr error
 	if err := schema.ValidateTrackerAnswer(out); err != nil {
 		var ve *schema.ValidationError
 		if errors.As(err, &ve) && len(ve.Errors) > 0 {
-			return zero, fmt.Errorf("%s: does not match the protocol: %s", req.Op, ve.Errors[0])
+			schemaErr = fmt.Errorf("%s: does not match the protocol: %s", req.Op, ve.Errors[0])
+		} else {
+			schemaErr = fmt.Errorf("%s: does not match the protocol: %w", req.Op, err)
 		}
-		return zero, fmt.Errorf("%s: does not match the protocol: %w", req.Op, err)
 	}
 	var ans gungnir.TrackerAnswer
 	if err := json.Unmarshal(out, &ans); err != nil {
@@ -98,6 +110,9 @@ func runOne(ctx context.Context, cfg Config, st *state, token string, req gungni
 	}
 	if ans.Version != gungnir.TrackerProtocolVersion {
 		return zero, fmt.Errorf("%s: answer version %d, want %d", req.Op, ans.Version, gungnir.TrackerProtocolVersion)
+	}
+	if schemaErr != nil {
+		return zero, &protocolError{err: schemaErr, ans: ans}
 	}
 	return ans, nil
 }

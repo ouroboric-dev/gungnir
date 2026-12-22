@@ -33,6 +33,9 @@ type testCase struct {
 // cases is the ordered table of cases.
 var cases = []testCase{
 	{"describe", caseDescribe},
+	{"required-fields", caseRequiredFields},
+	{"list-pages", caseListPages},
+	{"errors/not_found", caseErrNotFound},
 }
 
 func checkConfig(cfg Config) error {
