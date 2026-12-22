@@ -125,6 +125,15 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `ygg.tracker-stages/v1`) with `Check`, `State` and `Apply`; a state the map does not name is an error
   (`ErrTrackerUnknownState`). `ValidateTrackerItem`, `ValidateTrackerRequest`, `ValidateTrackerAnswer` and
   `ValidateTrackerStages` check the schemas. These are not the agent adapters of `schema.Adapters` and package `agent`.
+- Holds the tracker adapter suite, package `trackertest` (not the design-conformance review of `ygg.conformance/v1`).
+  It runs an adapter program once for each request through the tracker protocol, with the credential in
+  `YGG_TRACKER_TOKEN` (`TokenEnv`), and ends it after 60 seconds or a shorter `Config.Timeout`. The adapter's author
+  implements `Setup` (`Seed`, `Inspect`, `Fault`, `Cleanup`; all but `Seed` may answer `ErrUnsupported`) and calls `Run`
+  from a `go test`; `Check` returns the `Report`. The cases are describe, required-fields, list-pages, write-refused,
+  move-skipped, report-once, create-once, errors/not_found, errors/credential_refused, errors/rate_limited,
+  errors/unreachable, credential-redirect, hostile-body, read-after-write, credential-not-in-output and abilities. A
+  case ends `Passed`, `Failed` with its reason, or `Skipped` with its reason, and never `Passed` when the setup cannot
+  provoke it. An answer that is missing, does not parse or does not match the protocol fails its case.
 - Defines the ledger fields that `ygg metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a

@@ -119,3 +119,27 @@ func TestArchitectureNamesTheTrackerTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestTheArchitecturePageNamesTheTrackerAdapterSuite(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("docs", "architecture.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	for _, want := range []string{"`trackertest`", "`Setup`", "`YGG_TRACKER_TOKEN`", "`ErrUnsupported`",
+		"describe", "required-fields", "list-pages", "write-refused", "move-skipped", "report-once", "create-once",
+		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable",
+		"credential-redirect", "hostile-body", "read-after-write", "credential-not-in-output", "abilities"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("docs/architecture.md does not mention %q", want)
+		}
+	}
+	end := "These are not the agent adapters of `schema.Adapters` and package `agent`.\n"
+	at := strings.Index(page, end)
+	if at < 0 {
+		t.Fatal("docs/architecture.md lost the tracker item and protocol bullet")
+	}
+	if !strings.HasPrefix(page[at+len(end):], "- Holds the tracker adapter suite") {
+		t.Error("the tracker adapter suite bullet does not come directly after the tracker item and protocol bullet")
+	}
+}
