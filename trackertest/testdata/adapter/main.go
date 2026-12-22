@@ -63,6 +63,8 @@ func main() {
 		ans = readOp(req, *brk)
 	case gungnir.TrackerOpReport:
 		ans = reportOp(req, *brk)
+	case gungnir.TrackerOpCreate:
+		ans = createOp(req, *brk)
 	default:
 		ans = gungnir.TrackerAnswer{Version: 1, Op: req.Op, Error: &gungnir.TrackerError{
 			Kind: gungnir.TrackerErrorUnsupported, Message: "not supported",
@@ -115,6 +117,9 @@ func readOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 			return errAnswer(req.Op, errKind(err, brk), err.Error())
 		}
 		it := w.item(brk)
+		if brk == "read-after-write" && strings.HasPrefix(it.Title, "trackertest") {
+			it.Title += " (stale)" // the adapter answers an item it wrote with the title of an older read
+		}
 		return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Item: &it}
 	}
 	items := []gungnir.TrackerWireItem{}
@@ -138,6 +143,39 @@ func readOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 		}
 	}
 	return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Items: items}
+}
+
+// createOp posts the request's id, title, body and state and answers the item.
+func createOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+	if req.Target == nil || req.Target.URL == "" {
+		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
+	}
+	token := os.Getenv("YGG_TRACKER_TOKEN")
+	id := req.ID
+	if brk == "create-once" {
+		id = strconv.FormatInt(rand.Int64(), 36)
+	}
+	body := ""
+	if req.Body != nil {
+		body = *req.Body
+	}
+	if brk == "hostile-body" {
+		body = strings.Map(func(r rune) rune {
+			if r < 0x20 && r != '\n' {
+				return -1
+			}
+			return r
+		}, body)
+	}
+	var w wireItem
+	err := send(req.Target.URL+"/items", token, map[string]string{
+		"id": id, "title": req.Title, "body": body, "state": req.State,
+	}, &w)
+	if err != nil {
+		return errAnswer(req.Op, errKind(err, brk), err.Error())
+	}
+	it := w.item(brk)
+	return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Item: &it}
 }
 
 // reportOp posts the comment with the request's id and then, when asked, the move.

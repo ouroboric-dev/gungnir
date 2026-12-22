@@ -38,10 +38,13 @@ var cases = []testCase{
 	{"write-refused", caseWriteRefused},
 	{"move-skipped", caseMoveSkipped},
 	{"report-once", caseReportOnce},
+	{"create-once", caseCreateOnce},
 	{"errors/not_found", caseErrNotFound},
 	{"errors/credential_refused", caseErrCredentialRefused},
 	{"errors/rate_limited", caseErrRateLimited},
 	{"errors/unreachable", caseErrUnreachable},
+	{"hostile-body", caseHostileBody},
+	{"read-after-write", caseReadAfterWrite},
 }
 
 func checkConfig(cfg Config) error {

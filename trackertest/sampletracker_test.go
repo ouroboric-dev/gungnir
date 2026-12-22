@@ -41,12 +41,14 @@ type sampleTracker struct {
 	writeRefused atomic.Bool // every POST answers 403
 
 	mu    sync.Mutex
-	items []*sampleItem // in key order: items[n-1] is ITEM-n
+	items []*sampleItem     // in key order: items[n-1] is ITEM-n
+	made  map[string]string // the key of the item made for a create id
 }
 
 func newSampleTracker(token string) *sampleTracker {
 	t := &sampleTracker{token: token}
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /items", t.handleCreate)
 	mux.HandleFunc("GET /items/{key}", t.handleGet)
 	mux.HandleFunc("GET /items", t.handleList)
 	mux.HandleFunc("POST /items/{key}/comments", t.handleComment)
@@ -207,4 +209,32 @@ func (t *sampleTracker) handleMove(w http.ResponseWriter, r *http.Request) {
 	}
 	it.State = in.To
 	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+}
+
+// handleCreate makes an item once for each id; a second post of an id answers the item already made.
+func (t *sampleTracker) handleCreate(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+		Body  string `json:"body"`
+		State string `json:"state"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if key, ok := t.made[in.ID]; ok {
+		_ = json.NewEncoder(w).Encode(t.find(key))
+		return
+	}
+	key := fmt.Sprintf("ITEM-%d", len(t.items)+1)
+	it := &sampleItem{Key: key, Title: in.Title, Body: in.Body, State: in.State}
+	t.items = append(t.items, it)
+	if t.made == nil {
+		t.made = map[string]string{}
+	}
+	t.made[in.ID] = key
+	_ = json.NewEncoder(w).Encode(it)
 }

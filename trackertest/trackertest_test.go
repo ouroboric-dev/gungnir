@@ -159,8 +159,9 @@ func TestCheckSampleAdapterPasses(t *testing.T) {
 		}
 	}
 	want := []string{"describe", "required-fields", "list-pages",
-		"write-refused", "move-skipped", "report-once",
-		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable"}
+		"write-refused", "move-skipped", "report-once", "create-once",
+		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable",
+		"hostile-body", "read-after-write"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("cases %v, want %v", names, want)
 	}
@@ -174,10 +175,13 @@ func TestBrokenAdapterFailsItsCase(t *testing.T) {
 		{"write-refused", "write-refused", "no error"},
 		{"move-skipped", "move-skipped", "moved"},
 		{"report-once", "report-once", "report: the same id sent twice left 2 comments on ITEM-1, want 1"},
+		{"create-once", "create-once", `create: the same id sent twice made 2 items titled "trackertest create-once", want 1`},
 		{"errors/not_found", "errors/not_found", "want error kind not_found, got unreachable"},
 		{"errors/credential_refused", "errors/credential_refused", "get: want error kind credential_refused, got invalid"},
 		{"errors/rate_limited", "errors/rate_limited", "get: want error kind rate_limited, got unreachable"},
 		{"errors/unreachable", "errors/unreachable", "get: want error kind unreachable, got not_found"},
+		{"hostile-body", "hostile-body", "offset"},
+		{"read-after-write", "read-after-write", "title"},
 	} {
 		t.Run(tc.brk, func(t *testing.T) {
 			c := caseOf(t, cfgFor(10*time.Second, "-break="+tc.brk), tc.caseName)
