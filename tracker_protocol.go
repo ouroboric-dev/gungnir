@@ -19,7 +19,7 @@ type TrackerErrorKind string
 
 const (
 	TrackerErrorNotFound          TrackerErrorKind = "not_found"
-	TrackerErrorCredentialRefused TrackerErrorKind = "credential_refused"
+	TrackerErrorCredentialRefused TrackerErrorKind = "credential_refused" //nolint:gosec // an error kind name, not a credential
 	TrackerErrorRateLimited       TrackerErrorKind = "rate_limited"
 	TrackerErrorUnreachable       TrackerErrorKind = "unreachable"
 	TrackerErrorUnsupported       TrackerErrorKind = "unsupported"
