@@ -127,7 +127,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `ValidateTrackerStages` check the schemas. These are not the agent adapters of `schema.Adapters` and package `agent`.
 - Holds the tracker adapter suite, package `trackertest` (not the design-conformance review of `ygg.conformance/v1`).
   It runs an adapter program once for each request through the tracker protocol, with the credential in
-  `YGG_TRACKER_TOKEN` (`TokenEnv`), and ends it after 60 seconds or a shorter `Config.Timeout`. The adapter's author
+  `YGG_TRACKER_TOKEN` (`TokenEnv`, which takes its value from `gungnir.TrackerTokenEnv`), and ends it after 60 seconds or a shorter `Config.Timeout`. The adapter's author
   implements `Setup` (`Seed`, `Inspect`, `Fault`, `Cleanup`; all but `Seed` may answer `ErrUnsupported`) and calls `Run`
   from a `go test`; `Check` returns the `Report`. The cases are describe, required-fields, list-pages, write-refused,
   move-skipped, report-once, create-once, errors/not_found, errors/credential_refused, errors/rate_limited,

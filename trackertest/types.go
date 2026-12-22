@@ -9,7 +9,7 @@ import (
 )
 
 // TokenEnv is the environment variable that holds the tracker credential for the adapter.
-const TokenEnv = "YGG_TRACKER_TOKEN" //nolint:gosec // a variable name, not a credential
+const TokenEnv = gungnir.TrackerTokenEnv
 
 // ErrUnsupported is what Inspect, Fault and Cleanup of a Setup return when the tracker cannot do it.
 var ErrUnsupported = errors.New("unsupported")

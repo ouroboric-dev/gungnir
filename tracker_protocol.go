@@ -3,6 +3,9 @@ package gungnir
 // TrackerProtocolVersion is the version of the tracker adapter protocol.
 const TrackerProtocolVersion = 1
 
+// TrackerTokenEnv is the environment variable the adapter reads its credential from.
+const TrackerTokenEnv = "YGG_TRACKER_TOKEN" //nolint:gosec // a variable name, not a credential
+
 // TrackerOp is an operation of the tracker adapter protocol.
 type TrackerOp string
 

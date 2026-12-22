@@ -146,3 +146,10 @@ func TestTrackerRequestWritesItsTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestTrackerTokenEnv(t *testing.T) {
+	t.Parallel()
+	if TrackerTokenEnv != "YGG_TRACKER_TOKEN" {
+		t.Fatalf("TrackerTokenEnv = %q", TrackerTokenEnv)
+	}
+}
