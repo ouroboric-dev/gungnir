@@ -4,7 +4,8 @@
   "title": "ygg.tracker-protocol/v1",
   "description": "The tracker adapter protocol, version 1: one request and one answer for each of describe, get, list, report and create.",
   "oneOf": [
-    {"$ref": "#/$defs/request"}
+    {"$ref": "#/$defs/request"},
+    {"$ref": "#/$defs/answer"}
   ],
   "$defs": {
     "version": {
@@ -91,6 +92,128 @@
         "type": {"type": "string"},
         "parent": {"type": "string"}
       }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "key", "title", "body", "state"],
+      "properties": {
+        "ref": {"$ref": "tracker-item.schema.json#/$defs/text"},
+        "key": {"$ref": "tracker-item.schema.json#/$defs/text"},
+        "title": {"$ref": "tracker-item.schema.json#/$defs/title"},
+        "body": {"type": "string"},
+        "state": {"$ref": "tracker-item.schema.json#/$defs/text"},
+        "url": {"type": "string"},
+        "parent": {"type": "string"},
+        "depends_on": {"$ref": "tracker-item.schema.json#/$defs/words"},
+        "priority": {"type": "string"},
+        "labels": {"$ref": "tracker-item.schema.json#/$defs/words"},
+        "type": {"type": "string"},
+        "approved": {"$ref": "tracker-item.schema.json#/$defs/approved"}
+      }
+    },
+    "answer": {
+      "oneOf": [
+        {"$ref": "#/$defs/answer-describe"},
+        {"$ref": "#/$defs/answer-get"},
+        {"$ref": "#/$defs/answer-list"},
+        {"$ref": "#/$defs/answer-report"},
+        {"$ref": "#/$defs/answer-create"},
+        {"$ref": "#/$defs/answer-failed"}
+      ]
+    },
+    "answer-describe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "op", "versions", "tracker", "fields", "can", "public"],
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "op": {"const": "describe"},
+        "versions": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 1},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "tracker": {"$ref": "tracker-item.schema.json#/$defs/text"},
+        "fields": {
+          "type": "array",
+          "items": {"enum": ["url", "parent", "depends_on", "priority", "labels", "type", "approved"]},
+          "uniqueItems": true
+        },
+        "can": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["comment", "move", "create"],
+          "properties": {
+            "comment": {"type": "boolean"},
+            "move": {"type": "boolean"},
+            "create": {"type": "boolean"}
+          }
+        },
+        "public": {"enum": ["yes", "no", "unknown"]}
+      }
+    },
+    "answer-get": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "op", "item"],
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "op": {"const": "get"},
+        "item": {"$ref": "#/$defs/item"}
+      }
+    },
+    "answer-list": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "op", "items"],
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "op": {"const": "list"},
+        "items": {"type": "array", "items": {"$ref": "#/$defs/item"}}
+      }
+    },
+    "answer-report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "op"],
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "op": {"const": "report"}
+      }
+    },
+    "answer-create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "op", "item"],
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "op": {"const": "create"},
+        "item": {"$ref": "#/$defs/item"}
+      }
+    },
+    "answer-failed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "op", "error"],
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "op": {"enum": ["describe", "get", "list", "report", "create"]},
+        "error": {"$ref": "#/$defs/error"}
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "message"],
+      "properties": {
+        "kind": {"enum": ["not_found", "credential_refused", "rate_limited", "unreachable", "unsupported", "moved", "invalid"]},
+        "message": {"$ref": "tracker-item.schema.json#/$defs/text"},
+        "state": {"$ref": "tracker-item.schema.json#/$defs/text"}
+      },
+      "if": {"properties": {"kind": {"const": "moved"}}, "required": ["kind"]},
+      "then": {"required": ["state"]}
     }
   }
 }
