@@ -134,6 +134,12 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   errors/unreachable, credential-redirect, hostile-body, read-after-write, credential-not-in-output and abilities. A
   case ends `Passed`, `Failed` with its reason, or `Skipped` with its reason, and never `Passed` when the setup cannot
   provoke it. An answer that is missing, does not parse or does not match the protocol fails its case.
+- Says where a project's tracker settings live. A project's `umbrella.yaml` may hold an optional `tracker` block
+  (`UmbrellaTracker`): `type`, any non-empty word; `stages`, the stage map, checked with `TrackerStages.Check`; and
+  `moves`, false when left out. The operator's `factory.yaml` may hold an optional `trackers` list (`FactoryTracker`),
+  one entry for each project by the exact text of `project`, with `kind` (only `command`), `command`, and the optional
+  `scope`, `url` and `token_env`, the name of the environment variable that holds the credential, never its value.
+  `TrackerTokenEnv` is `YGG_TRACKER_TOKEN`.
 - Defines the ledger fields that `ygg metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a

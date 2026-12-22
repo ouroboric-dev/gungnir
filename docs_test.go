@@ -143,3 +143,34 @@ func TestTheArchitecturePageNamesTheTrackerAdapterSuite(t *testing.T) {
 		t.Error("the tracker adapter suite bullet does not come directly after the tracker item and protocol bullet")
 	}
 }
+
+func TestTheArchitecturePageNamesTheTrackerConfigBlocks(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("docs", "architecture.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	for _, want := range []string{"`UmbrellaTracker`", "`FactoryTracker`", "`TrackerTokenEnv`", "`token_env`", "`moves`",
+		"`TrackerStages.Check`"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("docs/architecture.md does not mention %q", want)
+		}
+	}
+	start := strings.Index(page, "- Holds the tracker adapter suite")
+	if start < 0 {
+		t.Fatal("docs/architecture.md lost the tracker adapter suite bullet")
+	}
+	rest := page[start:]
+	lines := strings.SplitAfter(rest, "\n")
+	n := len(lines[0])
+	for _, l := range lines[1:] {
+		if !strings.HasPrefix(l, "  ") {
+			break
+		}
+		n += len(l)
+	}
+	next := rest[n:]
+	if !strings.HasPrefix(next, "- ") || !strings.Contains(strings.SplitAfter(next, "\n- ")[0], "`UmbrellaTracker`") {
+		t.Error("the tracker config bullet does not come directly after the tracker adapter suite bullet")
+	}
+}
