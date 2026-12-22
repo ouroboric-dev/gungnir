@@ -104,3 +104,45 @@ func TestTrackerAnswerRefusesStage(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestTrackerRequestWritesItsTarget(t *testing.T) {
+	t.Parallel()
+	if n := reflect.TypeOf(TrackerTarget{}).NumField(); n != 2 {
+		t.Fatalf("TrackerTarget has %d fields, want 2", n)
+	}
+	body := "text"
+	full := func() *TrackerTarget {
+		return &TrackerTarget{Scope: "acme/shop", URL: "https://api.github.com"}
+	}
+	const fullJSON = `,"target":{"scope":"acme/shop","url":"https://api.github.com"}}`
+	for _, c := range []struct {
+		name string
+		req  TrackerRequest
+		want string
+	}{
+		{"describe", TrackerRequest{Version: 1, Op: TrackerOpDescribe, Target: full()}, `{"version":1,"op":"describe"` + fullJSON},
+		{"get", TrackerRequest{Version: 1, Op: TrackerOpGet, Key: "K-1", Target: full()}, `{"version":1,"op":"get","key":"K-1"` + fullJSON},
+		{"list", TrackerRequest{Version: 1, Op: TrackerOpList, States: []string{"open"}, Target: full()}, `{"version":1,"op":"list","states":["open"]` + fullJSON},
+		{"report", TrackerRequest{Version: 1, Op: TrackerOpReport, Key: "K-1", ID: "r1", Comment: "hi",
+			Move: &TrackerMove{To: "done", Expected: "open"}, Target: full()},
+			`{"version":1,"op":"report","key":"K-1","id":"r1","comment":"hi","move":{"to":"done","expected":"open"}` + fullJSON},
+		{"create", TrackerRequest{Version: 1, Op: TrackerOpCreate, ID: "c1", Title: "T", Body: &body, State: "open",
+			Labels: []string{"a"}, DependsOn: []string{"K-2"}, Type: "task", Parent: "K-0", Target: full()},
+			`{"version":1,"op":"create","id":"c1","title":"T","body":"text","state":"open","labels":["a"],"depends_on":["K-2"],"type":"task","parent":"K-0"` + fullJSON},
+		{"get scope only", TrackerRequest{Version: 1, Op: TrackerOpGet, Key: "K-1", Target: &TrackerTarget{Scope: "acme/shop"}},
+			`{"version":1,"op":"get","key":"K-1","target":{"scope":"acme/shop"}}`},
+		{"get url only", TrackerRequest{Version: 1, Op: TrackerOpGet, Key: "K-1", Target: &TrackerTarget{URL: "https://api.github.com"}},
+			`{"version":1,"op":"get","key":"K-1","target":{"url":"https://api.github.com"}}`},
+		{"describe empty target", TrackerRequest{Version: 1, Op: TrackerOpDescribe, Target: &TrackerTarget{}},
+			`{"version":1,"op":"describe","target":{}}`},
+	} {
+		got, err := json.Marshal(c.req)
+		if err != nil || string(got) != c.want {
+			t.Fatalf("%s: got %s, %v; want %s", c.name, got, err, c.want)
+		}
+		var back TrackerRequest
+		if err := decodeStrict(c.want, &back); err != nil || !reflect.DeepEqual(back, c.req) {
+			t.Fatalf("%s: decode %+v, %v", c.name, back, err)
+		}
+	}
+}
