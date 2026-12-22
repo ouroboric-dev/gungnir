@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/tracker-stages.schema.json",
+  "title": "ygg.tracker-stages/v1",
+  "description": "The stage map: for each stage of the factory's flow, the tracker states that belong to it. The first state of a stage is the one a move to that stage sets.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "triage": {"$ref": "#/$defs/states"},
+    "ready": {"$ref": "#/$defs/states"},
+    "active": {"$ref": "#/$defs/states"},
+    "review": {"$ref": "#/$defs/states"},
+    "done": {"$ref": "#/$defs/states"},
+    "dropped": {"$ref": "#/$defs/states"}
+  },
+  "$defs": {
+    "states": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    }
+  }
+}
