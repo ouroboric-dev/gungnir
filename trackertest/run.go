@@ -1,0 +1,103 @@
+package trackertest
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"time"
+
+	"github.com/ouroboric-dev/gungnir"
+	"github.com/ouroboric-dev/gungnir/schema"
+)
+
+const maxLimit = 60 * time.Second
+
+// limit returns d when 0 < d <= 60s, else 60s.
+func limit(d time.Duration) time.Duration {
+	if d > 0 && d <= maxLimit {
+		return d
+	}
+	return maxLimit
+}
+
+// leak says that the token showed in a stream of the answer to an op.
+type leak struct {
+	Op     gungnir.TrackerOp
+	Stream string
+}
+
+// state is what the runs of one Check keep for later cases.
+type state struct {
+	leaks []leak
+	can   *gungnir.TrackerCan
+}
+
+// runOne runs the adapter once with one request and returns the judged answer. The error text is the reason,
+// prefixed with the op. It never holds the token.
+func runOne(ctx context.Context, cfg Config, st *state, token string, req gungnir.TrackerRequest) (gungnir.TrackerAnswer, error) {
+	var zero gungnir.TrackerAnswer
+	req.Version = gungnir.TrackerProtocolVersion
+	in, err := json.Marshal(req)
+	if err != nil {
+		return zero, fmt.Errorf("%s: request: %w", req.Op, err)
+	}
+	lim := limit(cfg.Timeout)
+	rctx, cancel := context.WithTimeout(ctx, lim)
+	defer cancel()
+
+	cmd := exec.CommandContext(rctx, cfg.Program, cfg.Args...) //nolint:gosec // the adapter under test
+	cmd.Env = append(append([]string{}, cfg.Env...), TokenEnv+"="+token)
+	cmd.Stdin = bytes.NewReader(in)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = time.Second
+	runErr := cmd.Run()
+
+	if token != "" {
+		if bytes.Contains(stdout.Bytes(), []byte(token)) {
+			st.leaks = append(st.leaks, leak{req.Op, "stdout"})
+		}
+		if bytes.Contains(stderr.Bytes(), []byte(token)) {
+			st.leaks = append(st.leaks, leak{req.Op, "stderr"})
+		}
+	}
+
+	if rctx.Err() != nil {
+		if ctx.Err() != nil {
+			return zero, fmt.Errorf("%s: %w", req.Op, ctx.Err())
+		}
+		return zero, fmt.Errorf("%s: timed out after %s", req.Op, lim)
+	}
+	out := bytes.TrimSpace(stdout.Bytes())
+	if len(out) == 0 {
+		if runErr != nil {
+			return zero, fmt.Errorf("%s: no answer (%w)", req.Op, runErr)
+		}
+		return zero, fmt.Errorf("%s: no answer", req.Op)
+	}
+	if !json.Valid(out) {
+		return zero, fmt.Errorf("%s: the answer does not parse as one JSON document", req.Op)
+	}
+	if err := schema.ValidateTrackerAnswer(out); err != nil {
+		var ve *schema.ValidationError
+		if errors.As(err, &ve) && len(ve.Errors) > 0 {
+			return zero, fmt.Errorf("%s: does not match the protocol: %s", req.Op, ve.Errors[0])
+		}
+		return zero, fmt.Errorf("%s: does not match the protocol: %w", req.Op, err)
+	}
+	var ans gungnir.TrackerAnswer
+	if err := json.Unmarshal(out, &ans); err != nil {
+		return zero, fmt.Errorf("%s: the answer does not parse: %w", req.Op, err)
+	}
+	if ans.Op != req.Op {
+		return zero, fmt.Errorf("%s: answer op %s, want %s", req.Op, ans.Op, req.Op)
+	}
+	if ans.Version != gungnir.TrackerProtocolVersion {
+		return zero, fmt.Errorf("%s: answer version %d, want %d", req.Op, ans.Version, gungnir.TrackerProtocolVersion)
+	}
+	return ans, nil
+}
