@@ -146,3 +146,43 @@ func TestTrackerItemKeepsTrackerWordsThroughJSON(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", back, i)
 	}
 }
+
+func TestTrackerRevisionIsPinned(t *testing.T) {
+	const want = "sha256:b8f61e994080ab78b20d40b43f3a16bbf76333728f36d35549eadec819bcc194"
+	if got := TrackerRevision("Add login", "Users sign in with email."); got != want {
+		t.Errorf("TrackerRevision = %q, want %q", got, want)
+	}
+
+	a := TrackerItem{
+		TrackerWireItem: TrackerWireItem{Title: "T", Body: "B"},
+	}
+	b := TrackerItem{
+		TrackerWireItem: TrackerWireItem{
+			Ref: "r", Key: "k", Title: "T", Body: "B", State: "open", URL: "u", Parent: "p",
+			DependsOn: []string{"x"}, Priority: "high", Labels: []string{"l"}, Type: "bug",
+			Approved: &TrackerApproval{By: "a", At: "2026-12-22T10:30:00Z"},
+		},
+		Stage: TrackerStageDone,
+	}
+	if a.Revision() != b.Revision() || a.Revision() != TrackerRevision("T", "B") {
+		t.Error("revision depends on a field other than title and body")
+	}
+	if a.Revision() == (TrackerItem{TrackerWireItem: TrackerWireItem{Title: "T2", Body: "B"}}).Revision() {
+		t.Error("changed title gave the same revision")
+	}
+	if a.Revision() == (TrackerItem{TrackerWireItem: TrackerWireItem{Title: "T", Body: "B2"}}).Revision() {
+		t.Error("changed body gave the same revision")
+	}
+
+	base := TrackerRevision("Add login", "x")
+	for _, s := range [][2]string{
+		{"Add", " login\nx"}, {"Add ", "login\nx"}, {"Add login\n", "x"}, {"", "Add login\x00x"},
+	} {
+		if TrackerRevision(s[0], s[1]) == base {
+			t.Errorf("split %q collides", s)
+		}
+	}
+	if TrackerRevision("t", "a\r\nb") == TrackerRevision("t", "a\nb") {
+		t.Error("line endings were normalised")
+	}
+}

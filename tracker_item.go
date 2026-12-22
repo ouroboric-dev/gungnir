@@ -1,6 +1,8 @@
 package gungnir
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -93,4 +95,18 @@ func (i TrackerItem) Check() error {
 		return fmt.Errorf("tracker item: stage %q is not one of the stages", string(i.Stage))
 	}
 	return nil
+}
+
+// TrackerRevision returns "sha256:" and the hex SHA-256 of the title, a NUL byte and the body, as given.
+func TrackerRevision(title, body string) string {
+	h := sha256.New()
+	h.Write([]byte(title))
+	h.Write([]byte{0})
+	h.Write([]byte(body))
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// Revision returns TrackerRevision of the item's title and body.
+func (i TrackerItem) Revision() string {
+	return TrackerRevision(i.Title, i.Body)
 }
