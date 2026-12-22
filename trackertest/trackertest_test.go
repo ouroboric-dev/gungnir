@@ -345,3 +345,10 @@ func TestAbilitiesFailsWhenDescribeFailed(t *testing.T) {
 		t.Fatalf("abilities = %+v", c)
 	}
 }
+
+func TestTokenEnvIsGungnirTrackerTokenEnv(t *testing.T) {
+	t.Parallel()
+	if TokenEnv != gungnir.TrackerTokenEnv {
+		t.Fatalf("TokenEnv = %q", TokenEnv)
+	}
+}

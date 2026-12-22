@@ -36,6 +36,31 @@ type Factory struct {
 	Workspace string `yaml:"workspace,omitempty"`
 	// RunName says how a run's name is made; optional.
 	RunName *RunName `yaml:"run_name,omitempty"`
+	// Trackers ties each project to its tracker program; optional.
+	Trackers []FactoryTracker `yaml:"trackers"`
+}
+
+// FactoryTracker says which tracker program serves a project, and where and with which credential it works.
+type FactoryTracker struct {
+	Project string `yaml:"project"` // the project's name, compared as exact text
+	Kind    string `yaml:"kind"`    // command: the tracker is a program the factory runs
+	Command string `yaml:"command"` // the program
+	Scope   string `yaml:"scope"`   // the operator's scope in the tracker, such as acme/shop; optional
+	URL     string `yaml:"url"`     // the tracker's URL; optional, and not checked here
+	// TokenEnv names the environment variable that holds the credential. It never holds the credential, and the loader never reads the variable.
+	TokenEnv string `yaml:"token_env"`
+}
+
+// checkTrackers refuses two entries for the same project, compared as exact text.
+func (f *Factory) checkTrackers() error {
+	seen := map[string]bool{}
+	for _, t := range f.Trackers {
+		if seen[t.Project] {
+			return fmt.Errorf("trackers: project %q is listed twice", t.Project)
+		}
+		seen[t.Project] = true
+	}
+	return nil
 }
 
 // RunName says how a run's name is made.
@@ -327,6 +352,9 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	var f Factory
 	if err := decodeStrict(file, data, &f); err != nil {
 		return nil, err
+	}
+	if err := f.checkTrackers(); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	if f.Mode == "" {
 		f.Mode = gungnir.ModeKeyPoints

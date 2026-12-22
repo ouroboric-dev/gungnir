@@ -30,6 +30,15 @@ type Umbrella struct {
 	// together with Graph.
 	Libraries map[string]string `yaml:"libraries,omitempty"`
 	Children  map[string]Child  `yaml:"children,omitempty"` // path relative to the umbrella: child
+	// Tracker holds the tracker settings the project's team shares. Nil when the file has no tracker block.
+	Tracker *UmbrellaTracker `yaml:"tracker,omitempty"`
+}
+
+// UmbrellaTracker is the tracker block of umbrella.yaml.
+type UmbrellaTracker struct {
+	Type   string                `yaml:"type"`            // the tracker's kind, any non-empty word such as github
+	Stages gungnir.TrackerStages `yaml:"stages"`          // the tracker's states for each stage
+	Moves  bool                  `yaml:"moves,omitempty"` // off unless the file says moves: true
 }
 
 // ChildKind is what a child node is.
@@ -95,6 +104,11 @@ func ParseUmbrella(file string, data []byte) (*Umbrella, error) {
 	}
 	if err := u.checkRealms(file); err != nil {
 		return nil, err
+	}
+	if u.Tracker != nil {
+		if err := u.Tracker.Stages.Check(); err != nil {
+			return nil, fmt.Errorf("%s: tracker.stages: %w", file, err)
+		}
 	}
 	return &u, nil
 }
