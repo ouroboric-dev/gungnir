@@ -19,6 +19,16 @@
     },
     "runtime": { "type": "string" },
     "runtime_version": { "type": "string" },
+    "tracker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "stages"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "stages": { "$ref": "tracker-stages.schema.json" },
+        "moves": { "type": "boolean", "default": false }
+      }
+    },
     "children": {
       "type": "object",
       "propertyNames": { "pattern": "^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$" },
