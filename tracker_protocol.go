@@ -53,6 +53,13 @@ type TrackerMove struct {
 	Expected string `json:"expected"`
 }
 
+// TrackerTarget says where in the tracker a request points, as the operator's config names it: the scope is the
+// board, repository or path, the URL is the tracker's URL. A credential is never part of a request.
+type TrackerTarget struct {
+	Scope string `json:"scope,omitempty"`
+	URL   string `json:"url,omitempty"`
+}
+
 // TrackerCan says what the tracker lets the adapter do.
 type TrackerCan struct {
 	Comment bool `json:"comment"`
@@ -76,6 +83,8 @@ type TrackerRequest struct {
 	DependsOn []string     `json:"depends_on,omitempty"`
 	Type      string       `json:"type,omitempty"`
 	Parent    string       `json:"parent,omitempty"`
+
+	Target *TrackerTarget `json:"target,omitempty"` // every operation, optional
 }
 
 // TrackerAnswer is a tracker adapter's answer; each operation names its own fields.

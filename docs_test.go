@@ -105,3 +105,17 @@ func TestTheArchitecturePageSaysWhatTheDollarCapsCount(t *testing.T) {
 		t.Error("docs/architecture.md does not mention `Usage.BilledUSD`")
 	}
 }
+
+// The architecture page names the optional target of a tracker request.
+func TestArchitectureNamesTheTrackerTarget(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("docs", "architecture.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	for _, want := range []string{"TrackerTarget", "`target`", "`scope`", "`url`", "a credential is never part of a"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("docs/architecture.md does not mention %q", want)
+		}
+	}
+}
