@@ -1,0 +1,339 @@
+// Command adapter is a sample tracker adapter for the tests of package trackertest.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ouroboric-dev/gungnir"
+)
+
+var brokenRedirect bool
+
+// client drops the Authorization header when it follows a redirect; -break=credential-redirect keeps it.
+var client = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("too many redirects")
+	}
+	if brokenRedirect {
+		req.Header.Set("Authorization", via[0].Header.Get("Authorization"))
+	} else {
+		req.Header.Del("Authorization")
+	}
+	return nil
+}}
+
+func main() {
+	brk := flag.String("break", "", "the case to break")
+	answer := flag.String("answer", "", "none, garbage, schema, hang or env")
+	flag.Parse()
+	brokenRedirect = *brk == "credential-redirect"
+
+	var req gungnir.TrackerRequest
+	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+		fmt.Fprintln(os.Stderr, "bad request:", err)
+		os.Exit(1)
+	}
+	switch *answer {
+	case "none":
+		return
+	case "garbage":
+		fmt.Print("not json")
+		return
+	case "schema":
+		fmt.Printf(`{"version":1,"op":%q,"surprise":true}`, string(req.Op))
+		return
+	case "hang":
+		time.Sleep(10 * time.Minute)
+		return
+	}
+	var ans any
+	switch req.Op {
+	case gungnir.TrackerOpDescribe:
+		versions := []int{1}
+		if *brk == "describe" {
+			versions = []int{2}
+		}
+		tracker := "sample"
+		if *answer == "env" {
+			tracker = envNames()
+		}
+		ans = map[string]any{
+			"version": 1, "op": req.Op, "versions": versions, "tracker": tracker,
+			"fields": []string{}, "can": gungnir.TrackerCan{Comment: true, Move: true, Create: true},
+			"public": "unknown",
+		}
+	case gungnir.TrackerOpGet, gungnir.TrackerOpList:
+		ans = readOp(req, *brk)
+	case gungnir.TrackerOpReport:
+		ans = reportOp(req, *brk)
+	case gungnir.TrackerOpCreate:
+		ans = createOp(req, *brk)
+	default:
+		ans = gungnir.TrackerAnswer{Version: 1, Op: req.Op, Error: &gungnir.TrackerError{
+			Kind: gungnir.TrackerErrorUnsupported, Message: "not supported",
+		}}
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(ans); err != nil {
+		os.Exit(1)
+	}
+}
+
+func envNames() string {
+	var names []string
+	for _, kv := range os.Environ() {
+		names = append(names, strings.SplitN(kv, "=", 2)[0])
+	}
+	sort.Strings(names)
+	return strings.Join(names, ",")
+}
+
+// wireItem is an item as the sample tracker answers it.
+type wireItem struct {
+	Key   string `json:"key"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	State string `json:"state"`
+}
+
+func (w wireItem) item(brk string) gungnir.TrackerWireItem {
+	title := w.Title
+	if brk == "required-fields" {
+		title = ""
+	}
+	return gungnir.TrackerWireItem{Ref: "sample:" + w.Key, Key: w.Key, Title: title, Body: w.Body, State: w.State}
+}
+
+func errAnswer(op gungnir.TrackerOp, kind gungnir.TrackerErrorKind, msg string) gungnir.TrackerAnswer {
+	return gungnir.TrackerAnswer{Version: 1, Op: op, Error: &gungnir.TrackerError{Kind: kind, Message: msg}}
+}
+
+// readOp answers get and list from the sample tracker.
+func readOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+	if req.Target == nil || req.Target.URL == "" {
+		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
+	}
+	base := req.Target.URL
+	token := os.Getenv("YGG_TRACKER_TOKEN")
+	if req.Op == gungnir.TrackerOpGet {
+		var w wireItem
+		if err := fetch(base+"/items/"+url.PathEscape(req.Key), token, &w); err != nil {
+			return errAnswer(req.Op, errKind(err, brk), err.Error())
+		}
+		if brk == "credential-not-in-output" {
+			fmt.Fprintln(os.Stderr, "token: "+token)
+		}
+		it := w.item(brk)
+		if brk == "read-after-write" && strings.HasPrefix(it.Title, "trackertest") {
+			it.Title += " (stale)" // the adapter answers an item it wrote with the title of an older read
+		}
+		return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Item: &it}
+	}
+	items := []gungnir.TrackerWireItem{}
+	for _, state := range req.States {
+		for page := 1; page != 0; {
+			var out struct {
+				Items []wireItem `json:"items"`
+				Next  int        `json:"next"`
+			}
+			u := base + "/items?state=" + url.QueryEscape(state) + "&page=" + strconv.Itoa(page)
+			if err := fetch(u, token, &out); err != nil {
+				return errAnswer(req.Op, errKind(err, brk), err.Error())
+			}
+			for _, w := range out.Items {
+				items = append(items, w.item(brk))
+			}
+			page = out.Next
+			if brk == "list-pages" {
+				page = 0
+			}
+		}
+	}
+	return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Items: items}
+}
+
+// createOp posts the request's id, title, body and state and answers the item.
+func createOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+	if req.Target == nil || req.Target.URL == "" {
+		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
+	}
+	token := os.Getenv("YGG_TRACKER_TOKEN")
+	id := req.ID
+	if brk == "create-once" {
+		id = strconv.FormatInt(rand.Int64(), 36)
+	}
+	body := ""
+	if req.Body != nil {
+		body = *req.Body
+	}
+	if brk == "hostile-body" {
+		body = strings.Map(func(r rune) rune {
+			if r < 0x20 && r != '\n' {
+				return -1
+			}
+			return r
+		}, body)
+	}
+	var w wireItem
+	err := send(req.Target.URL+"/items", token, map[string]string{
+		"id": id, "title": req.Title, "body": body, "state": req.State,
+	}, &w)
+	if err != nil {
+		return errAnswer(req.Op, errKind(err, brk), err.Error())
+	}
+	it := w.item(brk)
+	return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Item: &it}
+}
+
+// reportOp posts the comment with the request's id and then, when asked, the move.
+func reportOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+	if req.Target == nil || req.Target.URL == "" {
+		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
+	}
+	base := req.Target.URL + "/items/" + url.PathEscape(req.Key)
+	token := os.Getenv("YGG_TRACKER_TOKEN")
+	id := req.ID
+	if brk == "report-once" {
+		id = strconv.FormatInt(rand.Int64(), 36)
+	}
+	if brk == "abilities" {
+		return gungnir.TrackerAnswer{Version: 1, Op: req.Op} // claims the comment, posts nothing
+	}
+	err := send(base+"/comments", token, map[string]string{"id": id, "text": req.Comment}, nil)
+	if err == nil && req.Move != nil {
+		expected := req.Move.Expected
+		if brk == "move-skipped" {
+			var w wireItem
+			if err = fetch(base, token, &w); err == nil {
+				expected = w.State
+			}
+		}
+		if err == nil {
+			err = send(base+"/move", token, map[string]string{"to": req.Move.To, "expected": expected}, nil)
+		}
+	}
+	if brk == "write-refused" {
+		err = nil
+	}
+	if err == nil {
+		return gungnir.TrackerAnswer{Version: 1, Op: req.Op}
+	}
+	var ce conflictError
+	if errors.As(err, &ce) {
+		a := errAnswer(req.Op, gungnir.TrackerErrorMoved, "the item is not in the expected state")
+		a.Error.State = ce.state
+		return a
+	}
+	return errAnswer(req.Op, errKind(err, brk), err.Error())
+}
+
+// conflictError is a 409 of the sample tracker; state is the state the item is in.
+type conflictError struct{ state string }
+
+func (e conflictError) Error() string { return "tracker answered status 409" }
+
+// send posts a JSON body with the bearer token. The token never shows in an error.
+func send(u, token string, body, v any) error {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return errors.New("bad request body")
+	}
+	rq, err := http.NewRequest(http.MethodPost, u, bytes.NewReader(b))
+	if err != nil {
+		return errors.New("bad request url")
+	}
+	rq.Header.Set("Authorization", "Bearer "+token)
+	rq.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(rq)
+	if err != nil {
+		return connError{errors.New("tracker unreachable")}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusConflict {
+		var c struct {
+			State string `json:"state"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&c)
+		return conflictError{c.State}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return statusError(resp.StatusCode)
+	}
+	if v == nil {
+		return nil
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(v); err != nil {
+		return errors.New("tracker answer does not parse")
+	}
+	return nil
+}
+
+type statusError int
+
+func (e statusError) Error() string { return "tracker answered status " + strconv.Itoa(int(e)) }
+
+type connError struct{ error }
+
+func errKind(err error, brk string) gungnir.TrackerErrorKind {
+	var se statusError
+	switch {
+	case errors.As(err, &se):
+		switch int(se) {
+		case http.StatusUnauthorized:
+			if brk == "errors/credential_refused" {
+				return gungnir.TrackerErrorInvalid
+			}
+			return gungnir.TrackerErrorCredentialRefused
+		case http.StatusNotFound:
+			if brk == "errors/not_found" {
+				return gungnir.TrackerErrorUnreachable
+			}
+			return gungnir.TrackerErrorNotFound
+		case http.StatusTooManyRequests:
+			if brk == "errors/rate_limited" {
+				return gungnir.TrackerErrorUnreachable
+			}
+			return gungnir.TrackerErrorRateLimited
+		}
+		return gungnir.TrackerErrorInvalid
+	case errors.As(err, &connError{}):
+		if brk == "errors/unreachable" {
+			return gungnir.TrackerErrorNotFound
+		}
+		return gungnir.TrackerErrorUnreachable
+	}
+	return gungnir.TrackerErrorInvalid
+}
+
+// fetch gets one URL with the bearer token and decodes the JSON answer into v. The token never shows in an error.
+func fetch(u, token string, v any) error {
+	rq, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return errors.New("bad request url")
+	}
+	rq.Header.Set("Authorization", "Bearer "+token)
+	resp, err := client.Do(rq)
+	if err != nil {
+		return connError{errors.New("tracker unreachable")}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return statusError(resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(v); err != nil {
+		return errors.New("tracker answer does not parse")
+	}
+	return nil
+}

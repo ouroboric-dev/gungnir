@@ -1,0 +1,240 @@
+package trackertest
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"sync"
+	"sync/atomic"
+
+	"github.com/ouroboric-dev/gungnir"
+)
+
+const samplePageSize = 20
+
+var sampleStates = map[gungnir.TrackerStage]string{
+	gungnir.TrackerStageTriage:  "Triage",
+	gungnir.TrackerStageReady:   "Ready",
+	gungnir.TrackerStageActive:  "Doing",
+	gungnir.TrackerStageReview:  "Review",
+	gungnir.TrackerStageDone:    "Done",
+	gungnir.TrackerStageDropped: "Dropped",
+}
+
+type sampleItem struct {
+	Key      string   `json:"key"`
+	Title    string   `json:"title"`
+	Body     string   `json:"body"`
+	State    string   `json:"state"`
+	Comments []string `json:"comments"`
+	ids      map[string]bool
+}
+
+// sampleTracker is an in-memory tracker behind an HTTP server on 127.0.0.1.
+type sampleTracker struct {
+	srv   *httptest.Server
+	token string
+
+	limited      atomic.Bool // every request answers 429
+	writeRefused atomic.Bool // every POST answers 403
+
+	mu    sync.Mutex
+	items []*sampleItem     // in key order: items[n-1] is ITEM-n
+	made  map[string]string // the key of the item made for a create id
+}
+
+func newSampleTracker(token string) *sampleTracker {
+	t := &sampleTracker{token: token}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /items", t.handleCreate)
+	mux.HandleFunc("GET /items/{key}", t.handleGet)
+	mux.HandleFunc("GET /items", t.handleList)
+	mux.HandleFunc("POST /items/{key}/comments", t.handleComment)
+	mux.HandleFunc("POST /items/{key}/move", t.handleMove)
+	t.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if t.limited.Load() {
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer "+t.token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodPost && t.writeRefused.Load() {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
+	return t
+}
+
+func (t *sampleTracker) add(title, body, state string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	key := fmt.Sprintf("ITEM-%d", len(t.items)+1)
+	t.items = append(t.items, &sampleItem{Key: key, Title: title, Body: body, State: state})
+	return key
+}
+
+func (t *sampleTracker) count(state string) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := 0
+	for _, it := range t.items {
+		if it.State == state {
+			n++
+		}
+	}
+	return n
+}
+
+func (t *sampleTracker) handleGet(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	t.mu.Lock()
+	var found *sampleItem
+	for _, it := range t.items {
+		if it.Key == key {
+			c := *it
+			found = &c
+		}
+	}
+	t.mu.Unlock()
+	if found == nil {
+		http.NotFound(w, r)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(found)
+}
+
+func (t *sampleTracker) handleList(w http.ResponseWriter, r *http.Request) {
+	state := r.URL.Query().Get("state")
+	page, err := strconv.Atoi(r.URL.Query().Get("page"))
+	if err != nil || page < 1 {
+		page = 1
+	}
+	t.mu.Lock()
+	var match []sampleItem
+	for _, it := range t.items {
+		if it.State == state {
+			match = append(match, *it)
+		}
+	}
+	t.mu.Unlock()
+	start := min((page-1)*samplePageSize, len(match))
+	end := min(start+samplePageSize, len(match))
+	next := 0
+	if end < len(match) {
+		next = page + 1
+	}
+	out := struct {
+		Items []sampleItem `json:"items"`
+		Next  int          `json:"next"`
+	}{Items: match[start:end], Next: next}
+	if out.Items == nil {
+		out.Items = []sampleItem{}
+	}
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+// find returns the item of a key; the caller holds t.mu.
+func (t *sampleTracker) find(key string) *sampleItem {
+	for _, it := range t.items {
+		if it.Key == key {
+			return it
+		}
+	}
+	return nil
+}
+
+// inspect reads an item from the tracker's memory.
+func (t *sampleTracker) inspect(key string) (Inspection, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	it := t.find(key)
+	if it == nil {
+		return Inspection{}, false
+	}
+	return Inspection{State: it.State, Comments: append([]string{}, it.Comments...)}, true
+}
+
+func (t *sampleTracker) handleComment(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	it := t.find(r.PathValue("key"))
+	if it == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !it.ids[in.ID] {
+		if it.ids == nil {
+			it.ids = map[string]bool{}
+		}
+		it.ids[in.ID] = true
+		it.Comments = append(it.Comments, in.Text)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+}
+
+func (t *sampleTracker) handleMove(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		To       string `json:"to"`
+		Expected string `json:"expected"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	it := t.find(r.PathValue("key"))
+	if it == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if it.State != in.Expected {
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]string{"state": it.State})
+		return
+	}
+	it.State = in.To
+	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+}
+
+// handleCreate makes an item once for each id; a second post of an id answers the item already made.
+func (t *sampleTracker) handleCreate(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+		Body  string `json:"body"`
+		State string `json:"state"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if key, ok := t.made[in.ID]; ok {
+		_ = json.NewEncoder(w).Encode(t.find(key))
+		return
+	}
+	key := fmt.Sprintf("ITEM-%d", len(t.items)+1)
+	it := &sampleItem{Key: key, Title: in.Title, Body: in.Body, State: in.State}
+	t.items = append(t.items, it)
+	if t.made == nil {
+		t.made = map[string]string{}
+	}
+	t.made[in.ID] = key
+	_ = json.NewEncoder(w).Encode(it)
+}
