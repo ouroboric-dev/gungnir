@@ -2,6 +2,7 @@ package trackertest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -66,8 +67,15 @@ func (s *sampleSetup) Seed(_ context.Context, req SeedRequest) (Seeded, error) {
 	return out, nil
 }
 
-func (s *sampleSetup) Inspect(context.Context, string) (Inspection, error) {
-	return Inspection{}, ErrUnsupported
+func (s *sampleSetup) Inspect(_ context.Context, key string) (Inspection, error) {
+	if s.tr == nil {
+		return Inspection{}, errors.New("no tracker seeded")
+	}
+	in, ok := s.tr.inspect(key)
+	if !ok {
+		return Inspection{}, fmt.Errorf("no item %s", key)
+	}
+	return in, nil
 }
 
 func (s *sampleSetup) Fault(_ context.Context, kind FaultKind) (FaultPlan, error) {
@@ -150,8 +158,9 @@ func TestCheckSampleAdapterPasses(t *testing.T) {
 			t.Errorf("%s = %+v", c.Name, c)
 		}
 	}
-	want := []string{"describe", "required-fields", "list-pages", "errors/not_found",
-		"errors/credential_refused", "errors/rate_limited", "errors/unreachable"}
+	want := []string{"describe", "required-fields", "list-pages",
+		"write-refused", "move-skipped", "report-once",
+		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("cases %v, want %v", names, want)
 	}
@@ -162,6 +171,9 @@ func TestBrokenAdapterFailsItsCase(t *testing.T) {
 		{"describe", "describe", "versions"},
 		{"required-fields", "required-fields", "title is empty"},
 		{"list-pages", "list-pages", "missing"},
+		{"write-refused", "write-refused", "no error"},
+		{"move-skipped", "move-skipped", "moved"},
+		{"report-once", "report-once", "report: the same id sent twice left 2 comments on ITEM-1, want 1"},
 		{"errors/not_found", "errors/not_found", "want error kind not_found, got unreachable"},
 		{"errors/credential_refused", "errors/credential_refused", "get: want error kind credential_refused, got invalid"},
 		{"errors/rate_limited", "errors/rate_limited", "get: want error kind rate_limited, got unreachable"},
@@ -258,6 +270,8 @@ func TestUnsupportedSetupSkips(t *testing.T) {
 	cfg := cfgFor(10 * time.Second)
 	cfg.Setup = unsupportedSetup{&sampleSetup{}}
 	for name, reason := range map[string]string{
+		"report-once":               "the setup cannot inspect the tracker (Inspect: unsupported)",
+		"write-refused":             "the setup cannot provoke a refused write (Fault: unsupported)",
 		"errors/credential_refused": "the setup cannot provoke a refused credential (Fault: unsupported)",
 		"errors/rate_limited":       "the setup cannot provoke a rate limit (Fault: unsupported)",
 		"errors/unreachable":        "the setup cannot provoke an unreachable tracker (Fault: unsupported)",

@@ -29,6 +29,7 @@ type sampleItem struct {
 	Body     string   `json:"body"`
 	State    string   `json:"state"`
 	Comments []string `json:"comments"`
+	ids      map[string]bool
 }
 
 // sampleTracker is an in-memory tracker behind an HTTP server on 127.0.0.1.
@@ -48,6 +49,8 @@ func newSampleTracker(token string) *sampleTracker {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /items/{key}", t.handleGet)
 	mux.HandleFunc("GET /items", t.handleList)
+	mux.HandleFunc("POST /items/{key}/comments", t.handleComment)
+	mux.HandleFunc("POST /items/{key}/move", t.handleMove)
 	t.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if t.limited.Load() {
 			http.Error(w, "too many requests", http.StatusTooManyRequests)
@@ -132,4 +135,76 @@ func (t *sampleTracker) handleList(w http.ResponseWriter, r *http.Request) {
 		out.Items = []sampleItem{}
 	}
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// find returns the item of a key; the caller holds t.mu.
+func (t *sampleTracker) find(key string) *sampleItem {
+	for _, it := range t.items {
+		if it.Key == key {
+			return it
+		}
+	}
+	return nil
+}
+
+// inspect reads an item from the tracker's memory.
+func (t *sampleTracker) inspect(key string) (Inspection, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	it := t.find(key)
+	if it == nil {
+		return Inspection{}, false
+	}
+	return Inspection{State: it.State, Comments: append([]string{}, it.Comments...)}, true
+}
+
+func (t *sampleTracker) handleComment(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	it := t.find(r.PathValue("key"))
+	if it == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !it.ids[in.ID] {
+		if it.ids == nil {
+			it.ids = map[string]bool{}
+		}
+		it.ids[in.ID] = true
+		it.Comments = append(it.Comments, in.Text)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+}
+
+func (t *sampleTracker) handleMove(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		To       string `json:"to"`
+		Expected string `json:"expected"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	it := t.find(r.PathValue("key"))
+	if it == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if it.State != in.Expected {
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]string{"state": it.State})
+		return
+	}
+	it.State = in.To
+	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 }

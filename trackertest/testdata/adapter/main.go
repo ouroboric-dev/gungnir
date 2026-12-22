@@ -2,11 +2,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
@@ -59,6 +61,8 @@ func main() {
 		}
 	case gungnir.TrackerOpGet, gungnir.TrackerOpList:
 		ans = readOp(req, *brk)
+	case gungnir.TrackerOpReport:
+		ans = reportOp(req, *brk)
 	default:
 		ans = gungnir.TrackerAnswer{Version: 1, Op: req.Op, Error: &gungnir.TrackerError{
 			Kind: gungnir.TrackerErrorUnsupported, Message: "not supported",
@@ -134,6 +138,86 @@ func readOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 		}
 	}
 	return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Items: items}
+}
+
+// reportOp posts the comment with the request's id and then, when asked, the move.
+func reportOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+	if req.Target == nil || req.Target.URL == "" {
+		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
+	}
+	base := req.Target.URL + "/items/" + url.PathEscape(req.Key)
+	token := os.Getenv("YGG_TRACKER_TOKEN")
+	id := req.ID
+	if brk == "report-once" {
+		id = strconv.FormatInt(rand.Int64(), 36)
+	}
+	err := send(base+"/comments", token, map[string]string{"id": id, "text": req.Comment}, nil)
+	if err == nil && req.Move != nil {
+		expected := req.Move.Expected
+		if brk == "move-skipped" {
+			var w wireItem
+			if err = fetch(base, token, &w); err == nil {
+				expected = w.State
+			}
+		}
+		if err == nil {
+			err = send(base+"/move", token, map[string]string{"to": req.Move.To, "expected": expected}, nil)
+		}
+	}
+	if brk == "write-refused" {
+		err = nil
+	}
+	if err == nil {
+		return gungnir.TrackerAnswer{Version: 1, Op: req.Op}
+	}
+	var ce conflictError
+	if errors.As(err, &ce) {
+		a := errAnswer(req.Op, gungnir.TrackerErrorMoved, "the item is not in the expected state")
+		a.Error.State = ce.state
+		return a
+	}
+	return errAnswer(req.Op, errKind(err, brk), err.Error())
+}
+
+// conflictError is a 409 of the sample tracker; state is the state the item is in.
+type conflictError struct{ state string }
+
+func (e conflictError) Error() string { return "tracker answered status 409" }
+
+// send posts a JSON body with the bearer token. The token never shows in an error.
+func send(u, token string, body, v any) error {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return errors.New("bad request body")
+	}
+	rq, err := http.NewRequest(http.MethodPost, u, bytes.NewReader(b))
+	if err != nil {
+		return errors.New("bad request url")
+	}
+	rq.Header.Set("Authorization", "Bearer "+token)
+	rq.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(rq)
+	if err != nil {
+		return connError{errors.New("tracker unreachable")}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusConflict {
+		var c struct {
+			State string `json:"state"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&c)
+		return conflictError{c.State}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return statusError(resp.StatusCode)
+	}
+	if v == nil {
+		return nil
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(v); err != nil {
+		return errors.New("tracker answer does not parse")
+	}
+	return nil
 }
 
 type statusError int

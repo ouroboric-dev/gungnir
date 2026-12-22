@@ -33,6 +33,7 @@ type leak struct {
 type state struct {
 	leaks []leak
 	can   *gungnir.TrackerCan
+	seq   int // the ids handed out by newID
 }
 
 // protocolError is an answer that parses but does not match the schema; ans holds what it parsed to, so that a
@@ -115,4 +116,10 @@ func runOne(ctx context.Context, cfg Config, st *state, token string, req gungni
 		return zero, &protocolError{err: schemaErr, ans: ans}
 	}
 	return ans, nil
+}
+
+// newID returns an id for a report, unique in this run.
+func (st *state) newID(caseName string) string {
+	st.seq++
+	return fmt.Sprintf("trackertest-%s-%d", caseName, st.seq)
 }
