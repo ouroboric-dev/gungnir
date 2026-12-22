@@ -21,12 +21,22 @@
         {"$ref": "#/$defs/request-create"}
       ]
     },
+    "target": {
+      "type": "object",
+      "description": "The operator's scope (the board, repository or path in the tracker) and the tracker's URL; never a credential.",
+      "additionalProperties": false,
+      "properties": {
+        "scope": {"$ref": "tracker-item.schema.json#/$defs/text"},
+        "url": {"$ref": "tracker-item.schema.json#/$defs/text"}
+      }
+    },
     "request-describe": {
       "type": "object",
       "additionalProperties": false,
       "required": ["version", "op"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
+        "target": {"$ref": "#/$defs/target"},
         "op": {"const": "describe"}
       }
     },
@@ -36,6 +46,7 @@
       "required": ["version", "op", "key"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
+        "target": {"$ref": "#/$defs/target"},
         "op": {"const": "get"},
         "key": {"$ref": "tracker-item.schema.json#/$defs/text"}
       }
@@ -46,6 +57,7 @@
       "required": ["version", "op", "states"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
+        "target": {"$ref": "#/$defs/target"},
         "op": {"const": "list"},
         "states": {
           "type": "array",
@@ -61,6 +73,7 @@
       "required": ["version", "op", "id", "key", "comment"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
+        "target": {"$ref": "#/$defs/target"},
         "op": {"const": "report"},
         "id": {"$ref": "tracker-item.schema.json#/$defs/text"},
         "key": {"$ref": "tracker-item.schema.json#/$defs/text"},
@@ -82,6 +95,7 @@
       "required": ["version", "op", "id", "title", "body", "state"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
+        "target": {"$ref": "#/$defs/target"},
         "op": {"const": "create"},
         "id": {"$ref": "tracker-item.schema.json#/$defs/text"},
         "title": {"$ref": "tracker-item.schema.json#/$defs/title"},

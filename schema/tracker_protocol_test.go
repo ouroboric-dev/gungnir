@@ -75,13 +75,48 @@ func TestValidateTrackerRequestAcceptsWhatTheGoTypeWrites(t *testing.T) {
 		{Version: 1, Op: gungnir.TrackerOpCreate, ID: "c1", Title: "T", Body: &body, State: "open", Labels: []string{"x"}, DependsOn: []string{"K-1"}, Type: "bug", Parent: "K-2"},
 		{Version: 1, Op: gungnir.TrackerOpCreate, ID: "c1", Title: "T", Body: &empty, State: "open"},
 	}
-	for _, r := range reqs {
-		data, err := json.Marshal(r)
-		if err != nil {
-			t.Fatal(err)
+	for _, target := range []*gungnir.TrackerTarget{nil, {Scope: "acme/shop", URL: "https://api.github.com"}} {
+		for _, r := range reqs {
+			r.Target = target
+			data, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ValidateTrackerRequest(data); err != nil {
+				t.Errorf("%s: %v", data, err)
+			}
 		}
-		if err := ValidateTrackerRequest(data); err != nil {
-			t.Errorf("%s: %v", data, err)
+	}
+}
+
+func TestValidateTrackerRequestAcceptsATarget(t *testing.T) {
+	targets := []string{
+		`{"scope":"acme/shop","url":"https://api.github.com"}`,
+		`{"scope":"acme/shop"}`,
+		`{"url":"https://api.github.com"}`,
+		`{}`,
+	}
+	for op, doc := range trackerRequests {
+		base := strings.Replace(doc, "VER", "1", 1)
+		for _, target := range targets {
+			withTarget := strings.TrimSuffix(base, "}") + `,"target":` + target + "}"
+			if err := ValidateTrackerRequest([]byte(withTarget)); err != nil {
+				t.Errorf("%s: %s: %v", op, withTarget, err)
+			}
+		}
+	}
+	notURL := `{"version":1,"op":"describe","target":{"url":"not a url"}}`
+	if err := ValidateTrackerRequest([]byte(notURL)); err != nil {
+		t.Errorf("not a url: %v", err)
+	}
+}
+
+func TestValidateTrackerRequestRefusesABadTarget(t *testing.T) {
+	for _, x := range []string{`"acme/shop"`, `[]`, `null`, `{"scope":"acme/shop","token":"x"}`, `{"token_env":"X"}`,
+		`{"scope":1}`, `{"url":true}`, `{"scope":""}`, `{"url":""}`} {
+		doc := `{"version":1,"op":"get","key":"B-1","target":` + x + `}`
+		if err := ValidateTrackerRequest([]byte(doc)); !isValidation(err) {
+			t.Errorf("target %s: %v", x, err)
 		}
 	}
 }
