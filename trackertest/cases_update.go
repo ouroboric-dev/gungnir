@@ -7,8 +7,8 @@ import (
 	"github.com/ouroboric-dev/gungnir"
 )
 
-// canReport says why the adapter cannot do a part of report, or "" when it can.
-func canReport(e *env, what string, has func(gungnir.TrackerCan) bool) string {
+// canWrite says why the adapter cannot do a part of update or add, or "" when it can.
+func canWrite(e *env, what string, has func(gungnir.TrackerCan) bool) string {
 	if e.st.can == nil || !has(*e.st.can) {
 		return "the adapter does not say it can " + what
 	}
@@ -16,7 +16,7 @@ func canReport(e *env, what string, has func(gungnir.TrackerCan) bool) string {
 }
 
 func caseWriteRefused(ctx context.Context, e *env) outcome {
-	if r := canReport(e, "comment", func(c gungnir.TrackerCan) bool { return c.Comment }); r != "" {
+	if r := canWrite(e, "comment", func(c gungnir.TrackerCan) bool { return c.Comment }); r != "" {
 		return skip(r)
 	}
 	return e.withTracker(ctx, SeedRequest{Items: []SeedItem{readyItem}}, func(s Seeded) outcome {
@@ -38,21 +38,21 @@ func caseWriteRefused(ctx context.Context, e *env) outcome {
 			token = plan.Token
 		}
 		ans, err := runOne(ctx, e.cfg, e.st, token, gungnir.TrackerRequest{
-			Op: gungnir.TrackerOpReport, Target: target, Key: s.Keys[0],
+			Op: gungnir.TrackerOpUpdate, Target: target, Key: s.Keys[0],
 			ID: e.st.newID("write-refused"), Comment: "write refused",
 		})
 		if err != nil {
 			return fail("%v", err)
 		}
 		if ans.Error == nil {
-			return fail("report: the tracker refused the write but the answer reports no error")
+			return fail("update: the tracker refused the write but the answer reports no error")
 		}
 		return pass()
 	})
 }
 
-func caseMoveSkipped(ctx context.Context, e *env) outcome {
-	if r := canReport(e, "move", func(c gungnir.TrackerCan) bool { return c.Move }); r != "" {
+func caseUpdateMoved(ctx context.Context, e *env) outcome {
+	if r := canWrite(e, "move", func(c gungnir.TrackerCan) bool { return c.Move }); r != "" {
 		return skip(r)
 	}
 	items := []SeedItem{readyItem, {Title: "second item", Body: "body", Stage: gungnir.TrackerStageActive}}
@@ -65,9 +65,8 @@ func caseMoveSkipped(ctx context.Context, e *env) outcome {
 			return skip("the setup maps ready and active to the same state")
 		}
 		ans, err := runOne(ctx, e.cfg, e.st, s.Token, gungnir.TrackerRequest{
-			Op: gungnir.TrackerOpReport, Target: s.Target, Key: s.Keys[0],
-			ID: e.st.newID("move-skipped"), Comment: "move skipped",
-			Move: &gungnir.TrackerMove{To: b, Expected: b},
+			Op: gungnir.TrackerOpUpdate, Target: s.Target, Key: s.Keys[0],
+			ID: e.st.newID("update-moved"), State: b, Expected: b,
 		})
 		if err != nil {
 			return fail("%v", err)
@@ -75,11 +74,13 @@ func caseMoveSkipped(ctx context.Context, e *env) outcome {
 		switch {
 		case ans.Error == nil:
 			if in, ierr := e.cfg.Setup.Inspect(ctx, s.Keys[0]); ierr == nil && in.State != a {
-				return fail("report: the item moved from %s to %s though it was not in the expected state", a, in.State)
+				return fail("update: the item moved from %s to %s though it was not in the expected state", a, in.State)
 			}
-			return fail("report: want error kind %s, got no error", gungnir.TrackerErrorMoved)
+			return fail("update: want error kind %s, got no error", gungnir.TrackerErrorMoved)
 		case ans.Error.Kind != gungnir.TrackerErrorMoved:
-			return fail("report: want error kind %s, got %s", gungnir.TrackerErrorMoved, ans.Error.Kind)
+			return fail("update: want error kind %s, got %s", gungnir.TrackerErrorMoved, ans.Error.Kind)
+		case ans.Error.State != a:
+			return fail("update: error %s has state %s, want %s", gungnir.TrackerErrorMoved, ans.Error.State, a)
 		}
 		in, err := e.cfg.Setup.Inspect(ctx, s.Keys[0])
 		if errors.Is(err, ErrUnsupported) {
@@ -89,14 +90,14 @@ func caseMoveSkipped(ctx context.Context, e *env) outcome {
 			return fail("inspect %s: %v", s.Keys[0], err)
 		}
 		if in.State != a {
-			return fail("report: the item moved from %s to %s though it was not in the expected state", a, in.State)
+			return fail("update: the item moved from %s to %s though it was not in the expected state", a, in.State)
 		}
 		return pass()
 	})
 }
 
-func caseReportOnce(ctx context.Context, e *env) outcome {
-	if r := canReport(e, "comment", func(c gungnir.TrackerCan) bool { return c.Comment }); r != "" {
+func caseUpdateOnce(ctx context.Context, e *env) outcome {
+	if r := canWrite(e, "comment", func(c gungnir.TrackerCan) bool { return c.Comment }); r != "" {
 		return skip(r)
 	}
 	return e.withTracker(ctx, SeedRequest{Items: []SeedItem{readyItem}}, func(s Seeded) outcome {
@@ -107,10 +108,10 @@ func caseReportOnce(ctx context.Context, e *env) outcome {
 		if _, err := e.cfg.Setup.Inspect(ctx, key); errors.Is(err, ErrUnsupported) {
 			return skip("the setup cannot inspect the tracker (Inspect: " + ErrUnsupported.Error() + ")")
 		}
-		const text = "report once"
+		const text = "update once"
 		req := gungnir.TrackerRequest{
-			Op: gungnir.TrackerOpReport, Target: s.Target, Key: key,
-			ID: e.st.newID("report-once"), Comment: text,
+			Op: gungnir.TrackerOpUpdate, Target: s.Target, Key: key,
+			ID: e.st.newID("update-once"), Comment: text,
 		}
 		for range 2 {
 			ans, err := runOne(ctx, e.cfg, e.st, s.Token, req)
@@ -118,7 +119,7 @@ func caseReportOnce(ctx context.Context, e *env) outcome {
 				return fail("%v", err)
 			}
 			if ans.Error != nil {
-				return fail("report: %v", ans.Error)
+				return fail("update: %v", ans.Error)
 			}
 		}
 		in, err := e.cfg.Setup.Inspect(ctx, key)
@@ -132,7 +133,7 @@ func caseReportOnce(ctx context.Context, e *env) outcome {
 			}
 		}
 		if n != 1 {
-			return fail("report: the same id sent twice left %d comments on %s, want 1", n, key)
+			return fail("update: the same id sent twice left %d comments on %s, want 1", n, key)
 		}
 		return pass()
 	})

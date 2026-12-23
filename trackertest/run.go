@@ -120,7 +120,7 @@ func runOne(ctx context.Context, cfg Config, st *state, token string, req gungni
 	return ans, nil
 }
 
-// newID returns an id for a report, unique in this run.
+// newID returns an id for an update or an add, unique in this run.
 func (st *state) newID(caseName string) string {
 	st.seq++
 	return fmt.Sprintf("trackertest-%s-%d", caseName, st.seq)

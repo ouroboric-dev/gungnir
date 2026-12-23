@@ -159,7 +159,7 @@ func TestCheckSampleAdapterPasses(t *testing.T) {
 		}
 	}
 	want := []string{"describe", "required-fields", "list-pages",
-		"write-refused", "move-skipped", "report-once", "create-once",
+		"write-refused", "update-moved", "update-once", "add-once",
 		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable",
 		"credential-redirect", "hostile-body", "read-after-write", "credential-not-in-output", "abilities"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
@@ -173,9 +173,9 @@ func TestBrokenAdapterFailsItsCase(t *testing.T) {
 		{"required-fields", "required-fields", "title is empty"},
 		{"list-pages", "list-pages", "missing"},
 		{"write-refused", "write-refused", "no error"},
-		{"move-skipped", "move-skipped", "moved"},
-		{"report-once", "report-once", "report: the same id sent twice left 2 comments on ITEM-1, want 1"},
-		{"create-once", "create-once", `create: the same id sent twice made 2 items titled "trackertest create-once", want 1`},
+		{"update-moved", "update-moved", "moved"},
+		{"update-once", "update-once", "update: the same id sent twice left 2 comments on ITEM-1, want 1"},
+		{"add-once", "add-once", `add: the same id sent twice made 2 items titled "trackertest add-once", want 1`},
 		{"errors/not_found", "errors/not_found", "want error kind not_found, got unreachable"},
 		{"errors/credential_refused", "errors/credential_refused", "get: want error kind credential_refused, got invalid"},
 		{"errors/rate_limited", "errors/rate_limited", "get: want error kind rate_limited, got unreachable"},
@@ -184,7 +184,7 @@ func TestBrokenAdapterFailsItsCase(t *testing.T) {
 		{"hostile-body", "hostile-body", "offset"},
 		{"read-after-write", "read-after-write", "title"},
 		{"credential-not-in-output", "credential-not-in-output", "get: the credential appears in standard error"},
-		{"abilities", "abilities", "can.comment is claimed but report-once was failed"},
+		{"abilities", "abilities", "can.comment is claimed but update-once was failed"},
 	} {
 		t.Run(tc.brk, func(t *testing.T) {
 			c := caseOf(t, cfgFor(10*time.Second, "-break="+tc.brk), tc.caseName)
@@ -277,7 +277,7 @@ func TestUnsupportedSetupSkips(t *testing.T) {
 	cfg := cfgFor(10 * time.Second)
 	cfg.Setup = unsupportedSetup{&sampleSetup{}}
 	for name, reason := range map[string]string{
-		"report-once":               "the setup cannot inspect the tracker (Inspect: unsupported)",
+		"update-once":               "the setup cannot inspect the tracker (Inspect: unsupported)",
 		"write-refused":             "the setup cannot provoke a refused write (Fault: unsupported)",
 		"errors/credential_refused": "the setup cannot provoke a refused credential (Fault: unsupported)",
 		"errors/rate_limited":       "the setup cannot provoke a rate limit (Fault: unsupported)",
@@ -333,7 +333,7 @@ func TestAbilitiesNamesSkippedCase(t *testing.T) {
 	cfg := cfgFor(10 * time.Second)
 	cfg.Setup = unsupportedSetup{&sampleSetup{}}
 	c := caseOf(t, cfg, "abilities")
-	want := "can.comment is claimed but report-once was skipped: the setup cannot inspect the tracker (Inspect: unsupported)"
+	want := "can.comment is claimed but update-once was skipped: the setup cannot inspect the tracker (Inspect: unsupported)"
 	if c.Status != Failed || !strings.Contains(c.Reason, want) {
 		t.Fatalf("abilities = %+v, want failed with %q", c, want)
 	}

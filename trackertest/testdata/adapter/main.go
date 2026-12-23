@@ -77,10 +77,10 @@ func main() {
 		}
 	case gungnir.TrackerOpGet, gungnir.TrackerOpList:
 		ans = readOp(req, *brk)
-	case gungnir.TrackerOpReport:
-		ans = reportOp(req, *brk)
-	case gungnir.TrackerOpCreate:
-		ans = createOp(req, *brk)
+	case gungnir.TrackerOpUpdate:
+		ans = updateOp(req, *brk)
+	case gungnir.TrackerOpAdd:
+		ans = addOp(req, *brk)
 	default:
 		ans = gungnir.TrackerAnswer{Version: 1, Op: req.Op, Error: &gungnir.TrackerError{
 			Kind: gungnir.TrackerErrorUnsupported, Message: "not supported",
@@ -164,14 +164,14 @@ func readOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Items: items}
 }
 
-// createOp posts the request's id, title, body and state and answers the item.
-func createOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+// addOp posts the request's id, title, body and state and answers the item.
+func addOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	if req.Target == nil || req.Target.URL == "" {
 		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
 	}
 	token := os.Getenv("YGG_TRACKER_TOKEN")
 	id := req.ID
-	if brk == "create-once" {
+	if brk == "add-once" {
 		id = strconv.FormatInt(rand.Int64(), 36)
 	}
 	body := ""
@@ -197,32 +197,38 @@ func createOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Item: &it}
 }
 
-// reportOp posts the comment with the request's id and then, when asked, the move.
-func reportOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+// updateOp posts the move when the request has a state and then the comment with the request's id when it has one.
+func updateOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	if req.Target == nil || req.Target.URL == "" {
 		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
+	}
+	if req.Title != "" || req.Body != nil {
+		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "not supported")
 	}
 	base := req.Target.URL + "/items/" + url.PathEscape(req.Key)
 	token := os.Getenv("YGG_TRACKER_TOKEN")
 	id := req.ID
-	if brk == "report-once" {
+	if brk == "update-once" {
 		id = strconv.FormatInt(rand.Int64(), 36)
 	}
 	if brk == "abilities" {
 		return gungnir.TrackerAnswer{Version: 1, Op: req.Op} // claims the comment, posts nothing
 	}
-	err := send(base+"/comments", token, map[string]string{"id": id, "text": req.Comment}, nil)
-	if err == nil && req.Move != nil {
-		expected := req.Move.Expected
-		if brk == "move-skipped" {
+	var err error
+	if req.State != "" {
+		expected := req.Expected
+		if brk == "update-moved" {
 			var w wireItem
 			if err = fetch(base, token, &w); err == nil {
 				expected = w.State
 			}
 		}
 		if err == nil {
-			err = send(base+"/move", token, map[string]string{"to": req.Move.To, "expected": expected}, nil)
+			err = send(base+"/move", token, map[string]string{"to": req.State, "expected": expected}, nil)
 		}
+	}
+	if err == nil && req.Comment != "" {
+		err = send(base+"/comments", token, map[string]string{"id": id, "text": req.Comment}, nil)
 	}
 	if brk == "write-refused" {
 		err = nil

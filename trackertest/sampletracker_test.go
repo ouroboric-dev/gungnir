@@ -202,7 +202,7 @@ func (t *sampleTracker) handleMove(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if it.State != in.Expected {
+	if in.Expected != "" && it.State != in.Expected {
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(map[string]string{"state": it.State})
 		return
