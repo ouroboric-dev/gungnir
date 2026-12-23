@@ -40,6 +40,10 @@ const (
 	SourceScenarioSteps = "scenario_steps" // the step patterns file of the web leaf's realm (pack.yaml scenarios.steps), for the scenarios step: an agent whose output is ygg.scenarios/v1
 )
 
+// SourceResources is the files an operator gives a run (page briefs, reference documents, the company's rules); every
+// agent node, loop and reviewer may read it wherever it stands.
+const SourceResources = "resources"
+
 // SourceProject is a copy of the project's committed files, which Odin puts in inputs/project/ of a scratch agent's
 // workspace (change graph spec §3.3).
 const SourceProject = "project"
@@ -55,7 +59,7 @@ var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults,
 func BuiltinSources() []string {
 	return []string{SourceBrief, SourceDecisions, SourceTask, SourceChange, SourceOpenFindings, SourceCheckResults,
 		SourceRejection, SourceRefusal, SourceRecord, SourceDate, SourceDesignInput, SourceEarlierUI, SourceScreens,
-		SourceRealmRules, SourceAPIContract, SourceScenarios, SourceScenarioSteps, SourceProject}
+		SourceRealmRules, SourceAPIContract, SourceScenarios, SourceScenarioSteps, SourceResources, SourceProject}
 }
 
 // CheckTypes checks that the graph's joins type-check: every agent node, every loop (its implementer) and every
