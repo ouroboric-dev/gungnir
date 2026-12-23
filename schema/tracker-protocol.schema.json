@@ -202,7 +202,8 @@
       "properties": {
         "version": {"$ref": "#/$defs/version"},
         "op": {"const": "list"},
-        "items": {"type": "array", "items": {"$ref": "#/$defs/item"}}
+        "items": {"type": "array", "items": {"$ref": "#/$defs/item"}},
+        "left_out": {"type": "integer", "minimum": 0}
       }
     },
     "answer-add": {
