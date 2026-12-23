@@ -459,6 +459,7 @@ func TestValidateTrackerRequestAcceptsUnnamedFields(t *testing.T) {
 		`{"version":1,"op":"describe","key":"B-1"}`,
 		`{"version":1,"op":"add","id":"a1","title":"T","body":"","state":"open","stage":"ready"}`,
 		`{"version":1,"op":"delete","key":"K-1","state":"done"}`,
+		`{"version":1,"op":"update","key":"K-1","state":"done","move":{"to":"done","expected":"open"}}`,
 	} {
 		if err := ValidateTrackerRequest([]byte(doc)); err != nil {
 			t.Errorf("%s: %v", doc, err)
