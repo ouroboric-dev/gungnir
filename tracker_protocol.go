@@ -85,6 +85,11 @@ type TrackerCan struct {
 }
 
 // TrackerRequest is a request to a tracker adapter; each operation names its own fields.
+// Every operation may carry mapped_states: every state word of every stage of the project's stage map, each once.
+// It only tells the adapter which words are states, so that the adapter can tell a state from another word of the
+// tracker, such as a GitHub label. It never says which stage a word belongs to: ygg alone applies the map.
+// An adapter ignores a request field that it does not know. A future request field that an adapter must not
+// ignore needs a new protocol version; it is never added to version 1.
 type TrackerRequest struct {
 	Version   int       `json:"version"`
 	Op        TrackerOp `json:"op"`
@@ -101,7 +106,8 @@ type TrackerRequest struct {
 	Type      string    `json:"type,omitempty"`
 	Parent    string    `json:"parent,omitempty"`
 
-	Target *TrackerTarget `json:"target,omitempty"` // every operation, optional
+	MappedStates []string       `json:"mapped_states,omitempty"` // every operation, optional
+	Target       *TrackerTarget `json:"target,omitempty"`        // every operation, optional
 }
 
 // TrackerAnswer is a tracker adapter's answer; each operation names its own fields.

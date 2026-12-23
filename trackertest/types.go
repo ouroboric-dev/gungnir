@@ -11,7 +11,7 @@ import (
 // TokenEnv is the environment variable that holds the tracker credential for the adapter.
 const TokenEnv = gungnir.TrackerTokenEnv
 
-// ErrUnsupported is what Inspect, Fault and Cleanup of a Setup return when the tracker cannot do it.
+// ErrUnsupported is what Inspect, Fault, Cleanup and Label of a Setup return when the tracker cannot do it.
 var ErrUnsupported = errors.New("unsupported")
 
 // Config says which adapter program to test and how.
@@ -29,11 +29,24 @@ type Config struct {
 // When SeedRequest.ManyPages is true the setup adds items in the state of the first item asked for until a list
 // of that state needs at least three pages. A fault holds until Cleanup. After an item is deleted, Inspect of its
 // key returns an error that is not ErrUnsupported.
+//
+// Seed has to manage every one of the six stages (triage, ready, active, review, done and dropped), because the
+// describe case seeds one item of each, and the suite sends every state word Seed returned, each once, as
+// mapped_states on every request. This asks it of the suite's setup only: a real project may leave a stage out
+// of its map.
 type Setup interface {
 	Seed(ctx context.Context, req SeedRequest) (Seeded, error)
 	Inspect(ctx context.Context, key string) (Inspection, error)
 	Fault(ctx context.Context, kind FaultKind) (FaultPlan, error)
 	Cleanup(ctx context.Context) error
+}
+
+// LabelSetup is a Setup that can also put a word on an item that is not a state. A Setup may implement it; the case
+// unmapped-label is skipped when it does not.
+type LabelSetup interface {
+	// Label puts word on the item key as a label (or the tracker's like word) that is not a state, until Cleanup.
+	// It may return ErrUnsupported.
+	Label(ctx context.Context, key string, word string) error
 }
 
 // SeedRequest asks a Setup for items.

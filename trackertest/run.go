@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"time"
 
 	"github.com/ouroboric-dev/gungnir"
@@ -35,6 +36,8 @@ type state struct {
 	can   *gungnir.TrackerCan
 	seq   int // the ids handed out by newID
 
+	mapped []string // every distinct state word Seed returned so far, in the order first seen
+
 	results map[string]CaseResult // the outcome of each case run so far
 }
 
@@ -53,6 +56,7 @@ func (p *protocolError) Unwrap() error { return p.err }
 func runOne(ctx context.Context, cfg Config, st *state, token string, req gungnir.TrackerRequest) (gungnir.TrackerAnswer, error) {
 	var zero gungnir.TrackerAnswer
 	req.Version = gungnir.TrackerProtocolVersion
+	req.MappedStates = slices.Clone(st.mapped)
 	in, err := json.Marshal(req)
 	if err != nil {
 		return zero, fmt.Errorf("%s: request: %w", req.Op, err)
@@ -124,4 +128,13 @@ func runOne(ctx context.Context, cfg Config, st *state, token string, req gungni
 func (st *state) newID(caseName string) string {
 	st.seq++
 	return fmt.Sprintf("trackertest-%s-%d", caseName, st.seq)
+}
+
+// addMapped holds each word not held yet; an empty word is not held.
+func (st *state) addMapped(words []string) {
+	for _, w := range words {
+		if w != "" && !slices.Contains(st.mapped, w) {
+			st.mapped = append(st.mapped, w)
+		}
+	}
 }

@@ -44,6 +44,8 @@ func main() {
 	answer := flag.String("answer", "", "none, garbage, schema, hang or env")
 	deny := flag.String("deny", "", "an ability to claim false and refuse: comment, edit, state, add or delete")
 	denyBroken := flag.String("deny-broken", "", "an ability to claim false and still do")
+	record := flag.String("record", "", "a file to append each request to as one line")
+	own := flag.Bool("own-request", false, "decode the request into a type without mapped_states")
 	flag.Parse()
 	abilities := []string{"comment", "edit", "state", "add", "delete"}
 	for _, v := range []string{*deny, *denyBroken} {
@@ -55,8 +57,39 @@ func main() {
 	denied = *deny
 	brokenRedirect = *brk == "credential-redirect"
 
+	in, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bad request:", err)
+		os.Exit(1)
+	}
+	if *record != "" {
+		f, err := os.OpenFile(*record, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "record:", err)
+			os.Exit(1)
+		}
+		_, err = f.Write(append(bytes.TrimSpace(in), '\n'))
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "record:", err)
+			os.Exit(1)
+		}
+	}
 	var req gungnir.TrackerRequest
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+	if *own {
+		var o ownRequest
+		if err := json.Unmarshal(in, &o); err != nil {
+			fmt.Fprintln(os.Stderr, "bad request:", err)
+			os.Exit(1)
+		}
+		req = gungnir.TrackerRequest{
+			Version: o.Version, Op: o.Op, Key: o.Key, States: o.States, ID: o.ID, Comment: o.Comment,
+			Title: o.Title, Body: o.Body, State: o.State, Expected: o.Expected, Labels: o.Labels,
+			DependsOn: o.DependsOn, Type: o.Type, Parent: o.Parent, Target: o.Target,
+		}
+	} else if err := json.NewDecoder(bytes.NewReader(in)).Decode(&req); err != nil {
 		fmt.Fprintln(os.Stderr, "bad request:", err)
 		os.Exit(1)
 	}
@@ -120,6 +153,26 @@ func main() {
 	if err := json.NewEncoder(os.Stdout).Encode(ans); err != nil {
 		os.Exit(1)
 	}
+}
+
+// ownRequest is a request type of an adapter that does not know mapped_states: every field of
+// gungnir.TrackerRequest but that one, with the same tags.
+type ownRequest struct {
+	Version   int                    `json:"version"`
+	Op        gungnir.TrackerOp      `json:"op"`
+	Key       string                 `json:"key,omitempty"`
+	States    []string               `json:"states,omitempty"`
+	ID        string                 `json:"id,omitempty"`
+	Comment   string                 `json:"comment,omitempty"`
+	Title     string                 `json:"title,omitempty"`
+	Body      *string                `json:"body,omitempty"`
+	State     string                 `json:"state,omitempty"`
+	Expected  string                 `json:"expected,omitempty"`
+	Labels    []string               `json:"labels,omitempty"`
+	DependsOn []string               `json:"depends_on,omitempty"`
+	Type      string                 `json:"type,omitempty"`
+	Parent    string                 `json:"parent,omitempty"`
+	Target    *gungnir.TrackerTarget `json:"target,omitempty"`
 }
 
 func envNames() string {

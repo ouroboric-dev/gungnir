@@ -161,3 +161,19 @@ func TestTrackerTokenEnv(t *testing.T) {
 		t.Fatalf("TrackerTokenEnv = %q", TrackerTokenEnv)
 	}
 }
+
+func TestTrackerRequestWritesMappedStates(t *testing.T) {
+	req := TrackerRequest{Version: 1, Op: TrackerOpDescribe, MappedStates: []string{"open", "ygg:ready"}}
+	data, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"version":1,"op":"describe","mapped_states":["open","ygg:ready"]}`
+	if string(data) != want {
+		t.Fatalf("wrote %s, want %s", data, want)
+	}
+	var back TrackerRequest
+	if err := decodeStrict(want, &back); err != nil || !reflect.DeepEqual(back, req) {
+		t.Errorf("decoded %+v, %v", back, err)
+	}
+}
