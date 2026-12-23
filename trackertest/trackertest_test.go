@@ -425,3 +425,62 @@ func TestAbilitiesFailsWhenUnknownStateFailed(t *testing.T) {
 		t.Fatalf("abilities = %+v, want failed with %q", c, want)
 	}
 }
+
+func TestDeniedAbilityAnswersUnsupported(t *testing.T) {
+	for _, tc := range []struct{ ability, caseName string }{
+		{"comment", "update-once"}, {"edit", "update-edit"}, {"state", "update-moved"}, {"add", "add-once"}, {"delete", "delete"},
+	} {
+		t.Run(tc.ability, func(t *testing.T) {
+			c := caseOf(t, cfgFor(10*time.Second, "-deny="+tc.ability), tc.caseName)
+			if c.Status != Passed {
+				t.Fatalf("%s = %+v, want passed", tc.caseName, c)
+			}
+		})
+	}
+}
+
+func TestDeniedAbilityBrokenFails(t *testing.T) {
+	for _, tc := range []struct{ ability, caseName string }{
+		{"comment", "update-once"}, {"edit", "update-edit"}, {"state", "update-moved"}, {"add", "add-once"}, {"delete", "delete"},
+	} {
+		t.Run(tc.ability, func(t *testing.T) {
+			c := caseOf(t, cfgFor(10*time.Second, "-deny-broken="+tc.ability), tc.caseName)
+			if c.Status != Failed || !strings.Contains(c.Reason, "unsupported") || !strings.Contains(c.Reason, "can."+tc.ability) {
+				t.Fatalf("%s = %+v, want failed naming unsupported and can.%s", tc.caseName, c, tc.ability)
+			}
+		})
+	}
+}
+
+func TestDeniedAbilitySkipsDependentCases(t *testing.T) {
+	for ability, names := range map[string][]string{
+		"comment": {"write-refused"},
+		"state":   {"errors/unknown_state", "errors/transition_refused"},
+		"add":     {"hostile-body", "read-after-write"},
+	} {
+		for _, name := range names {
+			t.Run(ability+"/"+name, func(t *testing.T) {
+				c := caseOf(t, cfgFor(10*time.Second, "-deny="+ability), name)
+				if c.Status != Skipped {
+					t.Fatalf("%s = %+v, want skipped", name, c)
+				}
+			})
+		}
+	}
+}
+
+func TestDescribeFailedSkipsAbilityCases(t *testing.T) {
+	for _, name := range []string{"update-once", "update-edit", "update-moved", "add-once", "delete"} {
+		c := caseOf(t, cfgFor(10*time.Second, "-break=describe"), name)
+		if c.Status != Skipped || c.Reason != "describe failed" {
+			t.Errorf("%s = %+v, want skipped with describe failed", name, c)
+		}
+	}
+}
+
+func TestUnknownDenyAbilityExits(t *testing.T) {
+	out, err := exec.Command(adapterPath, "-deny=fly").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "fly") {
+		t.Fatalf("err = %v, out = %q", err, out)
+	}
+}

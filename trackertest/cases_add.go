@@ -54,6 +54,18 @@ func getReq(s Seeded, key string) gungnir.TrackerRequest {
 }
 
 func caseAddOnce(ctx context.Context, e *env) outcome {
+	if e.st.can == nil {
+		return skip("describe failed")
+	}
+	if !e.st.can.Add {
+		items := []SeedItem{{Title: "seed", Body: "body", Stage: gungnir.TrackerStageTriage}}
+		return checkRefused(ctx, e, "add", items, func(s Seeded) (refusal, bool) {
+			if len(s.States) == 0 {
+				return refusal{}, false
+			}
+			return refusal{req: addReq(s, e.st.newID("add-once"), "trackertest add-once", "made by trackertest", s.States[0])}, true
+		})
+	}
 	if r := canAdd(e); r != "" {
 		return skip(r)
 	}

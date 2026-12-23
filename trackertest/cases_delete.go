@@ -10,6 +10,17 @@ import (
 // caseDelete wants a deleted item gone, and the other items kept; an adapter that answers unsupported must have
 // removed nothing.
 func caseDelete(ctx context.Context, e *env) outcome {
+	if e.st.can == nil {
+		return skip("describe failed")
+	}
+	if !e.st.can.Delete {
+		return checkRefused(ctx, e, "delete", []SeedItem{readyItem}, func(s Seeded) (refusal, bool) {
+			if len(s.Keys) == 0 {
+				return refusal{}, false
+			}
+			return refusal{gungnir.TrackerRequest{Op: gungnir.TrackerOpDelete, Target: s.Target, Key: s.Keys[0]}, s.Keys[0]}, true
+		})
+	}
 	if r := canWrite(e, "delete", func(c gungnir.TrackerCan) bool { return c.Delete }); r != "" {
 		return skip(r)
 	}
