@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -59,49 +60,73 @@ type Pack struct {
 
 // Standalone returns the pack as a standalone leaf sees it: the pack itself when its leaf has no standalone block,
 // else a copy that takes the block's template, needs, settings, make and check ladder, and the block's commands over
-// the pack's checks. Where the block names no make or ladder, those of leaf stand. The copy shares no slice and no map
-// with the pack, and the pack is not changed.
+// the pack's checks. Where the block names no make or ladder, those of leaf stand. The copy shares no map, slice or
+// pointer with the pack, and the pack is not changed.
 func (p *Pack) Standalone() *Pack {
 	if p.Leaf == nil || p.Leaf.Standalone == nil {
 		return p
 	}
-	s := p.Leaf.Standalone
-	v := *p
-	v.Needs = slices.Clone(s.Needs)
-	v.Settings = maps.Clone(s.Settings)
+	v := deepCopy(p)
+	r := v.Leaf
+	s := r.Standalone
+	r.Standalone = nil
+	v.Needs = s.Needs
+	v.Settings = s.Settings
 	if v.Settings == nil {
 		v.Settings = map[string]PackSetting{}
 	}
-	v.Checks = make(map[string][]string, len(p.Checks)+len(s.Commands))
-	for name, c := range p.Checks {
-		v.Checks[name] = slices.Clone(c)
+	if v.Checks == nil {
+		v.Checks = make(map[string][]string, len(s.Commands))
 	}
-	for name, c := range s.Commands {
-		v.Checks[name] = slices.Clone(c)
-	}
-	r := *p.Leaf
+	maps.Copy(v.Checks, s.Commands)
 	r.Template = s.Template
-	r.FirstCommit = slices.Clone(p.Leaf.FirstCommit)
-	r.Make = cloneMake(p.Leaf.Make)
 	if s.Make != nil {
-		r.Make = cloneMake(s.Make)
+		r.Make = s.Make
 	}
-	r.Checks = slices.Clone(p.Leaf.Checks)
 	if len(s.Checks) > 0 {
-		r.Checks = slices.Clone(s.Checks)
+		r.Checks = s.Checks
 	}
-	r.Standalone = nil
-	v.Leaf = &r
-	return &v
+	return v
 }
 
-// cloneMake returns a copy of m, nil for nil.
-func cloneMake(m *PackMake) *PackMake {
-	if m == nil {
-		return nil
+// deepCopy returns a copy of v that shares no map, slice or pointer with it, whatever fields v gains. v's structs
+// have exported fields only, and hold no cycle.
+func deepCopy[T any](v T) T {
+	out := reflect.New(reflect.TypeFor[T]()).Elem()
+	copyInto(out, reflect.ValueOf(v))
+	return out.Interface().(T)
+}
+
+func copyInto(dst, src reflect.Value) {
+	switch src.Kind() {
+	case reflect.Pointer:
+		if !src.IsNil() {
+			dst.Set(reflect.New(src.Type().Elem()))
+			copyInto(dst.Elem(), src.Elem())
+		}
+	case reflect.Struct:
+		for i := range src.NumField() {
+			copyInto(dst.Field(i), src.Field(i))
+		}
+	case reflect.Slice:
+		if !src.IsNil() {
+			dst.Set(reflect.MakeSlice(src.Type(), src.Len(), src.Len()))
+			for i := range src.Len() {
+				copyInto(dst.Index(i), src.Index(i))
+			}
+		}
+	case reflect.Map:
+		if !src.IsNil() {
+			dst.Set(reflect.MakeMapWithSize(src.Type(), src.Len()))
+			for it := src.MapRange(); it.Next(); {
+				val := reflect.New(src.Type().Elem()).Elem()
+				copyInto(val, it.Value())
+				dst.SetMapIndex(it.Key(), val)
+			}
+		}
+	default:
+		dst.Set(src)
 	}
-	c := *m
-	return &c
 }
 
 // SettingForm is which of the four forms a PackSetting takes.
@@ -400,10 +425,12 @@ func (p *Pack) checkStandalone(file, dir string) error {
 	if r.Contract != "" {
 		return fmt.Errorf("%s: leaf.standalone cannot go with leaf.contract: a leaf whose contract others copy cannot be standalone", file)
 	}
-	if !filepath.IsLocal(s.Template) {
-		return fmt.Errorf("%s: leaf.standalone.template %q must be a directory inside the realm", file, s.Template)
+	ok := filepath.IsLocal(s.Template)
+	if ok {
+		st, err := os.Stat(filepath.Join(dir, s.Template))
+		ok = err == nil && st.IsDir()
 	}
-	if st, err := os.Stat(filepath.Join(dir, s.Template)); err != nil || !st.IsDir() {
+	if !ok {
 		return fmt.Errorf("%s: leaf.standalone.template %q must be a directory inside the realm", file, s.Template)
 	}
 	for _, f := range r.FirstCommit {
