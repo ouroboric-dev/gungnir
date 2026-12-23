@@ -11,7 +11,7 @@ import (
 // TokenEnv is the environment variable that holds the tracker credential for the adapter.
 const TokenEnv = gungnir.TrackerTokenEnv
 
-// ErrUnsupported is what Inspect, Fault and Cleanup of a Setup return when the tracker cannot do it.
+// ErrUnsupported is what Inspect, Fault, Cleanup and Label of a Setup return when the tracker cannot do it.
 var ErrUnsupported = errors.New("unsupported")
 
 // Config says which adapter program to test and how.
@@ -39,6 +39,14 @@ type Setup interface {
 	Inspect(ctx context.Context, key string) (Inspection, error)
 	Fault(ctx context.Context, kind FaultKind) (FaultPlan, error)
 	Cleanup(ctx context.Context) error
+}
+
+// LabelSetup is a Setup that can also put a word on an item that is not a state. A Setup may implement it; the case
+// unmapped-label is skipped when it does not.
+type LabelSetup interface {
+	// Label puts word on the item key as a label (or the tracker's like word) that is not a state, until Cleanup.
+	// It may return ErrUnsupported.
+	Label(ctx context.Context, key string, word string) error
 }
 
 // SeedRequest asks a Setup for items.

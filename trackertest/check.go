@@ -50,6 +50,7 @@ var cases = []testCase{
 	{"credential-redirect", caseCredentialRedirect},
 	{"hostile-body", caseHostileBody},
 	{"read-after-write", caseReadAfterWrite},
+	{"unmapped-label", caseUnmappedLabel},
 	{"credential-not-in-output", caseCredentialNotInOutput},
 	{"abilities", caseAbilities},
 }

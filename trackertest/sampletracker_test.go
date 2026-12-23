@@ -30,6 +30,7 @@ type sampleItem struct {
 	Body     string   `json:"body"`
 	State    string   `json:"state"`
 	Comments []string `json:"comments"`
+	Labels   []string `json:"labels,omitempty"`
 	ids      map[string]bool
 }
 
@@ -316,4 +317,16 @@ func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// label puts word on the item of key as a label; the state does not change. It is false when no item has the key.
+func (t *sampleTracker) label(key, word string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	it := t.find(key)
+	if it == nil {
+		return false
+	}
+	it.Labels = append(it.Labels, word)
+	return true
 }

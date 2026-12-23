@@ -133,7 +133,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   from a `go test`; `Check` returns the `Report`. The cases are describe, required-fields, list-pages, write-refused,
   update-moved, update-once, update-edit, add-once, delete, errors/not_found, errors/credential_refused,
   errors/rate_limited, errors/unreachable, errors/unknown_state, errors/transition_refused, credential-redirect,
-  hostile-body, read-after-write, credential-not-in-output and abilities. `Inspect` returns an item's state, comments,
+  hostile-body, read-after-write, unmapped-label, credential-not-in-output and abilities. Every request the suite sends carries `mapped_states`: each state word the setup returned in `Seeded.States` during the run, once; the describe case seeds one item of each stage. A setup may also implement `LabelSetup` (`Label`, which may answer `ErrUnsupported`) to put a word that is not a state on an item; without it, `unmapped-label` is `Skipped`. `Inspect` returns an item's state, comments,
   title and body, and `Fault` can also provoke a refused transition (`FaultTransitionRefused`). A
   case ends `Passed`, `Failed` with its reason, or `Skipped` with its reason, and never `Passed` when the setup cannot
   provoke it. An answer that is missing, does not parse or does not match the protocol fails its case.

@@ -111,6 +111,16 @@ func (s *sampleSetup) Cleanup(context.Context) error {
 	return nil
 }
 
+func (s *sampleSetup) Label(_ context.Context, key, word string) error {
+	if s.tr == nil {
+		return errors.New("no tracker seeded")
+	}
+	if !s.tr.label(key, word) {
+		return fmt.Errorf("no item %s", key)
+	}
+	return nil
+}
+
 func cfgFor(timeout time.Duration, args ...string) Config {
 	return Config{Program: adapterPath, Args: args, Setup: &sampleSetup{}, Timeout: timeout}
 }
@@ -167,7 +177,7 @@ func TestCheckSampleAdapterPasses(t *testing.T) {
 	want := []string{"describe", "required-fields", "list-pages",
 		"write-refused", "update-moved", "update-once", "update-edit", "add-once", "delete",
 		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable", "errors/unknown_state", "errors/transition_refused",
-		"credential-redirect", "hostile-body", "read-after-write", "credential-not-in-output", "abilities"}
+		"credential-redirect", "hostile-body", "read-after-write", "unmapped-label", "credential-not-in-output", "abilities"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("cases %v, want %v", names, want)
 	}
@@ -314,8 +324,8 @@ func TestRunNamesSubtests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Cases) != 20 || len(got.Cases) != len(want.Cases) {
-		t.Fatalf("Run reported %d cases, Check %d, want 20", len(got.Cases), len(want.Cases))
+	if len(got.Cases) != 21 || len(got.Cases) != len(want.Cases) {
+		t.Fatalf("Run reported %d cases, Check %d, want 21", len(got.Cases), len(want.Cases))
 	}
 	for i, c := range got.Cases {
 		if c.Name != want.Cases[i].Name || c.Status != want.Cases[i].Status {
@@ -553,5 +563,93 @@ func TestAdapterThatDoesNotKnowMappedStates(t *testing.T) {
 		if !found {
 			t.Errorf("no case %s", name)
 		}
+	}
+}
+
+// plainSetup forwards only the four methods of Setup, so it is no LabelSetup.
+type plainSetup struct{ inner *sampleSetup }
+
+func (p plainSetup) Seed(ctx context.Context, req SeedRequest) (Seeded, error) {
+	return p.inner.Seed(ctx, req)
+}
+
+func (p plainSetup) Inspect(ctx context.Context, key string) (Inspection, error) {
+	return p.inner.Inspect(ctx, key)
+}
+
+func (p plainSetup) Fault(ctx context.Context, kind FaultKind) (FaultPlan, error) {
+	return p.inner.Fault(ctx, kind)
+}
+
+func (p plainSetup) Cleanup(ctx context.Context) error { return p.inner.Cleanup(ctx) }
+
+// labelFuncSetup is a sample setup whose Label is replaced.
+type labelFuncSetup struct {
+	*sampleSetup
+	label func(s *sampleSetup, key, word string) error
+}
+
+func (l labelFuncSetup) Label(_ context.Context, key, word string) error {
+	return l.label(l.sampleSetup, key, word)
+}
+
+func TestUnmappedLabel(t *testing.T) {
+	t.Run("passes", func(t *testing.T) {
+		if c := caseOf(t, cfgFor(10*time.Second), "unmapped-label"); c.Status != Passed {
+			t.Fatalf("unmapped-label = %+v", c)
+		}
+	})
+	t.Run("no LabelSetup", func(t *testing.T) {
+		base, err := Check(context.Background(), cfgFor(10*time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := cfgFor(10 * time.Second)
+		cfg.Setup = plainSetup{&sampleSetup{}}
+		rep, err := Check(context.Background(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]CaseResult{}
+		for _, c := range rep.Cases {
+			got[c.Name] = c
+		}
+		c, ok := got["unmapped-label"]
+		if !ok || c.Status != Skipped || !strings.Contains(c.Reason, "LabelSetup") {
+			t.Fatalf("unmapped-label = %+v", c)
+		}
+		for _, b := range base.Cases {
+			if b.Status == Passed && got[b.Name].Status == Failed {
+				t.Errorf("%s = %+v", b.Name, got[b.Name])
+			}
+		}
+	})
+	for _, tc := range []struct {
+		name   string
+		label  func(s *sampleSetup, key, word string) error
+		status Status
+		prefix string
+	}{
+		{"unsupported", func(*sampleSetup, string, string) error { return fmt.Errorf("x: %w", ErrUnsupported) }, Skipped, ""},
+		{"label error", func(*sampleSetup, string, string) error { return errors.New("boom") }, Failed, "label:"},
+		{"wrong state", func(s *sampleSetup, key, word string) error {
+			s.tr.mu.Lock()
+			defer s.tr.mu.Unlock()
+			it := s.tr.find(key)
+			if it == nil {
+				return errors.New("no item")
+			}
+			it.State = word
+			return nil
+		}, Failed, "get:"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := cfgFor(10 * time.Second)
+			cfg.Setup = labelFuncSetup{&sampleSetup{}, tc.label}
+			c := caseOf(t, cfg, "unmapped-label")
+			if c.Status != tc.status || !strings.HasPrefix(c.Reason, tc.prefix) {
+				t.Fatalf("unmapped-label = %+v", c)
+			}
+		})
 	}
 }
