@@ -123,3 +123,65 @@ func TestPackStandaloneTemplateNeedNotHoldTheContractCopy(t *testing.T) {
 		t.Errorf("LoadPack() = %v", err)
 	}
 }
+
+// standaloneWith is standalonePack with its standalone block's lines after the template replaced by body, and the
+// top-level checks and leaf lines extended by extraChecks and extraLeaf.
+func standaloneWith(body, extraChecks, extraLeaf string, top ...string) string {
+	y := standalonePack[:strings.Index(standalonePack, "    settings:")] + body
+	y = strings.Replace(y, "checks:\n  lint: [go, vet, ./...]\n", "checks:\n  lint: [go, vet, ./...]\n"+extraChecks, 1)
+	y = strings.Replace(y, "  standalone:\n", extraLeaf+"  standalone:\n", 1)
+	if len(top) > 0 {
+		y = strings.Replace(y, "leaf:\n", top[0]+"leaf:\n", 1)
+	}
+	return y
+}
+
+func TestPackStandaloneShapeRefused(t *testing.T) {
+	cases := map[string]struct {
+		pack  string
+		words []string
+	}{
+		"an unknown need": {standaloneWith("    needs: [redis]\n", "", ""), []string{"redis", "leaf.standalone.needs", "s3"}},
+		"a need twice":    {standaloneWith("    needs: [s3, s3]\n", "", ""), []string{"s3", "twice"}},
+		"a setting's need not in standalone needs": {standaloneWith("    settings: {S3_BUCKET: {need: s3, format: \"{host}\"}}\n", "", "", "needs: [s3]\n"), []string{"settings", "S3_BUCKET", "s3"}},
+		"a consumes setting":                       {standaloneWith("    settings: {API: {consumes: api, format: \"{host}\"}}\n", "", ""), []string{"API", "consumes no leaf"}},
+		"a path placeholder":                       {standaloneWith("    needs: [s3]\n    settings: {S3_BUCKET: {need: s3, format: \"{path}\"}}\n", "", ""), []string{"S3_BUCKET", "{path}"}},
+		"a multi-line lint":                        {standaloneWith("    make: {lint: \"a\\nb\", test: t}\n", "", ""), []string{"leaf.standalone.make.lint", "one command line"}},
+		"a multi-line test":                        {standaloneWith("    make: {lint: l, test: \"t\\nu\"}\n", "", ""), []string{"leaf.standalone.make.test", "one command line"}},
+		"an undefined check":                       {standaloneWith("    checks: [nope]\n", "", ""), []string{"nope"}},
+		"a check twice":                            {standaloneWith("    checks: [lint, lint]\n", "", ""), []string{"lint", "twice"}},
+		"captures out":                             {standaloneWith("    checks: [lint]\n", "  shots: [x]\n", "  captures: shots\n"), []string{"captures", "shots"}},
+		"contract_copy out":                        {standaloneWith("    checks: [lint]\n", "  compare: [x]\n", "  contract_copy: {path: LICENSE, check: compare}\n"), []string{"contract_copy", "compare"}},
+		"renders in":                               {standaloneWith("    checks: [lint]\n", "", "  ui: true\n  renders: lint\n"), []string{"renders", "lint"}},
+	}
+	for name, c := range cases {
+		dir := standaloneRealm(t, c.pack)
+		_, err := LoadPack(dir)
+		if err == nil {
+			t.Errorf("%s: LoadPack() = nil error", name)
+			continue
+		}
+		for _, w := range c.words {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: error %q lacks %q", name, err, w)
+			}
+		}
+	}
+}
+
+func TestPackStandaloneShapeLoads(t *testing.T) {
+	cases := map[string]string{
+		"a need with no top-level needs":  standaloneWith("    needs: [s3]\n", "", ""),
+		"a ladder check only in commands": standaloneWith("    checks: [lint, prerender]\n    commands: {prerender: [x]}\n", "", ""),
+		"an unused command":               standaloneWith("    checks: [lint]\n    commands: {spare: [x]}\n", "", ""),
+		"a ladder of the leaf":            standaloneWith("", "  shots: [x]\n", "  captures: lint\n"),
+		"a make":                          standaloneWith("    make: {lint: l, test: t}\n", "", ""),
+		"a need setting":                  standaloneWith("    needs: [s3]\n    settings: {S3_BUCKET: {need: s3, format: \"{host}\"}}\n", "", ""),
+		"renders outside the ladder":      standaloneWith("    checks: [lint]\n", "  draw: [x]\n", "  ui: true\n  renders: draw\n"),
+	}
+	for name, y := range cases {
+		if _, err := LoadPack(standaloneRealm(t, y)); err != nil {
+			t.Errorf("%s: LoadPack() = %v", name, err)
+		}
+	}
+}

@@ -363,6 +363,67 @@ func (p *Pack) checkStandalone(file, dir string) error {
 			return fmt.Errorf("%s: leaf.standalone.template: leaf.first_commit file %s/%s must be a regular file", file, s.Template, f)
 		}
 	}
+	return p.checkStandaloneShape(file)
+}
+
+// checkStandaloneShape checks what the standalone block holds beside its template: its needs, settings, make
+// commands and check ladder, and that the ladder fits the leaf's captures, contract copy and renders.
+func (p *Pack) checkStandaloneShape(file string) error {
+	r, s := p.Leaf, p.Leaf.Standalone
+	seenNeed := map[string]bool{}
+	for _, n := range s.Needs {
+		if !gungnir.ValidNeed(n) {
+			return fmt.Errorf("%s: leaf.standalone.needs names %q, which is not a need (%s)", file, n, needNames())
+		}
+		if seenNeed[n] {
+			return fmt.Errorf("%s: leaf.standalone.needs names %q twice", file, n)
+		}
+		seenNeed[n] = true
+	}
+	for _, name := range sortedKeys(s.Settings) {
+		st := s.Settings[name]
+		if err := st.check(file+": leaf.standalone", name); err != nil {
+			return err
+		}
+		if st.Consumes != "" {
+			return fmt.Errorf("%s: leaf.standalone.settings.%s has consumes: a standalone leaf consumes no leaf", file, name)
+		}
+		if st.Need != "" && !seenNeed[st.Need] {
+			return fmt.Errorf("%s: leaf.standalone.settings.%s names need %q, which is not in leaf.standalone.needs", file, name, st.Need)
+		}
+	}
+	if s.Make != nil {
+		for _, c := range []struct{ what, cmd string }{{"lint", s.Make.Lint}, {"test", s.Make.Test}} {
+			if !oneCommandLine.MatchString(c.cmd) {
+				return fmt.Errorf("%s: leaf.standalone.make.%s must be one command line", file, c.what)
+			}
+		}
+	}
+	seenCheck := map[string]bool{}
+	for _, c := range s.Checks {
+		_, inPack := p.Checks[c]
+		_, inCommands := s.Commands[c]
+		if !inPack && !inCommands {
+			return fmt.Errorf("%s: leaf.standalone.checks names %q, which neither the pack's checks nor leaf.standalone.commands define", file, c)
+		}
+		if seenCheck[c] {
+			return fmt.Errorf("%s: leaf.standalone.checks names %q twice", file, c)
+		}
+		seenCheck[c] = true
+	}
+	ladder := s.Checks
+	if len(ladder) == 0 {
+		ladder = r.Checks
+	}
+	if r.Captures != "" && !slices.Contains(ladder, r.Captures) {
+		return fmt.Errorf("%s: leaf.captures names %q, which is not in the standalone ladder", file, r.Captures)
+	}
+	if r.ContractCopy != nil && !slices.Contains(ladder, r.ContractCopy.Check) {
+		return fmt.Errorf("%s: leaf.contract_copy.check names %q, which is not in the standalone ladder", file, r.ContractCopy.Check)
+	}
+	if r.Renders != "" && slices.Contains(ladder, r.Renders) {
+		return fmt.Errorf("%s: leaf.renders names %q, which is in the standalone ladder: the check that draws prototype pages is not a rung of the ladder", file, r.Renders)
+	}
 	return nil
 }
 
