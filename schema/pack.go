@@ -211,6 +211,18 @@ type PackRecipe struct {
 	ContractCopy *PackContractCopy `yaml:"contract_copy"`
 	// Make is the commands a product's `make lint` and `make test` run in the leaf's folder. Nil, the recipe names none.
 	Make *PackMake `yaml:"make"`
+	// Standalone is the leaf as it is when it consumes no other leaf. Nil, the leaf has no standalone form.
+	Standalone *PackStandalone `yaml:"standalone"`
+}
+
+// PackStandalone is the leaf as it is when it consumes no other leaf.
+type PackStandalone struct {
+	Template string                 `yaml:"template"` // the standalone leaf's template directory, relative to the pack
+	Needs    []string               `yaml:"needs"`    // the services the standalone leaf needs
+	Settings map[string]PackSetting `yaml:"settings"` // the runtime settings of the standalone leaf
+	Make     *PackMake              `yaml:"make"`     // the commands a product's `make lint` and `make test` run in the standalone leaf
+	Checks   []string               `yaml:"checks"`   // the check ladder of the standalone leaf, by name
+	Commands map[string][]string    `yaml:"commands"` // the commands of the checks the standalone leaf runs in place of the pack's, by check name
 }
 
 // PackContractCopy is the copy a leaf keeps of the contract of a leaf it consumes (change contract-input). Odin gives
@@ -333,6 +345,27 @@ type PackRole struct {
 	Model string `yaml:"model"`
 }
 
+// checkStandalone checks the standalone block of the leaf recipe: the leaf owns no contract, and its template is a
+// directory of the realm that holds the files of first_commit.
+func (p *Pack) checkStandalone(file, dir string) error {
+	r, s := p.Leaf, p.Leaf.Standalone
+	if r.Contract != "" {
+		return fmt.Errorf("%s: leaf.standalone cannot go with leaf.contract: a leaf whose contract others copy cannot be standalone", file)
+	}
+	if !filepath.IsLocal(s.Template) {
+		return fmt.Errorf("%s: leaf.standalone.template %q must be a directory inside the realm", file, s.Template)
+	}
+	if st, err := os.Stat(filepath.Join(dir, s.Template)); err != nil || !st.IsDir() {
+		return fmt.Errorf("%s: leaf.standalone.template %q must be a directory inside the realm", file, s.Template)
+	}
+	for _, f := range r.FirstCommit {
+		if st, err := os.Lstat(filepath.Join(dir, s.Template, f)); err != nil || !st.Mode().IsRegular() {
+			return fmt.Errorf("%s: leaf.standalone.template: leaf.first_commit file %s/%s must be a regular file", file, s.Template, f)
+		}
+	}
+	return nil
+}
+
 // checkRecipe checks the leaf recipe and the services: every path stays inside the realm and is there,
 // every check the recipe names is defined, and the services are what a sandbox can start.
 func (p *Pack) checkRecipe(file, dir string) error {
@@ -438,6 +471,11 @@ func (p *Pack) checkRecipe(file, dir string) error {
 				return fmt.Errorf("%s: leaf.checks names %q twice", file, c)
 			}
 			seen[c] = true
+		}
+		if r.Standalone != nil {
+			if err := p.checkStandalone(file, dir); err != nil {
+				return err
+			}
 		}
 	}
 	if err := gungnir.ValidateServices(p.ServiceList()); err != nil {
