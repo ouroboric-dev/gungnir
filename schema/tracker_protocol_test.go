@@ -53,6 +53,8 @@ func TestValidateTrackerRequestRefusesBadRequests(t *testing.T) {
 		"delete without key":      `{"version":1,"op":"delete"}`,
 		"delete with state":       `{"version":1,"op":"delete","key":"K-1","state":"done"}`,
 		"add without id":          `{"version":1,"op":"add","title":"T","body":"","state":"open"}`,
+		"add title with newline":  `{"version":1,"op":"add","id":"a1","title":"Add\nlogin","body":"","state":"open"}`,
+		"add with stage":          `{"version":1,"op":"add","id":"a1","title":"T","body":"","state":"open","stage":"ready"}`,
 		"empty key":               `{"version":1,"op":"get","key":""}`,
 		"no states":               `{"version":1,"op":"list","states":[]}`,
 		"state twice":             `{"version":1,"op":"list","states":["open","open"]}`,
