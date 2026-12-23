@@ -59,6 +59,10 @@
     "brief_sha256": {
       "type": "string"
     },
+    "resources_sha256": {
+      "$ref": "#/$defs/sha256",
+      "description": "The SHA-256 of the run's resource files."
+    },
     "reference": {
       "type": "string"
     },
