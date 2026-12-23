@@ -61,6 +61,8 @@ type Seeded struct {
 type Inspection struct {
 	State    string
 	Comments []string // oldest first
+	Title    string
+	Body     string
 }
 
 // FaultKind names a fault a Setup can make the tracker show.

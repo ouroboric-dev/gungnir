@@ -53,6 +53,7 @@ func newSampleTracker(token string) *sampleTracker {
 	mux.HandleFunc("GET /items", t.handleList)
 	mux.HandleFunc("POST /items/{key}/comments", t.handleComment)
 	mux.HandleFunc("POST /items/{key}/move", t.handleMove)
+	mux.HandleFunc("POST /items/{key}/edit", t.handleEdit)
 	t.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if t.limited.Load() {
 			http.Error(w, "too many requests", http.StatusTooManyRequests)
@@ -157,7 +158,7 @@ func (t *sampleTracker) inspect(key string) (Inspection, bool) {
 	if it == nil {
 		return Inspection{}, false
 	}
-	return Inspection{State: it.State, Comments: append([]string{}, it.Comments...)}, true
+	return Inspection{State: it.State, Comments: append([]string{}, it.Comments...), Title: it.Title, Body: it.Body}, true
 }
 
 func (t *sampleTracker) handleComment(w http.ResponseWriter, r *http.Request) {
@@ -237,4 +238,30 @@ func (t *sampleTracker) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	t.made[in.ID] = key
 	_ = json.NewEncoder(w).Encode(it)
+}
+
+// handleEdit sets the title and the body the post holds; a field left out stays.
+func (t *sampleTracker) handleEdit(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Title *string `json:"title"`
+		Body  *string `json:"body"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	it := t.find(r.PathValue("key"))
+	if it == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if in.Title != nil {
+		it.Title = *in.Title
+	}
+	if in.Body != nil {
+		it.Body = *in.Body
+	}
+	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 }

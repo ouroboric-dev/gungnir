@@ -72,7 +72,7 @@ func main() {
 		}
 		ans = map[string]any{
 			"version": 1, "op": req.Op, "versions": versions, "tracker": tracker,
-			"fields": []string{}, "can": gungnir.TrackerCan{Comment: true, State: true, Add: true},
+			"fields": []string{}, "can": gungnir.TrackerCan{Comment: true, Edit: true, State: true, Add: true},
 			"public": "unknown",
 		}
 	case gungnir.TrackerOpGet, gungnir.TrackerOpList:
@@ -197,13 +197,10 @@ func addOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Item: &it}
 }
 
-// updateOp posts the move when the request has a state and then the comment with the request's id when it has one.
+// updateOp posts the move when the request has a state, then the edit of title or body, and then the comment with the request's id when it has one.
 func updateOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	if req.Target == nil || req.Target.URL == "" {
 		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
-	}
-	if req.Title != "" || req.Body != nil {
-		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "not supported")
 	}
 	base := req.Target.URL + "/items/" + url.PathEscape(req.Key)
 	token := os.Getenv("YGG_TRACKER_TOKEN")
@@ -226,6 +223,17 @@ func updateOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 		if err == nil {
 			err = send(base+"/move", token, map[string]string{"to": req.State, "expected": expected}, nil)
 		}
+	}
+	if err == nil && (req.Title != "" || req.Body != nil) {
+		edit := map[string]*string{}
+		if req.Title != "" {
+			title := req.Title
+			edit["title"] = &title
+		}
+		if req.Body != nil && brk != "update-edit" {
+			edit["body"] = req.Body
+		}
+		err = send(base+"/edit", token, edit, nil)
 	}
 	if err == nil && req.Comment != "" {
 		err = send(base+"/comments", token, map[string]string{"id": id, "text": req.Comment}, nil)

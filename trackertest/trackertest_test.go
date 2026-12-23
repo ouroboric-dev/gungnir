@@ -159,7 +159,7 @@ func TestCheckSampleAdapterPasses(t *testing.T) {
 		}
 	}
 	want := []string{"describe", "required-fields", "list-pages",
-		"write-refused", "update-moved", "update-once", "add-once",
+		"write-refused", "update-moved", "update-once", "update-edit", "add-once",
 		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable",
 		"credential-redirect", "hostile-body", "read-after-write", "credential-not-in-output", "abilities"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
@@ -175,6 +175,7 @@ func TestBrokenAdapterFailsItsCase(t *testing.T) {
 		{"write-refused", "write-refused", "no error"},
 		{"update-moved", "update-moved", "moved"},
 		{"update-once", "update-once", "update: the same id sent twice left 2 comments on ITEM-1, want 1"},
+		{"update-edit", "update-edit", "body"},
 		{"add-once", "add-once", `add: the same id sent twice made 2 items titled "trackertest add-once", want 1`},
 		{"errors/not_found", "errors/not_found", "want error kind not_found, got unreachable"},
 		{"errors/credential_refused", "errors/credential_refused", "get: want error kind credential_refused, got invalid"},
@@ -278,6 +279,7 @@ func TestUnsupportedSetupSkips(t *testing.T) {
 	cfg.Setup = unsupportedSetup{&sampleSetup{}}
 	for name, reason := range map[string]string{
 		"update-once":               "the setup cannot inspect the tracker (Inspect: unsupported)",
+		"update-edit":               "the setup cannot inspect the tracker (Inspect: unsupported)",
 		"write-refused":             "the setup cannot provoke a refused write (Fault: unsupported)",
 		"errors/credential_refused": "the setup cannot provoke a refused credential (Fault: unsupported)",
 		"errors/rate_limited":       "the setup cannot provoke a rate limit (Fault: unsupported)",
@@ -301,8 +303,8 @@ func TestRunNamesSubtests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Cases) != 16 || len(got.Cases) != len(want.Cases) {
-		t.Fatalf("Run reported %d cases, Check %d, want 16", len(got.Cases), len(want.Cases))
+	if len(got.Cases) != 17 || len(got.Cases) != len(want.Cases) {
+		t.Fatalf("Run reported %d cases, Check %d, want 17", len(got.Cases), len(want.Cases))
 	}
 	for i, c := range got.Cases {
 		if c.Name != want.Cases[i].Name || c.Status != want.Cases[i].Status {
@@ -336,6 +338,10 @@ func TestAbilitiesNamesSkippedCase(t *testing.T) {
 	want := "can.comment is claimed but update-once was skipped: the setup cannot inspect the tracker (Inspect: unsupported)"
 	if c.Status != Failed || !strings.Contains(c.Reason, want) {
 		t.Fatalf("abilities = %+v, want failed with %q", c, want)
+	}
+	wantEdit := "can.edit is claimed but update-edit was skipped"
+	if !strings.Contains(c.Reason, wantEdit) {
+		t.Fatalf("abilities = %+v, want %q", c, wantEdit)
 	}
 }
 

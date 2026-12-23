@@ -138,3 +138,41 @@ func caseUpdateOnce(ctx context.Context, e *env) outcome {
 		return pass()
 	})
 }
+
+func caseUpdateEdit(ctx context.Context, e *env) outcome {
+	if r := canWrite(e, "edit", func(c gungnir.TrackerCan) bool { return c.Edit }); r != "" {
+		return skip(r)
+	}
+	return e.withTracker(ctx, SeedRequest{Items: []SeedItem{readyItem}}, func(s Seeded) outcome {
+		if len(s.Keys) == 0 {
+			return fail("seed: no item seeded")
+		}
+		key := s.Keys[0]
+		if _, err := e.cfg.Setup.Inspect(ctx, key); errors.Is(err, ErrUnsupported) {
+			return skip("the setup cannot inspect the tracker (Inspect: " + ErrUnsupported.Error() + ")")
+		}
+		const title, body = "trackertest edited title", "edited body"
+		b := body
+		ans, err := runOne(ctx, e.cfg, e.st, s.Token, gungnir.TrackerRequest{
+			Op: gungnir.TrackerOpUpdate, Target: s.Target, Key: key,
+			ID: e.st.newID("update-edit"), Title: title, Body: &b,
+		})
+		if err != nil {
+			return fail("%v", err)
+		}
+		if ans.Error != nil {
+			return fail("update: %v", ans.Error)
+		}
+		in, err := e.cfg.Setup.Inspect(ctx, key)
+		if err != nil {
+			return fail("inspect %s: %v", key, err)
+		}
+		if in.Title != title {
+			return fail("update %s: Inspect shows title %q, want %q", key, in.Title, title)
+		}
+		if in.Body != body {
+			return fail("update %s: Inspect shows body %q, want %q", key, in.Body, body)
+		}
+		return pass()
+	})
+}

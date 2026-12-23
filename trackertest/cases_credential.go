@@ -87,6 +87,7 @@ func caseAbilities(_ context.Context, e *env) outcome {
 		claimed     bool
 	}{
 		{"can.comment", "update-once", e.st.can.Comment},
+		{"can.edit", "update-edit", e.st.can.Edit},
 		{"can.state", "update-moved", e.st.can.State},
 		{"can.add", "add-once", e.st.can.Add},
 	} {
