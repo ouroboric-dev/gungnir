@@ -117,8 +117,9 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Defines the tracker work item (`TrackerItem`, `tracker-item.schema.json`, `ygg.tracker-item/v1`) and its revision
   (`TrackerRevision`: `sha256:` and the hex SHA-256 of the title, one NUL byte and the body). Defines the tracker adapter
   protocol (`TrackerRequest`, `TrackerTarget`, `TrackerAnswer`, `TrackerError`, `tracker-protocol.schema.json`, `ygg.tracker-protocol/v1`),
-  version 1 (`TrackerProtocolVersion`), with the five operations describe, get, list, report and create, and the seven
-  error kinds not_found, credential_refused, rate_limited, unreachable, unsupported, moved and invalid. Every request may
+  version 1 (`TrackerProtocolVersion`), with the six operations describe, get, list, add, update and delete, and the nine
+  error kinds not_found, credential_refused, rate_limited, unreachable, unsupported, moved, invalid, unknown_state and
+  transition_refused. Every request may
   carry an optional `target` (`TrackerTarget`): the optional `scope` (the board, repository or path in the tracker) and
   `url` (the tracker's URL), as the operator's config names them, and nothing else; a credential is never part of a
   request. An item on the wire (`TrackerWireItem`) has no stage. Defines the stage map (`TrackerStages`, `tracker-stages.schema.json`,
@@ -130,8 +131,10 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `YGG_TRACKER_TOKEN` (`TokenEnv`, which takes its value from `gungnir.TrackerTokenEnv`), and ends it after 60 seconds or a shorter `Config.Timeout`. The adapter's author
   implements `Setup` (`Seed`, `Inspect`, `Fault`, `Cleanup`; all but `Seed` may answer `ErrUnsupported`) and calls `Run`
   from a `go test`; `Check` returns the `Report`. The cases are describe, required-fields, list-pages, write-refused,
-  move-skipped, report-once, create-once, errors/not_found, errors/credential_refused, errors/rate_limited,
-  errors/unreachable, credential-redirect, hostile-body, read-after-write, credential-not-in-output and abilities. A
+  update-moved, update-once, update-edit, add-once, delete, errors/not_found, errors/credential_refused,
+  errors/rate_limited, errors/unreachable, errors/unknown_state, errors/transition_refused, credential-redirect,
+  hostile-body, read-after-write, credential-not-in-output and abilities. `Inspect` returns an item's state, comments,
+  title and body, and `Fault` can also provoke a refused transition (`FaultTransitionRefused`). A
   case ends `Passed`, `Failed` with its reason, or `Skipped` with its reason, and never `Passed` when the setup cannot
   provoke it. An answer that is missing, does not parse or does not match the protocol fails its case.
 - Says where a project's tracker settings live. A project's `umbrella.yaml` may hold an optional `tracker` block

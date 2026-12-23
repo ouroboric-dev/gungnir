@@ -27,7 +27,8 @@ type Config struct {
 // errors.Is); Seed may not.
 //
 // When SeedRequest.ManyPages is true the setup adds items in the state of the first item asked for until a list
-// of that state needs at least three pages. A fault holds until Cleanup.
+// of that state needs at least three pages. A fault holds until Cleanup. After an item is deleted, Inspect of its
+// key returns an error that is not ErrUnsupported.
 type Setup interface {
 	Seed(ctx context.Context, req SeedRequest) (Seeded, error)
 	Inspect(ctx context.Context, key string) (Inspection, error)
@@ -61,6 +62,8 @@ type Seeded struct {
 type Inspection struct {
 	State    string
 	Comments []string // oldest first
+	Title    string
+	Body     string
 }
 
 // FaultKind names a fault a Setup can make the tracker show.
@@ -71,6 +74,9 @@ const (
 	FaultCredentialRefused FaultKind = "credential_refused" //nolint:gosec // a fault name, not a credential
 	FaultWriteRefused      FaultKind = "write_refused"
 	FaultUnreachable       FaultKind = "unreachable"
+	// FaultTransitionRefused makes the tracker refuse, by a rule of its own, every change of state of the seeded
+	// items until Cleanup.
+	FaultTransitionRefused FaultKind = "transition_refused"
 )
 
 // FaultPlan says what to change in a request to meet a fault: a nil Target keeps the seeded target, an empty

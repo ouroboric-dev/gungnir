@@ -86,9 +86,12 @@ func caseAbilities(_ context.Context, e *env) outcome {
 		name, ocase string
 		claimed     bool
 	}{
-		{"can.comment", "report-once", e.st.can.Comment},
-		{"can.move", "move-skipped", e.st.can.Move},
-		{"can.create", "create-once", e.st.can.Create},
+		{"can.comment", "update-once", e.st.can.Comment},
+		{"can.edit", "update-edit", e.st.can.Edit},
+		{"can.state", "update-moved", e.st.can.State},
+		{"can.state", "errors/unknown_state", e.st.can.State},
+		{"can.add", "add-once", e.st.can.Add},
+		{"can.delete", "delete", e.st.can.Delete},
 	} {
 		if !a.claimed {
 			continue

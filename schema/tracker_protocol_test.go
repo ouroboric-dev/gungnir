@@ -3,6 +3,7 @@ package schema
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,9 +14,9 @@ var trackerRequests = map[string]string{
 	"describe": `{"version":VER,"op":"describe"}`,
 	"get":      `{"version":VER,"op":"get","key":"B-525"}`,
 	"list":     `{"version":VER,"op":"list","states":["open","ygg:ready"]}`,
-	"report":   `{"version":VER,"op":"report","id":"r1","key":"B-525","comment":"done","move":{"to":"done","expected":"open"}}`,
-	"create": `{"version":VER,"op":"create","id":"c1","title":"Add login","body":"","state":"open",` +
-		`"labels":["a"],"depends_on":["B-1"],"type":"task","parent":"B-2"}`,
+	"add":      `{"version":VER,"op":"add","id":"a1","title":"T","body":"","state":"open"}`,
+	"update":   `{"version":VER,"op":"update","key":"K-1","state":"done","expected":"open"}`,
+	"delete":   `{"version":VER,"op":"delete","key":"K-1"}`,
 }
 
 func isValidation(err error) bool {
@@ -48,15 +49,41 @@ func TestValidateTrackerRequestRefusesAMissingVersion(t *testing.T) {
 func TestValidateTrackerRequestRefusesBadRequests(t *testing.T) {
 	bad := map[string]string{
 		"extra field on describe": `{"version":1,"op":"describe","key":"B-1"}`,
-		"unknown op":              `{"version":1,"op":"delete"}`,
+		"unknown op":              `{"version":1,"op":"remove","key":"K-1"}`,
+		"delete without key":      `{"version":1,"op":"delete"}`,
+		"delete with state":       `{"version":1,"op":"delete","key":"K-1","state":"done"}`,
+		"add without id":          `{"version":1,"op":"add","title":"T","body":"","state":"open"}`,
 		"empty key":               `{"version":1,"op":"get","key":""}`,
 		"no states":               `{"version":1,"op":"list","states":[]}`,
 		"state twice":             `{"version":1,"op":"list","states":["open","open"]}`,
-		"move only to":            `{"version":1,"op":"report","id":"r","key":"K","comment":"c","move":{"to":"done"}}`,
-		"move only expected":      `{"version":1,"op":"report","id":"r","key":"K","comment":"c","move":{"expected":"open"}}`,
-		"title with newline":      `{"version":1,"op":"create","id":"c","title":"Add\nlogin","body":"","state":"open"}`,
-		"create with stage":       `{"version":1,"op":"create","id":"c","title":"T","body":"","state":"open","stage":"ready"}`,
+		"report":                  `{"version":1,"op":"report","id":"r1","key":"K-1","comment":"hi"}`,
+		"create":                  `{"version":1,"op":"create","id":"c1","title":"T","body":"","state":"open"}`,
 		"not json":                `{`,
+	}
+	for name, doc := range bad {
+		if err := ValidateTrackerRequest([]byte(doc)); !isValidation(err) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestValidateTrackerRequestChecksUpdate(t *testing.T) {
+	good := []string{
+		`{"version":1,"op":"update","key":"K-1","state":"done","expected":"open"}`,
+		`{"version":1,"op":"update","key":"K-1","id":"c1","comment":"hi"}`,
+		`{"version":1,"op":"update","key":"K-1","title":"T","body":""}`,
+	}
+	for _, doc := range good {
+		if err := ValidateTrackerRequest([]byte(doc)); err != nil {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+	bad := map[string]string{
+		"nothing to change":      `{"version":1,"op":"update","key":"K-1"}`,
+		"expected without state": `{"version":1,"op":"update","key":"K-1","expected":"open"}`,
+		"comment without id":     `{"version":1,"op":"update","key":"K-1","comment":"hi"}`,
+		"move":                   `{"version":1,"op":"update","key":"K-1","state":"done","move":{"to":"done","expected":"open"}}`,
+		"id without comment":     `{"version":1,"op":"update","key":"K-1","id":"c1","state":"done"}`,
 	}
 	for name, doc := range bad {
 		if err := ValidateTrackerRequest([]byte(doc)); !isValidation(err) {
@@ -71,9 +98,11 @@ func TestValidateTrackerRequestAcceptsWhatTheGoTypeWrites(t *testing.T) {
 		{Version: 1, Op: gungnir.TrackerOpDescribe},
 		{Version: 1, Op: gungnir.TrackerOpGet, Key: "K-1"},
 		{Version: 1, Op: gungnir.TrackerOpList, States: []string{"open"}},
-		{Version: 1, Op: gungnir.TrackerOpReport, Key: "K-1", ID: "r1", Comment: "hi", Move: &gungnir.TrackerMove{To: "a", Expected: "b"}},
-		{Version: 1, Op: gungnir.TrackerOpCreate, ID: "c1", Title: "T", Body: &body, State: "open", Labels: []string{"x"}, DependsOn: []string{"K-1"}, Type: "bug", Parent: "K-2"},
-		{Version: 1, Op: gungnir.TrackerOpCreate, ID: "c1", Title: "T", Body: &empty, State: "open"},
+		{Version: 1, Op: gungnir.TrackerOpAdd, ID: "a1", Title: "T", Body: &body, State: "open", Labels: []string{"x"}, DependsOn: []string{"K-1"}, Type: "bug", Parent: "K-2"},
+		{Version: 1, Op: gungnir.TrackerOpAdd, ID: "a1", Title: "T", Body: &empty, State: "open", Labels: []string{"x"}},
+		{Version: 1, Op: gungnir.TrackerOpUpdate, Key: "K-1", State: "done", Expected: "open"},
+		{Version: 1, Op: gungnir.TrackerOpUpdate, Key: "K-1", ID: "c1", Comment: "hi"},
+		{Version: 1, Op: gungnir.TrackerOpDelete, Key: "K-1"},
 	}
 	for _, target := range []*gungnir.TrackerTarget{nil, {Scope: "acme/shop", URL: "https://api.github.com"}} {
 		for _, r := range reqs {
@@ -124,11 +153,12 @@ func TestValidateTrackerRequestRefusesABadTarget(t *testing.T) {
 const wireItem = `{"ref":"r","key":"B-1","title":"T","body":"","state":"open"}`
 
 var trackerAnswers = map[string]string{
-	"describe": `{"version":VER,"op":"describe","versions":[1],"tracker":"github","fields":[],"can":{"comment":true,"move":true,"create":false},"public":"yes"}`,
+	"describe": `{"version":VER,"op":"describe","versions":[1],"tracker":"github","fields":[],"can":{"comment":true,"edit":true,"state":true,"add":true,"delete":false},"public":"yes"}`,
 	"get":      `{"version":VER,"op":"get","item":` + wireItem + `}`,
 	"list":     `{"version":VER,"op":"list","items":[` + wireItem + `]}`,
-	"report":   `{"version":VER,"op":"report"}`,
-	"create":   `{"version":VER,"op":"create","item":` + wireItem + `}`,
+	"add":      `{"version":VER,"op":"add","item":` + wireItem + `}`,
+	"update":   `{"version":VER,"op":"update"}`,
+	"delete":   `{"version":VER,"op":"delete"}`,
 }
 
 func TestValidateTrackerAnswerAcceptsEachOperation(t *testing.T) {
@@ -181,13 +211,13 @@ func TestValidateTrackerAnswerRefusesBadAnswers(t *testing.T) {
 	bad := map[string]string{
 		"stage on item":        `{"version":1,"op":"get","item":{"ref":"r","key":"B-1","title":"T","body":"","state":"open","stage":"ready"}}`,
 		"error with items":     `{"version":1,"op":"list","items":[],"error":{"kind":"invalid","message":"m"}}`,
-		"report with a field":  `{"version":1,"op":"report","item":` + wireItem + `}`,
-		"report with items":    `{"version":1,"op":"report","items":[]}`,
+		"report":               `{"version":1,"op":"report"}`,
+		"create with an item":  `{"version":1,"op":"create","item":` + wireItem + `}`,
 		"get without item":     `{"version":1,"op":"get"}`,
-		"describe extra field": `{"version":1,"op":"describe","versions":[1],"tracker":"g","fields":[],"can":{"comment":true,"move":true,"create":true},"public":"no","x":1}`,
-		"describe bad field":   `{"version":1,"op":"describe","versions":[1],"tracker":"g","fields":["stage"],"can":{"comment":true,"move":true,"create":true},"public":"no"}`,
-		"describe versions 0":  `{"version":1,"op":"describe","versions":[0],"tracker":"g","fields":[],"can":{"comment":true,"move":true,"create":true},"public":"no"}`,
-		"describe can partial": `{"version":1,"op":"describe","versions":[1],"tracker":"g","fields":[],"can":{"comment":true,"move":true},"public":"no"}`,
+		"describe extra field": `{"version":1,"op":"describe","versions":[1],"tracker":"g","fields":[],"can":{"comment":true,"edit":true,"state":true,"add":true,"delete":true},"public":"no","x":1}`,
+		"describe bad field":   `{"version":1,"op":"describe","versions":[1],"tracker":"g","fields":["stage"],"can":{"comment":true,"edit":true,"state":true,"add":true,"delete":true},"public":"no"}`,
+		"describe versions 0":  `{"version":1,"op":"describe","versions":[0],"tracker":"g","fields":[],"can":{"comment":true,"edit":true,"state":true,"add":true,"delete":true},"public":"no"}`,
+		"describe can partial": `{"version":1,"op":"describe","versions":[1],"tracker":"g","fields":[],"can":{"comment":true,"edit":true,"state":true,"add":true},"public":"no"}`,
 		"not json":             `{`,
 	}
 	for name, doc := range bad {
@@ -197,11 +227,69 @@ func TestValidateTrackerAnswerRefusesBadAnswers(t *testing.T) {
 	}
 }
 
-func TestValidateTrackerAnswerAcceptsOnlyTheSevenErrorKinds(t *testing.T) {
+func TestValidateTrackerAnswerRefusesACanWithoutEachAbility(t *testing.T) {
+	const head = `{"version":1,"op":"describe","versions":[1],"tracker":"g","fields":[],"can":`
+	const tail = `,"public":"no"}`
+	abilities := []string{"comment", "edit", "state", "add", "delete"}
+	can := func(skip, extra string) string {
+		var parts []string
+		for _, a := range abilities {
+			if a != skip {
+				parts = append(parts, `"`+a+`":true`)
+			}
+		}
+		if extra != "" {
+			parts = append(parts, `"`+extra+`":true`)
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	}
+	if err := ValidateTrackerAnswer([]byte(head + can("", "") + tail)); err != nil {
+		t.Fatalf("all five: %v", err)
+	}
+	for _, a := range abilities {
+		if err := ValidateTrackerAnswer([]byte(head + can(a, "") + tail)); !isValidation(err) {
+			t.Errorf("can without %s: %v", a, err)
+		}
+	}
+	for _, extra := range []string{"move", "create"} {
+		if err := ValidateTrackerAnswer([]byte(head + can("", extra) + tail)); !isValidation(err) {
+			t.Errorf("can holding %s: %v", extra, err)
+		}
+	}
+}
+
+func TestValidateTrackerAnswerAcceptsOnlyTheNineErrorKinds(t *testing.T) {
 	answer := func(kind, extra string) []byte {
 		return []byte(`{"version":1,"op":"get","error":{"kind":"` + kind + `","message":"m"` + extra + `}}`)
 	}
-	kinds := []string{"not_found", "credential_refused", "rate_limited", "unreachable", "unsupported", "moved", "invalid"}
+	var kinds []string
+	for _, k := range gungnir.AllTrackerErrorKinds() {
+		kinds = append(kinds, string(k))
+	}
+	if len(kinds) != 9 {
+		t.Fatalf("kinds = %v", kinds)
+	}
+	raw, err := files.ReadFile("tracker-protocol.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Defs struct {
+			Error struct {
+				Properties struct {
+					Kind struct {
+						Enum []string `json:"enum"`
+					} `json:"kind"`
+				} `json:"properties"`
+			} `json:"error"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Defs.Error.Properties.Kind.Enum; !slices.Equal(got, kinds) {
+		t.Fatalf("schema enum = %v, want %v", got, kinds)
+	}
 	for _, k := range kinds {
 		extra := ""
 		if k == "moved" {
@@ -219,13 +307,42 @@ func TestValidateTrackerAnswerAcceptsOnlyTheSevenErrorKinds(t *testing.T) {
 	if err := ValidateTrackerAnswer(answer("moved", "")); !isValidation(err) {
 		t.Errorf("moved without state: %v", err)
 	}
-	empty := `{"version":1,"op":"report","error":{"kind":"invalid","message":""}}`
+	empty := `{"version":1,"op":"update","error":{"kind":"invalid","message":""}}`
 	if err := ValidateTrackerAnswer([]byte(empty)); !isValidation(err) {
 		t.Errorf("empty message: %v", err)
 	}
-	extra := `{"version":1,"op":"report","error":{"kind":"invalid","message":"m","x":1}}`
+	extra := `{"version":1,"op":"update","error":{"kind":"invalid","message":"m","x":1}}`
 	if err := ValidateTrackerAnswer([]byte(extra)); !isValidation(err) {
 		t.Errorf("extra error field: %v", err)
+	}
+}
+
+func TestValidateTrackerAnswerChecksTheNewErrors(t *testing.T) {
+	good := []string{
+		`{"version":1,"op":"update","error":{"kind":"unknown_state","message":"no such state"}}`,
+		`{"version":1,"op":"update","error":{"kind":"unknown_state","message":"no such state","states":["open","done"]}}`,
+		`{"version":1,"op":"update","error":{"kind":"transition_refused","message":"the workflow does not allow open to done"}}`,
+		`{"version":1,"op":"delete","error":{"kind":"unsupported","message":"m"}}`,
+		`{"version":1,"op":"add","error":{"kind":"invalid","message":"m"}}`,
+	}
+	for _, doc := range good {
+		if err := ValidateTrackerAnswer([]byte(doc)); err != nil {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+	bad := []string{
+		`{"version":1,"op":"update","error":{"kind":"not_found","message":"m","states":["open"]}}`,
+		`{"version":1,"op":"update","error":{"kind":"transition_refused","message":"m","states":["open"]}}`,
+		`{"version":1,"op":"update","error":{"kind":"unknown_state","message":"m","states":[]}}`,
+		`{"version":1,"op":"update","error":{"kind":"unknown_state","message":"m","states":["a","a"]}}`,
+		`{"version":1,"op":"update","item":` + wireItem + `}`,
+		`{"version":1,"op":"delete","item":` + wireItem + `}`,
+		`{"version":1,"op":"add"}`,
+	}
+	for _, doc := range bad {
+		if err := ValidateTrackerAnswer([]byte(doc)); !isValidation(err) {
+			t.Errorf("%s: %v", doc, err)
+		}
 	}
 }
 
@@ -233,12 +350,15 @@ func TestValidateTrackerAnswerAcceptsWhatTheGoTypeWrites(t *testing.T) {
 	item := gungnir.TrackerWireItem{Ref: "r", Key: "K-1", Title: "T", Body: "", State: "open", Labels: []string{"x"}}
 	answers := []gungnir.TrackerAnswer{
 		{Version: 1, Op: gungnir.TrackerOpDescribe, Versions: []int{1}, Tracker: "github", Fields: []string{"url"},
-			Can: &gungnir.TrackerCan{Comment: true}, Public: "unknown"},
+			Can: &gungnir.TrackerCan{Comment: true, Edit: true, State: true, Add: true, Delete: true}, Public: "unknown"},
 		{Version: 1, Op: gungnir.TrackerOpGet, Item: &item},
 		{Version: 1, Op: gungnir.TrackerOpList, Items: []gungnir.TrackerWireItem{item}},
-		{Version: 1, Op: gungnir.TrackerOpReport},
-		{Version: 1, Op: gungnir.TrackerOpCreate, Item: &item},
 		{Version: 1, Op: gungnir.TrackerOpGet, Error: &gungnir.TrackerError{Kind: gungnir.TrackerErrorMoved, Message: "m", State: "done"}},
+		{Version: 1, Op: gungnir.TrackerOpAdd, Item: &item},
+		{Version: 1, Op: gungnir.TrackerOpUpdate},
+		{Version: 1, Op: gungnir.TrackerOpDelete},
+		{Version: 1, Op: gungnir.TrackerOpUpdate, Error: &gungnir.TrackerError{Kind: gungnir.TrackerErrorUnknownState, Message: "m", States: []string{"open"}}},
+		{Version: 1, Op: gungnir.TrackerOpUpdate, Error: &gungnir.TrackerError{Kind: gungnir.TrackerErrorTransitionRefused, Message: "m"}},
 	}
 	for _, a := range answers {
 		data, err := json.Marshal(a)

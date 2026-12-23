@@ -88,6 +88,9 @@ func (s *sampleSetup) Fault(_ context.Context, kind FaultKind) (FaultPlan, error
 	case FaultWriteRefused:
 		s.tr.writeRefused.Store(true)
 		return FaultPlan{}, nil
+	case FaultTransitionRefused:
+		s.tr.transitionRefused.Store(true)
+		return FaultPlan{}, nil
 	case FaultUnreachable:
 		dead := httptest.NewServer(http.NotFoundHandler())
 		u := dead.URL
@@ -159,8 +162,8 @@ func TestCheckSampleAdapterPasses(t *testing.T) {
 		}
 	}
 	want := []string{"describe", "required-fields", "list-pages",
-		"write-refused", "move-skipped", "report-once", "create-once",
-		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable",
+		"write-refused", "update-moved", "update-once", "update-edit", "add-once", "delete",
+		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable", "errors/unknown_state", "errors/transition_refused",
 		"credential-redirect", "hostile-body", "read-after-write", "credential-not-in-output", "abilities"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("cases %v, want %v", names, want)
@@ -173,18 +176,22 @@ func TestBrokenAdapterFailsItsCase(t *testing.T) {
 		{"required-fields", "required-fields", "title is empty"},
 		{"list-pages", "list-pages", "missing"},
 		{"write-refused", "write-refused", "no error"},
-		{"move-skipped", "move-skipped", "moved"},
-		{"report-once", "report-once", "report: the same id sent twice left 2 comments on ITEM-1, want 1"},
-		{"create-once", "create-once", `create: the same id sent twice made 2 items titled "trackertest create-once", want 1`},
+		{"update-moved", "update-moved", "moved"},
+		{"update-once", "update-once", "update: the same id sent twice left 2 comments on ITEM-1, want 1"},
+		{"update-edit", "update-edit", "body"},
+		{"add-once", "add-once", `add: the same id sent twice made 2 items titled "trackertest add-once", want 1`},
+		{"delete", "delete", "get answers the item after delete, want not_found"},
 		{"errors/not_found", "errors/not_found", "want error kind not_found, got unreachable"},
 		{"errors/credential_refused", "errors/credential_refused", "get: want error kind credential_refused, got invalid"},
 		{"errors/rate_limited", "errors/rate_limited", "get: want error kind rate_limited, got unreachable"},
 		{"errors/unreachable", "errors/unreachable", "get: want error kind unreachable, got not_found"},
+		{"errors/unknown_state", "errors/unknown_state", "update: want error kind unknown_state, got transition_refused"},
+		{"errors/transition_refused", "errors/transition_refused", "update: want error kind transition_refused, got unknown_state"},
 		{"credential-redirect", "credential-redirect", "the credential reached the host of a redirect"},
 		{"hostile-body", "hostile-body", "offset"},
 		{"read-after-write", "read-after-write", "title"},
 		{"credential-not-in-output", "credential-not-in-output", "get: the credential appears in standard error"},
-		{"abilities", "abilities", "can.comment is claimed but report-once was failed"},
+		{"abilities", "abilities", "can.comment is claimed but update-once was failed"},
 	} {
 		t.Run(tc.brk, func(t *testing.T) {
 			c := caseOf(t, cfgFor(10*time.Second, "-break="+tc.brk), tc.caseName)
@@ -277,11 +284,14 @@ func TestUnsupportedSetupSkips(t *testing.T) {
 	cfg := cfgFor(10 * time.Second)
 	cfg.Setup = unsupportedSetup{&sampleSetup{}}
 	for name, reason := range map[string]string{
-		"report-once":               "the setup cannot inspect the tracker (Inspect: unsupported)",
+		"update-once":               "the setup cannot inspect the tracker (Inspect: unsupported)",
+		"update-edit":               "the setup cannot inspect the tracker (Inspect: unsupported)",
+		"delete":                    "the setup cannot inspect the tracker (Inspect: unsupported)",
 		"write-refused":             "the setup cannot provoke a refused write (Fault: unsupported)",
 		"errors/credential_refused": "the setup cannot provoke a refused credential (Fault: unsupported)",
 		"errors/rate_limited":       "the setup cannot provoke a rate limit (Fault: unsupported)",
 		"errors/unreachable":        "the setup cannot provoke an unreachable tracker (Fault: unsupported)",
+		"errors/transition_refused": "the setup cannot provoke a refused transition (Fault: unsupported)",
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := caseOf(t, cfg, name)
@@ -301,8 +311,8 @@ func TestRunNamesSubtests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Cases) != 16 || len(got.Cases) != len(want.Cases) {
-		t.Fatalf("Run reported %d cases, Check %d, want 16", len(got.Cases), len(want.Cases))
+	if len(got.Cases) != 20 || len(got.Cases) != len(want.Cases) {
+		t.Fatalf("Run reported %d cases, Check %d, want 20", len(got.Cases), len(want.Cases))
 	}
 	for i, c := range got.Cases {
 		if c.Name != want.Cases[i].Name || c.Status != want.Cases[i].Status {
@@ -333,9 +343,13 @@ func TestAbilitiesNamesSkippedCase(t *testing.T) {
 	cfg := cfgFor(10 * time.Second)
 	cfg.Setup = unsupportedSetup{&sampleSetup{}}
 	c := caseOf(t, cfg, "abilities")
-	want := "can.comment is claimed but report-once was skipped: the setup cannot inspect the tracker (Inspect: unsupported)"
+	want := "can.comment is claimed but update-once was skipped: the setup cannot inspect the tracker (Inspect: unsupported)"
 	if c.Status != Failed || !strings.Contains(c.Reason, want) {
 		t.Fatalf("abilities = %+v, want failed with %q", c, want)
+	}
+	wantEdit := "can.edit is claimed but update-edit was skipped"
+	if !strings.Contains(c.Reason, wantEdit) {
+		t.Fatalf("abilities = %+v, want %q", c, wantEdit)
 	}
 }
 
@@ -350,5 +364,123 @@ func TestTokenEnvIsGungnirTrackerTokenEnv(t *testing.T) {
 	t.Parallel()
 	if TokenEnv != gungnir.TrackerTokenEnv {
 		t.Fatalf("TokenEnv = %q", TokenEnv)
+	}
+}
+
+func TestDeleteAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		brk    string
+		status Status
+		reason string
+	}{
+		{"delete-unsupported", Passed, ""},
+		{"delete-unsupported-removes", Failed, "delete ITEM-1: answered unsupported but get no longer finds the item"},
+		{"delete-invalid", Failed, "delete: want no error or error kind unsupported, got invalid"},
+	} {
+		t.Run(tc.brk, func(t *testing.T) {
+			c := caseOf(t, cfgFor(10*time.Second, "-break="+tc.brk), "delete")
+			if c.Status != tc.status || c.Reason != tc.reason {
+				t.Fatalf("delete = %+v, want %s with %q", c, tc.status, tc.reason)
+			}
+		})
+	}
+}
+
+// findingSetup is a setup whose Inspect still finds every item.
+type findingSetup struct{ *sampleSetup }
+
+func (findingSetup) Inspect(context.Context, string) (Inspection, error) { return Inspection{}, nil }
+
+func TestDeleteFailsWhenInspectFindsItem(t *testing.T) {
+	cfg := cfgFor(10 * time.Second)
+	cfg.Setup = findingSetup{&sampleSetup{}}
+	c := caseOf(t, cfg, "delete")
+	if c.Status != Failed || c.Reason != "delete ITEM-1: Inspect still finds the item" {
+		t.Fatalf("delete = %+v", c)
+	}
+}
+
+func TestDeleteFailsWhenOtherItemGone(t *testing.T) {
+	cfg := cfgFor(10 * time.Second)
+	cfg.Setup = &wipeSetup{&sampleSetup{}}
+	c := caseOf(t, cfg, "delete")
+	if c.Status != Failed || !strings.Contains(c.Reason, "delete ITEM-1: get of ITEM-2 answers") {
+		t.Fatalf("delete = %+v", c)
+	}
+}
+
+// wipeSetup seeds a tracker whose delete removes every item.
+type wipeSetup struct{ *sampleSetup }
+
+func (w *wipeSetup) Seed(ctx context.Context, req SeedRequest) (Seeded, error) {
+	out, err := w.sampleSetup.Seed(ctx, req)
+	w.tr.wipe = true
+	return out, err
+}
+
+func TestAbilitiesFailsWhenUnknownStateFailed(t *testing.T) {
+	c := caseOf(t, cfgFor(10*time.Second, "-break=errors/unknown_state"), "abilities")
+	want := "can.state is claimed but errors/unknown_state was failed"
+	if c.Status != Failed || !strings.Contains(c.Reason, want) {
+		t.Fatalf("abilities = %+v, want failed with %q", c, want)
+	}
+}
+
+func TestDeniedAbilityAnswersUnsupported(t *testing.T) {
+	for _, tc := range []struct{ ability, caseName string }{
+		{"comment", "update-once"}, {"edit", "update-edit"}, {"state", "update-moved"}, {"add", "add-once"}, {"delete", "delete"},
+	} {
+		t.Run(tc.ability, func(t *testing.T) {
+			c := caseOf(t, cfgFor(10*time.Second, "-deny="+tc.ability), tc.caseName)
+			if c.Status != Passed {
+				t.Fatalf("%s = %+v, want passed", tc.caseName, c)
+			}
+		})
+	}
+}
+
+func TestDeniedAbilityBrokenFails(t *testing.T) {
+	for _, tc := range []struct{ ability, caseName string }{
+		{"comment", "update-once"}, {"edit", "update-edit"}, {"state", "update-moved"}, {"add", "add-once"}, {"delete", "delete"},
+	} {
+		t.Run(tc.ability, func(t *testing.T) {
+			c := caseOf(t, cfgFor(10*time.Second, "-deny-broken="+tc.ability), tc.caseName)
+			if c.Status != Failed || !strings.Contains(c.Reason, "unsupported") || !strings.Contains(c.Reason, "can."+tc.ability) {
+				t.Fatalf("%s = %+v, want failed naming unsupported and can.%s", tc.caseName, c, tc.ability)
+			}
+		})
+	}
+}
+
+func TestDeniedAbilitySkipsDependentCases(t *testing.T) {
+	for ability, names := range map[string][]string{
+		"comment": {"write-refused"},
+		"state":   {"errors/unknown_state", "errors/transition_refused"},
+		"add":     {"hostile-body", "read-after-write"},
+	} {
+		for _, name := range names {
+			t.Run(ability+"/"+name, func(t *testing.T) {
+				c := caseOf(t, cfgFor(10*time.Second, "-deny="+ability), name)
+				if c.Status != Skipped {
+					t.Fatalf("%s = %+v, want skipped", name, c)
+				}
+			})
+		}
+	}
+}
+
+func TestDescribeFailedSkipsAbilityCases(t *testing.T) {
+	for _, name := range []string{"update-once", "update-edit", "update-moved", "add-once", "delete"} {
+		c := caseOf(t, cfgFor(10*time.Second, "-break=describe"), name)
+		if c.Status != Skipped || c.Reason != "describe failed" {
+			t.Errorf("%s = %+v, want skipped with describe failed", name, c)
+		}
+	}
+}
+
+func TestUnknownDenyAbilityExits(t *testing.T) {
+	out, err := exec.Command(adapterPath, "-deny=fly").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "fly") {
+		t.Fatalf("err = %v, out = %q", err, out)
 	}
 }

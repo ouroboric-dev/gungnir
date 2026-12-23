@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +22,9 @@ import (
 )
 
 var brokenRedirect bool
+
+// denied is the ability -deny claims false and refuses.
+var denied string
 
 // client drops the Authorization header when it follows a redirect; -break=credential-redirect keeps it.
 var client = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -38,7 +42,17 @@ var client = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Req
 func main() {
 	brk := flag.String("break", "", "the case to break")
 	answer := flag.String("answer", "", "none, garbage, schema, hang or env")
+	deny := flag.String("deny", "", "an ability to claim false and refuse: comment, edit, state, add or delete")
+	denyBroken := flag.String("deny-broken", "", "an ability to claim false and still do")
 	flag.Parse()
+	abilities := []string{"comment", "edit", "state", "add", "delete"}
+	for _, v := range []string{*deny, *denyBroken} {
+		if v != "" && !slices.Contains(abilities, v) {
+			fmt.Fprintf(os.Stderr, "unknown ability %q, want one of %s\n", v, strings.Join(abilities, ", "))
+			os.Exit(1)
+		}
+	}
+	denied = *deny
 	brokenRedirect = *brk == "credential-redirect"
 
 	var req gungnir.TrackerRequest
@@ -70,17 +84,34 @@ func main() {
 		if *answer == "env" {
 			tracker = envNames()
 		}
+		can := gungnir.TrackerCan{Comment: true, Edit: true, State: true, Add: true, Delete: true}
+		for _, a := range []string{*deny, *denyBroken} {
+			switch a {
+			case "comment":
+				can.Comment = false
+			case "edit":
+				can.Edit = false
+			case "state":
+				can.State = false
+			case "add":
+				can.Add = false
+			case "delete":
+				can.Delete = false
+			}
+		}
 		ans = map[string]any{
 			"version": 1, "op": req.Op, "versions": versions, "tracker": tracker,
-			"fields": []string{}, "can": gungnir.TrackerCan{Comment: true, Move: true, Create: true},
+			"fields": []string{}, "can": can,
 			"public": "unknown",
 		}
 	case gungnir.TrackerOpGet, gungnir.TrackerOpList:
 		ans = readOp(req, *brk)
-	case gungnir.TrackerOpReport:
-		ans = reportOp(req, *brk)
-	case gungnir.TrackerOpCreate:
-		ans = createOp(req, *brk)
+	case gungnir.TrackerOpUpdate:
+		ans = updateOp(req, *brk)
+	case gungnir.TrackerOpAdd:
+		ans = addOp(req, *brk)
+	case gungnir.TrackerOpDelete:
+		ans = deleteOp(req, *brk)
 	default:
 		ans = gungnir.TrackerAnswer{Version: 1, Op: req.Op, Error: &gungnir.TrackerError{
 			Kind: gungnir.TrackerErrorUnsupported, Message: "not supported",
@@ -164,14 +195,17 @@ func readOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Items: items}
 }
 
-// createOp posts the request's id, title, body and state and answers the item.
-func createOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+// addOp posts the request's id, title, body and state and answers the item.
+func addOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	if req.Target == nil || req.Target.URL == "" {
 		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
 	}
+	if denied == "add" {
+		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "the adapter does not add")
+	}
 	token := os.Getenv("YGG_TRACKER_TOKEN")
 	id := req.ID
-	if brk == "create-once" {
+	if brk == "add-once" {
 		id = strconv.FormatInt(rand.Int64(), 36)
 	}
 	body := ""
@@ -197,38 +231,80 @@ func createOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	return gungnir.TrackerAnswer{Version: 1, Op: req.Op, Item: &it}
 }
 
-// reportOp posts the comment with the request's id and then, when asked, the move.
-func reportOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+// updateOp posts the move when the request has a state, then the edit of title or body, and then the comment with the request's id when it has one.
+func updateOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	if req.Target == nil || req.Target.URL == "" {
 		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
+	}
+	if (denied == "state" && req.State != "") || (denied == "edit" && (req.Title != "" || req.Body != nil)) ||
+		(denied == "comment" && req.Comment != "") {
+		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "the adapter does not do this part of update")
 	}
 	base := req.Target.URL + "/items/" + url.PathEscape(req.Key)
 	token := os.Getenv("YGG_TRACKER_TOKEN")
 	id := req.ID
-	if brk == "report-once" {
+	if brk == "update-once" {
 		id = strconv.FormatInt(rand.Int64(), 36)
 	}
 	if brk == "abilities" {
 		return gungnir.TrackerAnswer{Version: 1, Op: req.Op} // claims the comment, posts nothing
 	}
-	err := send(base+"/comments", token, map[string]string{"id": id, "text": req.Comment}, nil)
-	if err == nil && req.Move != nil {
-		expected := req.Move.Expected
-		if brk == "move-skipped" {
+	var err error
+	if req.State != "" {
+		expected := req.Expected
+		if brk == "update-moved" {
 			var w wireItem
 			if err = fetch(base, token, &w); err == nil {
 				expected = w.State
 			}
 		}
 		if err == nil {
-			err = send(base+"/move", token, map[string]string{"to": req.Move.To, "expected": expected}, nil)
+			err = send(base+"/move", token, map[string]string{"to": req.State, "expected": expected}, nil)
 		}
+	}
+	if err == nil && (req.Title != "" || req.Body != nil) {
+		edit := map[string]*string{}
+		if req.Title != "" {
+			title := req.Title
+			edit["title"] = &title
+		}
+		if req.Body != nil && brk != "update-edit" {
+			edit["body"] = req.Body
+		}
+		err = send(base+"/edit", token, edit, nil)
+	}
+	if err == nil && req.Comment != "" {
+		err = send(base+"/comments", token, map[string]string{"id": id, "text": req.Comment}, nil)
 	}
 	if brk == "write-refused" {
 		err = nil
 	}
 	if err == nil {
 		return gungnir.TrackerAnswer{Version: 1, Op: req.Op}
+	}
+	var ue updateRefusedError
+	if errors.As(err, &ue) {
+		kind, states := gungnir.TrackerErrorUnknownState, ue.states
+		if ue.kind == string(gungnir.TrackerErrorTransitionRefused) {
+			kind, states = gungnir.TrackerErrorTransitionRefused, nil
+		}
+		switch brk {
+		case "errors/unknown_state":
+			if kind == gungnir.TrackerErrorUnknownState {
+				kind, states = gungnir.TrackerErrorTransitionRefused, nil
+			}
+		case "errors/transition_refused":
+			if kind == gungnir.TrackerErrorTransitionRefused {
+				kind = gungnir.TrackerErrorUnknownState
+			}
+		}
+		msg := ue.message
+		if msg == "" {
+			msg = "the tracker refuses this move"
+		}
+		a := errAnswer(req.Op, kind, msg)
+		a.Error.States = states
+		return a
 	}
 	var ce conflictError
 	if errors.As(err, &ce) {
@@ -239,10 +315,54 @@ func reportOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	return errAnswer(req.Op, errKind(err, brk), err.Error())
 }
 
+// deleteOp sends the delete of the request's key; -break=delete answers success and sends nothing.
+func deleteOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+	if req.Target == nil || req.Target.URL == "" {
+		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
+	}
+	if denied == "delete" {
+		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "the adapter does not delete")
+	}
+	switch brk {
+	case "delete-unsupported":
+		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "the credential may not delete")
+	case "delete-invalid":
+		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "bad delete")
+	}
+	if brk != "delete" {
+		rq, err := http.NewRequest(http.MethodDelete, req.Target.URL+"/items/"+url.PathEscape(req.Key), nil)
+		if err != nil {
+			return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "bad request url")
+		}
+		rq.Header.Set("Authorization", "Bearer "+os.Getenv("YGG_TRACKER_TOKEN"))
+		resp, err := client.Do(rq)
+		if err != nil {
+			return errAnswer(req.Op, errKind(connError{errors.New("tracker unreachable")}, brk), "tracker unreachable")
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode < 200 || resp.StatusCode > 299 {
+			err := statusError(resp.StatusCode)
+			return errAnswer(req.Op, errKind(err, brk), err.Error())
+		}
+	}
+	if brk == "delete-unsupported-removes" {
+		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "the credential may not delete")
+	}
+	return gungnir.TrackerAnswer{Version: 1, Op: req.Op}
+}
+
 // conflictError is a 409 of the sample tracker; state is the state the item is in.
 type conflictError struct{ state string }
 
 func (e conflictError) Error() string { return "tracker answered status 409" }
+
+// updateRefusedError is a 422 of the sample tracker: kind is its unknown_state or transition_refused.
+type updateRefusedError struct {
+	kind, message string
+	states        []string
+}
+
+func (e updateRefusedError) Error() string { return "tracker answered status 422" }
 
 // send posts a JSON body with the bearer token. The token never shows in an error.
 func send(u, token string, body, v any) error {
@@ -267,6 +387,18 @@ func send(u, token string, body, v any) error {
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&c)
 		return conflictError{c.State}
+	}
+	if resp.StatusCode == http.StatusUnprocessableEntity {
+		var u struct {
+			Error   string   `json:"error"`
+			Message string   `json:"message"`
+			States  []string `json:"states"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&u)
+		if u.Error == "unknown_state" || u.Error == "transition_refused" {
+			return updateRefusedError{u.Error, u.Message, u.States}
+		}
+		return statusError(resp.StatusCode)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return statusError(resp.StatusCode)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -38,11 +39,15 @@ type sampleTracker struct {
 	token string
 
 	limited      atomic.Bool // every request answers 429
-	writeRefused atomic.Bool // every POST answers 403
+	writeRefused atomic.Bool // every POST and DELETE answers 403
+
+	transitionRefused atomic.Bool // every move answers 422 transition_refused
 
 	mu    sync.Mutex
 	items []*sampleItem     // in key order: items[n-1] is ITEM-n
 	made  map[string]string // the key of the item made for a create id
+	wipe  bool              // a delete removes every item
+	next  int               // the number of the last key given, so a deleted key is never given again
 }
 
 func newSampleTracker(token string) *sampleTracker {
@@ -53,6 +58,8 @@ func newSampleTracker(token string) *sampleTracker {
 	mux.HandleFunc("GET /items", t.handleList)
 	mux.HandleFunc("POST /items/{key}/comments", t.handleComment)
 	mux.HandleFunc("POST /items/{key}/move", t.handleMove)
+	mux.HandleFunc("POST /items/{key}/edit", t.handleEdit)
+	mux.HandleFunc("DELETE /items/{key}", t.handleDelete)
 	t.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if t.limited.Load() {
 			http.Error(w, "too many requests", http.StatusTooManyRequests)
@@ -62,7 +69,7 @@ func newSampleTracker(token string) *sampleTracker {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		if r.Method == http.MethodPost && t.writeRefused.Load() {
+		if r.Method != http.MethodGet && t.writeRefused.Load() {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -74,7 +81,8 @@ func newSampleTracker(token string) *sampleTracker {
 func (t *sampleTracker) add(title, body, state string) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	key := fmt.Sprintf("ITEM-%d", len(t.items)+1)
+	t.next++
+	key := fmt.Sprintf("ITEM-%d", t.next)
 	t.items = append(t.items, &sampleItem{Key: key, Title: title, Body: body, State: state})
 	return key
 }
@@ -157,7 +165,7 @@ func (t *sampleTracker) inspect(key string) (Inspection, bool) {
 	if it == nil {
 		return Inspection{}, false
 	}
-	return Inspection{State: it.State, Comments: append([]string{}, it.Comments...)}, true
+	return Inspection{State: it.State, Comments: append([]string{}, it.Comments...), Title: it.Title, Body: it.Body}, true
 }
 
 func (t *sampleTracker) handleComment(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +210,17 @@ func (t *sampleTracker) handleMove(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if it.State != in.Expected {
+	if !slices.Contains(sampleStateNames(), in.To) {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": "unknown_state", "states": sampleStateNames()})
+		return
+	}
+	if t.transitionRefused.Load() {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{
+			"error": "transition_refused", "message": "the workflow refuses this move",
+		})
+		return
+	}
+	if in.Expected != "" && it.State != in.Expected {
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(map[string]string{"state": it.State})
 		return
@@ -229,7 +247,8 @@ func (t *sampleTracker) handleCreate(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(t.find(key))
 		return
 	}
-	key := fmt.Sprintf("ITEM-%d", len(t.items)+1)
+	t.next++
+	key := fmt.Sprintf("ITEM-%d", t.next)
 	it := &sampleItem{Key: key, Title: in.Title, Body: in.Body, State: in.State}
 	t.items = append(t.items, it)
 	if t.made == nil {
@@ -237,4 +256,64 @@ func (t *sampleTracker) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	t.made[in.ID] = key
 	_ = json.NewEncoder(w).Encode(it)
+}
+
+// handleEdit sets the title and the body the post holds; a field left out stays.
+func (t *sampleTracker) handleEdit(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Title *string `json:"title"`
+		Body  *string `json:"body"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	it := t.find(r.PathValue("key"))
+	if it == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if in.Title != nil {
+		it.Title = *in.Title
+	}
+	if in.Body != nil {
+		it.Body = *in.Body
+	}
+	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+}
+
+// handleDelete removes an item; the keys of the other items stay.
+func (t *sampleTracker) handleDelete(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i, it := range t.items {
+		if it.Key == key {
+			t.items = slices.Delete(t.items, i, i+1)
+			if t.wipe {
+				t.items = nil
+			}
+			_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+			return
+		}
+	}
+	http.NotFound(w, r)
+}
+
+// sampleStateNames returns the six states, sorted.
+func sampleStateNames() []string {
+	var names []string
+	for _, n := range sampleStates {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func writeJSONStatus(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
 }
