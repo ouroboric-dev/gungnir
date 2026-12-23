@@ -19,11 +19,11 @@ func TestTrackerProtocolConstants(t *testing.T) {
 	if TrackerProtocolVersion != 1 {
 		t.Fatalf("version = %d", TrackerProtocolVersion)
 	}
-	ops := []TrackerOp{TrackerOpDescribe, TrackerOpGet, TrackerOpList, TrackerOpReport, TrackerOpCreate}
-	if want := []TrackerOp{"describe", "get", "list", "report", "create"}; !slices.Equal(ops, want) {
+	ops := []TrackerOp{TrackerOpDescribe, TrackerOpGet, TrackerOpList, TrackerOpReport, TrackerOpCreate, TrackerOpAdd, TrackerOpUpdate, TrackerOpDelete}
+	if want := []TrackerOp{"describe", "get", "list", "report", "create", "add", "update", "delete"}; !slices.Equal(ops, want) {
 		t.Fatalf("ops = %v", ops)
 	}
-	want := []TrackerErrorKind{"not_found", "credential_refused", "rate_limited", "unreachable", "unsupported", "moved", "invalid"}
+	want := []TrackerErrorKind{"not_found", "credential_refused", "rate_limited", "unreachable", "unsupported", "moved", "invalid", "unknown_state", "transition_refused"}
 	if got := AllTrackerErrorKinds(); !slices.Equal(got, want) {
 		t.Fatalf("kinds = %v", got)
 	}
@@ -50,6 +50,13 @@ func TestTrackerRequestWritesOnlyItsOperationsFields(t *testing.T) {
 		{"create", TrackerRequest{Version: 1, Op: TrackerOpCreate, ID: "c1", Title: "T", Body: &body, State: "open",
 			Labels: []string{"a"}, DependsOn: []string{"K-2"}, Type: "task", Parent: "K-0"},
 			`{"version":1,"op":"create","id":"c1","title":"T","body":"text","state":"open","labels":["a"],"depends_on":["K-2"],"type":"task","parent":"K-0"}`},
+		{"add", TrackerRequest{Version: 1, Op: TrackerOpAdd, ID: "a1", Title: "T", Body: &body, State: "open", Labels: []string{"a"}},
+			`{"version":1,"op":"add","id":"a1","title":"T","body":"text","state":"open","labels":["a"]}`},
+		{"update with expected", TrackerRequest{Version: 1, Op: TrackerOpUpdate, Key: "K-1", State: "done", Expected: "open"},
+			`{"version":1,"op":"update","key":"K-1","state":"done","expected":"open"}`},
+		{"update comment", TrackerRequest{Version: 1, Op: TrackerOpUpdate, Key: "K-1", ID: "c1", Comment: "hi"},
+			`{"version":1,"op":"update","key":"K-1","id":"c1","comment":"hi"}`},
+		{"delete", TrackerRequest{Version: 1, Op: TrackerOpDelete, Key: "K-1"}, `{"version":1,"op":"delete","key":"K-1"}`},
 		{"create empty body", TrackerRequest{Version: 1, Op: TrackerOpCreate, ID: "c1", Title: "T", Body: &empty},
 			`{"version":1,"op":"create","id":"c1","title":"T","body":""}`},
 	} {
@@ -81,6 +88,13 @@ func TestTrackerAnswerWritesOnlyItsOperationsFields(t *testing.T) {
 		{"list empty", TrackerAnswer{Version: 1, Op: TrackerOpList, Items: []TrackerWireItem{}}, `{"version":1,"op":"list","items":[]}`},
 		{"report", TrackerAnswer{Version: 1, Op: TrackerOpReport}, `{"version":1,"op":"report"}`},
 		{"create", TrackerAnswer{Version: 1, Op: TrackerOpCreate, Item: &item}, `{"version":1,"op":"create","item":` + itemJSON + `}`},
+		{"add", TrackerAnswer{Version: 1, Op: TrackerOpAdd, Item: &item}, `{"version":1,"op":"add","item":` + itemJSON + `}`},
+		{"update", TrackerAnswer{Version: 1, Op: TrackerOpUpdate}, `{"version":1,"op":"update"}`},
+		{"delete", TrackerAnswer{Version: 1, Op: TrackerOpDelete}, `{"version":1,"op":"delete"}`},
+		{"unknown_state with states", TrackerAnswer{Version: 1, Op: TrackerOpUpdate, Error: &TrackerError{Kind: TrackerErrorUnknownState, Message: "m", States: []string{"open", "done"}}},
+			`{"version":1,"op":"update","error":{"kind":"unknown_state","message":"m","states":["open","done"]}}`},
+		{"unknown_state without states", TrackerAnswer{Version: 1, Op: TrackerOpUpdate, Error: &TrackerError{Kind: TrackerErrorUnknownState, Message: "m"}},
+			`{"version":1,"op":"update","error":{"kind":"unknown_state","message":"m"}}`},
 		{"error", TrackerAnswer{Version: 1, Op: TrackerOpReport, Error: &TrackerError{Kind: TrackerErrorMoved, Message: "m", State: "done"}},
 			`{"version":1,"op":"report","error":{"kind":"moved","message":"m","state":"done"}}`},
 	} {
