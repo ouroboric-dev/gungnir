@@ -466,6 +466,17 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   leaf keeps its copy of a consumed leaf's contract (`path`) and the check of `leaf.checks` that compares the two
   (`check`); each path is a regular file of the template. Finding the consumed leaf and its file, and writing it, are
   Odin's.
+- `pack.yaml` `leaf.standalone` describes the leaf when it consumes no other leaf. Its keys are `template` (required: a
+  folder of the realm that holds every file of `leaf.first_commit`; it need not hold `leaf.contract_copy.path`),
+  `needs`, `settings`, `make`, `checks` (the ladder) and `commands` (check commands by name). The load refuses an
+  unknown key; a template outside the realm, not a folder, or missing a first-commit file; an unknown or repeated
+  need; a setting whose need is not in `leaf.standalone.needs`, or with `consumes` (a standalone leaf consumes no
+  leaf); a make command that is not one command line; a ladder check that neither the pack's `checks` nor `commands`
+  defines, or one named twice; an empty command; a ladder without the `leaf.captures` or `leaf.contract_copy` check
+  when those are set, or with the `leaf.renders` check; and the block beside `leaf.contract`. `Pack.Standalone`
+  returns the pack as a standalone leaf sees it: the block's own needs and settings, nothing inherited; the block's
+  template; the pack's checks with `commands` laid over them; `make` and the ladder from `leaf` when the block names
+  none. It shares no slice or map with the pack. On a pack without the block it returns the pack itself.
 - The source `realm_rules` stands for the rules of the run's realms: each realm's name, its version and the
   `AGENTS.md` of its template (change given-up-tasks). Only a scratch agent may declare it, and here `CheckTypes`
   itself refuses it on a loop, a reviewer or an agent in a leaf, with the node's name: such a session has the

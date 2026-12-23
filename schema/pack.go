@@ -2,9 +2,11 @@ package schema
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -54,6 +56,77 @@ type Pack struct {
 	// value wired from a service of Needs, a value wired from a leaf the leaf consumes, or a generated secret.
 	// A runtime realm's pack has none.
 	Settings map[string]PackSetting `yaml:"settings"`
+}
+
+// Standalone returns the pack as a standalone leaf sees it: the pack itself when its leaf has no standalone block,
+// else a copy that takes the block's template, needs, settings, make and check ladder, and the block's commands over
+// the pack's checks. Where the block names no make or ladder, those of leaf stand. The copy shares no map, slice or
+// pointer with the pack, and the pack is not changed.
+func (p *Pack) Standalone() *Pack {
+	if p.Leaf == nil || p.Leaf.Standalone == nil {
+		return p
+	}
+	v := deepCopy(p)
+	r := v.Leaf
+	s := r.Standalone
+	r.Standalone = nil
+	v.Needs = s.Needs
+	v.Settings = s.Settings
+	if v.Settings == nil {
+		v.Settings = map[string]PackSetting{}
+	}
+	if v.Checks == nil {
+		v.Checks = make(map[string][]string, len(s.Commands))
+	}
+	maps.Copy(v.Checks, s.Commands)
+	r.Template = s.Template
+	if s.Make != nil {
+		r.Make = s.Make
+	}
+	if len(s.Checks) > 0 {
+		r.Checks = s.Checks
+	}
+	return v
+}
+
+// deepCopy returns a copy of v that shares no map, slice or pointer with it, whatever fields v gains. v's structs
+// have exported fields only, and hold no cycle.
+func deepCopy[T any](v T) T {
+	out := reflect.New(reflect.TypeFor[T]()).Elem()
+	copyInto(out, reflect.ValueOf(v))
+	return out.Interface().(T)
+}
+
+func copyInto(dst, src reflect.Value) {
+	switch src.Kind() {
+	case reflect.Pointer:
+		if !src.IsNil() {
+			dst.Set(reflect.New(src.Type().Elem()))
+			copyInto(dst.Elem(), src.Elem())
+		}
+	case reflect.Struct:
+		for i := range src.NumField() {
+			copyInto(dst.Field(i), src.Field(i))
+		}
+	case reflect.Slice:
+		if !src.IsNil() {
+			dst.Set(reflect.MakeSlice(src.Type(), src.Len(), src.Len()))
+			for i := range src.Len() {
+				copyInto(dst.Index(i), src.Index(i))
+			}
+		}
+	case reflect.Map:
+		if !src.IsNil() {
+			dst.Set(reflect.MakeMapWithSize(src.Type(), src.Len()))
+			for it := src.MapRange(); it.Next(); {
+				val := reflect.New(src.Type().Elem()).Elem()
+				copyInto(val, it.Value())
+				dst.SetMapIndex(it.Key(), val)
+			}
+		}
+	default:
+		dst.Set(src)
+	}
 }
 
 // SettingForm is which of the four forms a PackSetting takes.
@@ -211,6 +284,18 @@ type PackRecipe struct {
 	ContractCopy *PackContractCopy `yaml:"contract_copy"`
 	// Make is the commands a product's `make lint` and `make test` run in the leaf's folder. Nil, the recipe names none.
 	Make *PackMake `yaml:"make"`
+	// Standalone is the leaf as it is when it consumes no other leaf. Nil, the leaf has no standalone form.
+	Standalone *PackStandalone `yaml:"standalone"`
+}
+
+// PackStandalone is the leaf as it is when it consumes no other leaf.
+type PackStandalone struct {
+	Template string                 `yaml:"template"` // the standalone leaf's template directory, relative to the pack
+	Needs    []string               `yaml:"needs"`    // the services the standalone leaf needs
+	Settings map[string]PackSetting `yaml:"settings"` // the runtime settings of the standalone leaf
+	Make     *PackMake              `yaml:"make"`     // the commands a product's `make lint` and `make test` run in the standalone leaf
+	Checks   []string               `yaml:"checks"`   // the check ladder of the standalone leaf, by name
+	Commands map[string][]string    `yaml:"commands"` // the commands of the checks the standalone leaf runs in place of the pack's, by check name
 }
 
 // PackContractCopy is the copy a leaf keeps of the contract of a leaf it consumes (change contract-input). Odin gives
@@ -333,6 +418,90 @@ type PackRole struct {
 	Model string `yaml:"model"`
 }
 
+// checkStandalone checks the standalone block of the leaf recipe: the leaf owns no contract, and its template is a
+// directory of the realm that holds the files of first_commit.
+func (p *Pack) checkStandalone(file, dir string) error {
+	r, s := p.Leaf, p.Leaf.Standalone
+	if r.Contract != "" {
+		return fmt.Errorf("%s: leaf.standalone cannot go with leaf.contract: a leaf whose contract others copy cannot be standalone", file)
+	}
+	ok := filepath.IsLocal(s.Template)
+	if ok {
+		st, err := os.Stat(filepath.Join(dir, s.Template))
+		ok = err == nil && st.IsDir()
+	}
+	if !ok {
+		return fmt.Errorf("%s: leaf.standalone.template %q must be a directory inside the realm", file, s.Template)
+	}
+	for _, f := range r.FirstCommit {
+		if st, err := os.Lstat(filepath.Join(dir, s.Template, f)); err != nil || !st.Mode().IsRegular() {
+			return fmt.Errorf("%s: leaf.standalone.template: leaf.first_commit file %s/%s must be a regular file", file, s.Template, f)
+		}
+	}
+	return p.checkStandaloneShape(file)
+}
+
+// checkStandaloneShape checks what the standalone block holds beside its template: its needs, settings, make
+// commands and check ladder, and that the ladder fits the leaf's captures, contract copy and renders.
+func (p *Pack) checkStandaloneShape(file string) error {
+	r, s := p.Leaf, p.Leaf.Standalone
+	seenNeed := map[string]bool{}
+	for _, n := range s.Needs {
+		if !gungnir.ValidNeed(n) {
+			return fmt.Errorf("%s: leaf.standalone.needs names %q, which is not a need (%s)", file, n, needNames())
+		}
+		if seenNeed[n] {
+			return fmt.Errorf("%s: leaf.standalone.needs names %q twice", file, n)
+		}
+		seenNeed[n] = true
+	}
+	for _, name := range sortedKeys(s.Settings) {
+		st := s.Settings[name]
+		if err := st.check(file+": leaf.standalone", name); err != nil {
+			return err
+		}
+		if st.Consumes != "" {
+			return fmt.Errorf("%s: leaf.standalone.settings.%s has consumes: a standalone leaf consumes no leaf", file, name)
+		}
+		if st.Need != "" && !seenNeed[st.Need] {
+			return fmt.Errorf("%s: leaf.standalone.settings.%s names need %q, which is not in leaf.standalone.needs", file, name, st.Need)
+		}
+	}
+	if s.Make != nil {
+		for _, c := range []struct{ what, cmd string }{{"lint", s.Make.Lint}, {"test", s.Make.Test}} {
+			if !oneCommandLine.MatchString(c.cmd) {
+				return fmt.Errorf("%s: leaf.standalone.make.%s must be one command line", file, c.what)
+			}
+		}
+	}
+	seenCheck := map[string]bool{}
+	for _, c := range s.Checks {
+		_, inPack := p.Checks[c]
+		_, inCommands := s.Commands[c]
+		if !inPack && !inCommands {
+			return fmt.Errorf("%s: leaf.standalone.checks names %q, which neither the pack's checks nor leaf.standalone.commands define", file, c)
+		}
+		if seenCheck[c] {
+			return fmt.Errorf("%s: leaf.standalone.checks names %q twice", file, c)
+		}
+		seenCheck[c] = true
+	}
+	ladder := s.Checks
+	if len(ladder) == 0 {
+		ladder = r.Checks
+	}
+	if r.Captures != "" && !slices.Contains(ladder, r.Captures) {
+		return fmt.Errorf("%s: leaf.captures names %q, which is not in the standalone ladder", file, r.Captures)
+	}
+	if r.ContractCopy != nil && !slices.Contains(ladder, r.ContractCopy.Check) {
+		return fmt.Errorf("%s: leaf.contract_copy.check names %q, which is not in the standalone ladder", file, r.ContractCopy.Check)
+	}
+	if r.Renders != "" && slices.Contains(ladder, r.Renders) {
+		return fmt.Errorf("%s: leaf.renders names %q, which is in the standalone ladder: the check that draws prototype pages is not a rung of the ladder", file, r.Renders)
+	}
+	return nil
+}
+
 // checkRecipe checks the leaf recipe and the services: every path stays inside the realm and is there,
 // every check the recipe names is defined, and the services are what a sandbox can start.
 func (p *Pack) checkRecipe(file, dir string) error {
@@ -438,6 +607,11 @@ func (p *Pack) checkRecipe(file, dir string) error {
 				return fmt.Errorf("%s: leaf.checks names %q twice", file, c)
 			}
 			seen[c] = true
+		}
+		if r.Standalone != nil {
+			if err := p.checkStandalone(file, dir); err != nil {
+				return err
+			}
 		}
 	}
 	if err := gungnir.ValidateServices(p.ServiceList()); err != nil {

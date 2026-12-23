@@ -93,6 +93,20 @@
             "test": { "type": "string", "minLength": 1 }
           }
         },
+        "standalone": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["template"],
+          "description": "the leaf as it is when it consumes no other leaf: its own template, needs, settings, make commands, check ladder and check commands; the loader checks the template is a directory of the realm with the files of first_commit, and that leaf.contract is not set",
+          "properties": {
+            "template": { "type": "string", "minLength": 1, "description": "the standalone leaf's template directory, relative to the pack" },
+            "needs": { "$ref": "#/properties/needs" },
+            "settings": { "$ref": "#/properties/settings" },
+            "make": { "$ref": "#/properties/leaf/properties/make" },
+            "checks": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }, "description": "the check ladder of the standalone leaf, by name" },
+            "commands": { "$ref": "#/properties/checks" }
+          }
+        },
         "contract_copy": {
           "type": "object",
           "additionalProperties": false,
