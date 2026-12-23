@@ -117,7 +117,8 @@ nodes:
         max_tokens: 300000
         max_turns: 30
         timeout: 15m
-  # The founder approves the screens from their prototypes before planning starts (spec §7.1): ygg review shows them.
+  # The founder approves the screens from their prototypes before planning starts (spec §7.1):
+  # ygg run review shows them.
   # A run that skipped the UI design skips this approval point too. What is chosen here reaches ui.md. A rejection
   # designs again from the outline.
   - id: ui-gate

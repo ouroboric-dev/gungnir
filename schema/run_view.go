@@ -113,7 +113,7 @@ type RunViewUsage struct {
 	LocalSessions int `json:"local_sessions,omitempty"`
 }
 
-// RunViewLoop is a loop's figures, as ygg status gives them.
+// RunViewLoop is a loop's figures, as ygg view status gives them.
 type RunViewLoop struct {
 	Attempt int    `json:"attempt"`
 	Limit   int    `json:"limit"`

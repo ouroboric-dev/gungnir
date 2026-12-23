@@ -143,7 +143,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   one entry for each project by the exact text of `project`, with `kind` (only `command`), `command`, and the optional
   `scope`, `url` and `token_env`, the name of the environment variable that holds the credential, never its value.
   `TrackerTokenEnv` is `YGG_TRACKER_TOKEN`.
-- Defines the ledger fields that `ygg metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
+- Defines the ledger fields that `ygg view metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a
   run (`ygg.factory.version`, on `run_started` and `run_resumed`).

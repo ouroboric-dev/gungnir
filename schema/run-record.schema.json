@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ouroboric-dev/gungnir/schema/run-record.schema.json",
   "title": "ygg.run-record/v1",
-  "description": "A run's experiment record: the JSON of ygg metrics --json (odin/internal/metrics/types.go), unchanged, plus the optional setup, harness, retro and judgements. Written by Odin, not an agent, so it has no blocked. The metrics integers are as typed in Go; bounds on them are left to the parity test.",
+  "description": "A run's experiment record: the JSON of ygg view metrics --json (odin/internal/metrics/types.go), unchanged, plus the optional setup, harness, retro and judgements. Written by Odin, not an agent, so it has no blocked. The metrics integers are as typed in Go; bounds on them are left to the parity test.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -223,7 +223,7 @@
           "type": "integer"
         },
         "items": {
-          "description": "Null when there are none, as ygg metrics --json writes it.",
+          "description": "Null when there are none, as ygg view metrics --json writes it.",
           "type": [
             "array",
             "null"
