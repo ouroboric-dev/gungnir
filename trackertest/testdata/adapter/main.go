@@ -72,7 +72,7 @@ func main() {
 		}
 		ans = map[string]any{
 			"version": 1, "op": req.Op, "versions": versions, "tracker": tracker,
-			"fields": []string{}, "can": gungnir.TrackerCan{Comment: true, Edit: true, State: true, Add: true},
+			"fields": []string{}, "can": gungnir.TrackerCan{Comment: true, Edit: true, State: true, Add: true, Delete: true},
 			"public": "unknown",
 		}
 	case gungnir.TrackerOpGet, gungnir.TrackerOpList:
@@ -81,6 +81,8 @@ func main() {
 		ans = updateOp(req, *brk)
 	case gungnir.TrackerOpAdd:
 		ans = addOp(req, *brk)
+	case gungnir.TrackerOpDelete:
+		ans = deleteOp(req, *brk)
 	default:
 		ans = gungnir.TrackerAnswer{Version: 1, Op: req.Op, Error: &gungnir.TrackerError{
 			Kind: gungnir.TrackerErrorUnsupported, Message: "not supported",
@@ -251,6 +253,39 @@ func updateOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 		return a
 	}
 	return errAnswer(req.Op, errKind(err, brk), err.Error())
+}
+
+// deleteOp sends the delete of the request's key; -break=delete answers success and sends nothing.
+func deleteOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
+	if req.Target == nil || req.Target.URL == "" {
+		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
+	}
+	switch brk {
+	case "delete-unsupported":
+		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "the credential may not delete")
+	case "delete-invalid":
+		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "bad delete")
+	}
+	if brk != "delete" {
+		rq, err := http.NewRequest(http.MethodDelete, req.Target.URL+"/items/"+url.PathEscape(req.Key), nil)
+		if err != nil {
+			return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "bad request url")
+		}
+		rq.Header.Set("Authorization", "Bearer "+os.Getenv("YGG_TRACKER_TOKEN"))
+		resp, err := client.Do(rq)
+		if err != nil {
+			return errAnswer(req.Op, errKind(connError{errors.New("tracker unreachable")}, brk), "tracker unreachable")
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode < 200 || resp.StatusCode > 299 {
+			err := statusError(resp.StatusCode)
+			return errAnswer(req.Op, errKind(err, brk), err.Error())
+		}
+	}
+	if brk == "delete-unsupported-removes" {
+		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "the credential may not delete")
+	}
+	return gungnir.TrackerAnswer{Version: 1, Op: req.Op}
 }
 
 // conflictError is a 409 of the sample tracker; state is the state the item is in.

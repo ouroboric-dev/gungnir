@@ -90,6 +90,7 @@ func caseAbilities(_ context.Context, e *env) outcome {
 		{"can.edit", "update-edit", e.st.can.Edit},
 		{"can.state", "update-moved", e.st.can.State},
 		{"can.add", "add-once", e.st.can.Add},
+		{"can.delete", "delete", e.st.can.Delete},
 	} {
 		if !a.claimed {
 			continue

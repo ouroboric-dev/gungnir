@@ -159,7 +159,7 @@ func TestCheckSampleAdapterPasses(t *testing.T) {
 		}
 	}
 	want := []string{"describe", "required-fields", "list-pages",
-		"write-refused", "update-moved", "update-once", "update-edit", "add-once",
+		"write-refused", "update-moved", "update-once", "update-edit", "add-once", "delete",
 		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable",
 		"credential-redirect", "hostile-body", "read-after-write", "credential-not-in-output", "abilities"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
@@ -177,6 +177,7 @@ func TestBrokenAdapterFailsItsCase(t *testing.T) {
 		{"update-once", "update-once", "update: the same id sent twice left 2 comments on ITEM-1, want 1"},
 		{"update-edit", "update-edit", "body"},
 		{"add-once", "add-once", `add: the same id sent twice made 2 items titled "trackertest add-once", want 1`},
+		{"delete", "delete", "get answers the item after delete, want not_found"},
 		{"errors/not_found", "errors/not_found", "want error kind not_found, got unreachable"},
 		{"errors/credential_refused", "errors/credential_refused", "get: want error kind credential_refused, got invalid"},
 		{"errors/rate_limited", "errors/rate_limited", "get: want error kind rate_limited, got unreachable"},
@@ -280,6 +281,7 @@ func TestUnsupportedSetupSkips(t *testing.T) {
 	for name, reason := range map[string]string{
 		"update-once":               "the setup cannot inspect the tracker (Inspect: unsupported)",
 		"update-edit":               "the setup cannot inspect the tracker (Inspect: unsupported)",
+		"delete":                    "the setup cannot inspect the tracker (Inspect: unsupported)",
 		"write-refused":             "the setup cannot provoke a refused write (Fault: unsupported)",
 		"errors/credential_refused": "the setup cannot provoke a refused credential (Fault: unsupported)",
 		"errors/rate_limited":       "the setup cannot provoke a rate limit (Fault: unsupported)",
@@ -303,8 +305,8 @@ func TestRunNamesSubtests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Cases) != 17 || len(got.Cases) != len(want.Cases) {
-		t.Fatalf("Run reported %d cases, Check %d, want 17", len(got.Cases), len(want.Cases))
+	if len(got.Cases) != 18 || len(got.Cases) != len(want.Cases) {
+		t.Fatalf("Run reported %d cases, Check %d, want 18", len(got.Cases), len(want.Cases))
 	}
 	for i, c := range got.Cases {
 		if c.Name != want.Cases[i].Name || c.Status != want.Cases[i].Status {
@@ -357,4 +359,55 @@ func TestTokenEnvIsGungnirTrackerTokenEnv(t *testing.T) {
 	if TokenEnv != gungnir.TrackerTokenEnv {
 		t.Fatalf("TokenEnv = %q", TokenEnv)
 	}
+}
+
+func TestDeleteAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		brk    string
+		status Status
+		reason string
+	}{
+		{"delete-unsupported", Passed, ""},
+		{"delete-unsupported-removes", Failed, "delete ITEM-1: answered unsupported but get no longer finds the item"},
+		{"delete-invalid", Failed, "delete: want no error or error kind unsupported, got invalid"},
+	} {
+		t.Run(tc.brk, func(t *testing.T) {
+			c := caseOf(t, cfgFor(10*time.Second, "-break="+tc.brk), "delete")
+			if c.Status != tc.status || c.Reason != tc.reason {
+				t.Fatalf("delete = %+v, want %s with %q", c, tc.status, tc.reason)
+			}
+		})
+	}
+}
+
+// findingSetup is a setup whose Inspect still finds every item.
+type findingSetup struct{ *sampleSetup }
+
+func (findingSetup) Inspect(context.Context, string) (Inspection, error) { return Inspection{}, nil }
+
+func TestDeleteFailsWhenInspectFindsItem(t *testing.T) {
+	cfg := cfgFor(10 * time.Second)
+	cfg.Setup = findingSetup{&sampleSetup{}}
+	c := caseOf(t, cfg, "delete")
+	if c.Status != Failed || c.Reason != "delete ITEM-1: Inspect still finds the item" {
+		t.Fatalf("delete = %+v", c)
+	}
+}
+
+func TestDeleteFailsWhenOtherItemGone(t *testing.T) {
+	cfg := cfgFor(10 * time.Second)
+	cfg.Setup = &wipeSetup{&sampleSetup{}}
+	c := caseOf(t, cfg, "delete")
+	if c.Status != Failed || !strings.Contains(c.Reason, "delete ITEM-1: get of ITEM-2 answers") {
+		t.Fatalf("delete = %+v", c)
+	}
+}
+
+// wipeSetup seeds a tracker whose delete removes every item.
+type wipeSetup struct{ *sampleSetup }
+
+func (w *wipeSetup) Seed(ctx context.Context, req SeedRequest) (Seeded, error) {
+	out, err := w.sampleSetup.Seed(ctx, req)
+	w.tr.wipe = true
+	return out, err
 }

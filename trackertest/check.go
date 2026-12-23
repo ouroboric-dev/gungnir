@@ -40,6 +40,7 @@ var cases = []testCase{
 	{"update-once", caseUpdateOnce},
 	{"update-edit", caseUpdateEdit},
 	{"add-once", caseAddOnce},
+	{"delete", caseDelete},
 	{"errors/not_found", caseErrNotFound},
 	{"errors/credential_refused", caseErrCredentialRefused},
 	{"errors/rate_limited", caseErrRateLimited},

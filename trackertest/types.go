@@ -27,7 +27,8 @@ type Config struct {
 // errors.Is); Seed may not.
 //
 // When SeedRequest.ManyPages is true the setup adds items in the state of the first item asked for until a list
-// of that state needs at least three pages. A fault holds until Cleanup.
+// of that state needs at least three pages. A fault holds until Cleanup. After an item is deleted, Inspect of its
+// key returns an error that is not ErrUnsupported.
 type Setup interface {
 	Seed(ctx context.Context, req SeedRequest) (Seeded, error)
 	Inspect(ctx context.Context, key string) (Inspection, error)
