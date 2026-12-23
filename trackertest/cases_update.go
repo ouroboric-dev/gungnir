@@ -52,7 +52,7 @@ func caseWriteRefused(ctx context.Context, e *env) outcome {
 }
 
 func caseUpdateMoved(ctx context.Context, e *env) outcome {
-	if r := canWrite(e, "move", func(c gungnir.TrackerCan) bool { return c.Move }); r != "" {
+	if r := canWrite(e, "state", func(c gungnir.TrackerCan) bool { return c.State }); r != "" {
 		return skip(r)
 	}
 	items := []SeedItem{readyItem, {Title: "second item", Body: "body", Stage: gungnir.TrackerStageActive}}

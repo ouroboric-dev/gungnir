@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ouroboric-dev/gungnir/schema/tracker-protocol.schema.json",
   "title": "ygg.tracker-protocol/v1",
-  "description": "The tracker adapter protocol, version 1: one request and one answer for each of describe, get, list, report, create, add, update and delete.",
+  "description": "The tracker adapter protocol, version 1: one request and one answer for each of describe, get, list, add, update and delete.",
   "oneOf": [
     {"$ref": "#/$defs/request"},
     {"$ref": "#/$defs/answer"}
@@ -17,8 +17,6 @@
         {"$ref": "#/$defs/request-describe"},
         {"$ref": "#/$defs/request-get"},
         {"$ref": "#/$defs/request-list"},
-        {"$ref": "#/$defs/request-report"},
-        {"$ref": "#/$defs/request-create"},
         {"$ref": "#/$defs/request-add"},
         {"$ref": "#/$defs/request-update"},
         {"$ref": "#/$defs/request-delete"}
@@ -68,46 +66,6 @@
           "minItems": 1,
           "uniqueItems": true
         }
-      }
-    },
-    "request-report": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["version", "op", "id", "key", "comment"],
-      "properties": {
-        "version": {"$ref": "#/$defs/version"},
-        "target": {"$ref": "#/$defs/target"},
-        "op": {"const": "report"},
-        "id": {"$ref": "tracker-item.schema.json#/$defs/text"},
-        "key": {"$ref": "tracker-item.schema.json#/$defs/text"},
-        "comment": {"$ref": "tracker-item.schema.json#/$defs/text"},
-        "move": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["to", "expected"],
-          "properties": {
-            "to": {"$ref": "tracker-item.schema.json#/$defs/text"},
-            "expected": {"$ref": "tracker-item.schema.json#/$defs/text"}
-          }
-        }
-      }
-    },
-    "request-create": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["version", "op", "id", "title", "body", "state"],
-      "properties": {
-        "version": {"$ref": "#/$defs/version"},
-        "target": {"$ref": "#/$defs/target"},
-        "op": {"const": "create"},
-        "id": {"$ref": "tracker-item.schema.json#/$defs/text"},
-        "title": {"$ref": "tracker-item.schema.json#/$defs/title"},
-        "body": {"type": "string"},
-        "state": {"$ref": "tracker-item.schema.json#/$defs/text"},
-        "labels": {"$ref": "tracker-item.schema.json#/$defs/words"},
-        "depends_on": {"$ref": "tracker-item.schema.json#/$defs/words"},
-        "type": {"type": "string"},
-        "parent": {"type": "string"}
       }
     },
     "request-add": {
@@ -187,8 +145,6 @@
         {"$ref": "#/$defs/answer-describe"},
         {"$ref": "#/$defs/answer-get"},
         {"$ref": "#/$defs/answer-list"},
-        {"$ref": "#/$defs/answer-report"},
-        {"$ref": "#/$defs/answer-create"},
         {"$ref": "#/$defs/answer-add"},
         {"$ref": "#/$defs/answer-update"},
         {"$ref": "#/$defs/answer-delete"},
@@ -217,11 +173,13 @@
         "can": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["comment", "move", "create"],
+          "required": ["comment", "edit", "state", "add", "delete"],
           "properties": {
             "comment": {"type": "boolean"},
-            "move": {"type": "boolean"},
-            "create": {"type": "boolean"}
+            "edit": {"type": "boolean"},
+            "state": {"type": "boolean"},
+            "add": {"type": "boolean"},
+            "delete": {"type": "boolean"}
           }
         },
         "public": {"enum": ["yes", "no", "unknown"]}
@@ -245,25 +203,6 @@
         "version": {"$ref": "#/$defs/version"},
         "op": {"const": "list"},
         "items": {"type": "array", "items": {"$ref": "#/$defs/item"}}
-      }
-    },
-    "answer-report": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["version", "op"],
-      "properties": {
-        "version": {"$ref": "#/$defs/version"},
-        "op": {"const": "report"}
-      }
-    },
-    "answer-create": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["version", "op", "item"],
-      "properties": {
-        "version": {"$ref": "#/$defs/version"},
-        "op": {"const": "create"},
-        "item": {"$ref": "#/$defs/item"}
       }
     },
     "answer-add": {
@@ -300,7 +239,7 @@
       "required": ["version", "op", "error"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
-        "op": {"enum": ["describe", "get", "list", "report", "create", "add", "update", "delete"]},
+        "op": {"enum": ["describe", "get", "list", "add", "update", "delete"]},
         "error": {"$ref": "#/$defs/error"}
       }
     },

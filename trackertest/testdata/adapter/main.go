@@ -72,7 +72,7 @@ func main() {
 		}
 		ans = map[string]any{
 			"version": 1, "op": req.Op, "versions": versions, "tracker": tracker,
-			"fields": []string{}, "can": gungnir.TrackerCan{Comment: true, Move: true, Create: true},
+			"fields": []string{}, "can": gungnir.TrackerCan{Comment: true, State: true, Add: true},
 			"public": "unknown",
 		}
 	case gungnir.TrackerOpGet, gungnir.TrackerOpList:
