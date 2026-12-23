@@ -164,7 +164,7 @@ func caseReadAfterWrite(ctx context.Context, e *env) outcome {
 		a, b := s.States[1], s.States[2]
 		rep, err := runOne(ctx, e.cfg, e.st, s.Token, gungnir.TrackerRequest{
 			Op: gungnir.TrackerOpUpdate, Target: s.Target, Key: s.Keys[1],
-			ID: e.st.newID("read-after-write"), State: b, Expected: a,
+			State: b, Expected: a,
 		})
 		if err != nil {
 			return fail("%v", err)

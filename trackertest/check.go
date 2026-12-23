@@ -85,6 +85,7 @@ func (e *env) withTracker(ctx context.Context, req SeedRequest, fn func(Seeded) 
 	if err != nil {
 		return fail("seed: %v", err)
 	}
+	e.st.addMapped(seeded.States)
 	return fn(seeded)
 }
 
@@ -126,7 +127,11 @@ func Run(t *testing.T, cfg Config) Report {
 }
 
 func caseDescribe(ctx context.Context, e *env) outcome {
-	return e.withTracker(ctx, SeedRequest{}, func(s Seeded) outcome {
+	var items []SeedItem
+	for _, stage := range gungnir.AllTrackerStages() {
+		items = append(items, SeedItem{Title: "describe " + string(stage), Body: "body", Stage: stage})
+	}
+	return e.withTracker(ctx, SeedRequest{Items: items}, func(s Seeded) outcome {
 		req := gungnir.TrackerRequest{Op: gungnir.TrackerOpDescribe, Target: s.Target}
 		ans, err := runOne(ctx, e.cfg, e.st, s.Token, req)
 		if err != nil {

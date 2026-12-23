@@ -2,6 +2,7 @@ package trackertest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -9,11 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ouroboric-dev/gungnir"
+	"github.com/ouroboric-dev/gungnir/schema"
 )
 
 const sampleToken = "sample-token-123"
@@ -482,5 +485,73 @@ func TestUnknownDenyAbilityExits(t *testing.T) {
 	out, err := exec.Command(adapterPath, "-deny=fly").CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "fly") {
 		t.Fatalf("err = %v, out = %q", err, out)
+	}
+}
+
+func TestEveryRequestCarriesMappedStates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "requests")
+	if _, err := Check(context.Background(), cfgFor(10*time.Second, "-record="+path)); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) == 0 || lines[0] == "" {
+		t.Fatal("no request recorded")
+	}
+	var first struct {
+		Op string `json:"op"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &first); err != nil || first.Op != "describe" {
+		t.Fatalf("first request %q is not describe", lines[0])
+	}
+	for _, line := range lines {
+		var r struct {
+			MappedStates []string `json:"mapped_states"`
+		}
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("%s: %v", line, err)
+		}
+		if len(r.MappedStates) == 0 {
+			t.Errorf("no mapped_states: %s", line)
+		}
+		seen := map[string]bool{}
+		for _, w := range r.MappedStates {
+			if seen[w] {
+				t.Errorf("word %q twice: %s", w, line)
+			}
+			seen[w] = true
+		}
+		for _, w := range []string{"Triage", "Ready", "Doing", "Review", "Done", "Dropped"} {
+			if !slices.Contains(r.MappedStates, w) {
+				t.Errorf("mapped_states lacks %q: %s", w, line)
+			}
+		}
+		if err := schema.ValidateTrackerRequest([]byte(line)); err != nil {
+			t.Errorf("schema: %v: %s", err, line)
+		}
+	}
+}
+
+func TestAdapterThatDoesNotKnowMappedStates(t *testing.T) {
+	rep, err := Check(context.Background(), cfgFor(10*time.Second, "-own-request"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"describe", "required-fields", "read-after-write"} {
+		found := false
+		for _, c := range rep.Cases {
+			if c.Name == name {
+				found = true
+				if c.Status != Passed {
+					t.Errorf("%s = %+v", name, c)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no case %s", name)
+		}
 	}
 }

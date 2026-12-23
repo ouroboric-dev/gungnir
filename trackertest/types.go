@@ -29,6 +29,11 @@ type Config struct {
 // When SeedRequest.ManyPages is true the setup adds items in the state of the first item asked for until a list
 // of that state needs at least three pages. A fault holds until Cleanup. After an item is deleted, Inspect of its
 // key returns an error that is not ErrUnsupported.
+//
+// Seed has to manage every one of the six stages (triage, ready, active, review, done and dropped), because the
+// describe case seeds one item of each, and the suite sends every state word Seed returned, each once, as
+// mapped_states on every request. This asks it of the suite's setup only: a real project may leave a stage out
+// of its map.
 type Setup interface {
 	Seed(ctx context.Context, req SeedRequest) (Seeded, error)
 	Inspect(ctx context.Context, key string) (Inspection, error)

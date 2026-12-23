@@ -65,7 +65,7 @@ func caseErrUnknownState(ctx context.Context, e *env) outcome {
 		if len(s.Keys) == 0 || len(s.States) == 0 {
 			return fail("seed: no item seeded")
 		}
-		ans, o := refusedUpdate(ctx, e, s, noSuchState, "errors-unknown-state", gungnir.TrackerErrorUnknownState)
+		ans, o := refusedUpdate(ctx, e, s, noSuchState, gungnir.TrackerErrorUnknownState)
 		if o != nil {
 			return *o
 		}
@@ -94,7 +94,7 @@ func caseErrTransitionRefused(ctx context.Context, e *env) outcome {
 		} else if err != nil {
 			return fail("fault %s: %v", FaultTransitionRefused, err)
 		}
-		if _, o := refusedUpdate(ctx, e, s, b, "errors-transition-refused", gungnir.TrackerErrorTransitionRefused); o != nil {
+		if _, o := refusedUpdate(ctx, e, s, b, gungnir.TrackerErrorTransitionRefused); o != nil {
 			return *o
 		}
 		return stillIn(ctx, e, s.Keys[0], a)
@@ -103,9 +103,9 @@ func caseErrTransitionRefused(ctx context.Context, e *env) outcome {
 
 // refusedUpdate sends an update of the first key to a state and wants the error kind; it returns the answer, or
 // the outcome that ends the case.
-func refusedUpdate(ctx context.Context, e *env, s Seeded, state, id string, want gungnir.TrackerErrorKind) (gungnir.TrackerAnswer, *outcome) {
+func refusedUpdate(ctx context.Context, e *env, s Seeded, state string, want gungnir.TrackerErrorKind) (gungnir.TrackerAnswer, *outcome) {
 	ans, err := runOne(ctx, e.cfg, e.st, s.Token, gungnir.TrackerRequest{
-		Op: gungnir.TrackerOpUpdate, Target: s.Target, Key: s.Keys[0], ID: e.st.newID(id), State: state,
+		Op: gungnir.TrackerOpUpdate, Target: s.Target, Key: s.Keys[0], State: state,
 	})
 	if err != nil {
 		o := fail("%v", err)

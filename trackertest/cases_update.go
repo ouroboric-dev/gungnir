@@ -126,7 +126,7 @@ func caseUpdateMoved(ctx context.Context, e *env) outcome {
 			}
 			return refusal{gungnir.TrackerRequest{
 				Op: gungnir.TrackerOpUpdate, Target: s.Target, Key: s.Keys[0],
-				ID: e.st.newID("update-moved"), State: s.States[1], Expected: s.States[0],
+				State: s.States[1], Expected: s.States[0],
 			}, s.Keys[0]}, true
 		})
 	}
@@ -144,7 +144,7 @@ func caseUpdateMoved(ctx context.Context, e *env) outcome {
 		}
 		ans, err := runOne(ctx, e.cfg, e.st, s.Token, gungnir.TrackerRequest{
 			Op: gungnir.TrackerOpUpdate, Target: s.Target, Key: s.Keys[0],
-			ID: e.st.newID("update-moved"), State: b, Expected: b,
+			State: b, Expected: b,
 		})
 		if err != nil {
 			return fail("%v", err)
@@ -242,7 +242,7 @@ func caseUpdateEdit(ctx context.Context, e *env) outcome {
 			}
 			return refusal{gungnir.TrackerRequest{
 				Op: gungnir.TrackerOpUpdate, Target: s.Target, Key: s.Keys[0],
-				ID: e.st.newID("update-edit"), Title: "trackertest edited title",
+				Title: "trackertest edited title",
 			}, s.Keys[0]}, true
 		})
 	}
@@ -261,7 +261,7 @@ func caseUpdateEdit(ctx context.Context, e *env) outcome {
 		b := body
 		ans, err := runOne(ctx, e.cfg, e.st, s.Token, gungnir.TrackerRequest{
 			Op: gungnir.TrackerOpUpdate, Target: s.Target, Key: key,
-			ID: e.st.newID("update-edit"), Title: title, Body: &b,
+			Title: title, Body: &b,
 		})
 		if err != nil {
 			return fail("%v", err)
