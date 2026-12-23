@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -54,6 +55,53 @@ type Pack struct {
 	// value wired from a service of Needs, a value wired from a leaf the leaf consumes, or a generated secret.
 	// A runtime realm's pack has none.
 	Settings map[string]PackSetting `yaml:"settings"`
+}
+
+// Standalone returns the pack as a standalone leaf sees it: the pack itself when its leaf has no standalone block,
+// else a copy that takes the block's template, needs, settings, make and check ladder, and the block's commands over
+// the pack's checks. Where the block names no make or ladder, those of leaf stand. The copy shares no slice and no map
+// with the pack, and the pack is not changed.
+func (p *Pack) Standalone() *Pack {
+	if p.Leaf == nil || p.Leaf.Standalone == nil {
+		return p
+	}
+	s := p.Leaf.Standalone
+	v := *p
+	v.Needs = slices.Clone(s.Needs)
+	v.Settings = maps.Clone(s.Settings)
+	if v.Settings == nil {
+		v.Settings = map[string]PackSetting{}
+	}
+	v.Checks = make(map[string][]string, len(p.Checks)+len(s.Commands))
+	for name, c := range p.Checks {
+		v.Checks[name] = slices.Clone(c)
+	}
+	for name, c := range s.Commands {
+		v.Checks[name] = slices.Clone(c)
+	}
+	r := *p.Leaf
+	r.Template = s.Template
+	r.FirstCommit = slices.Clone(p.Leaf.FirstCommit)
+	r.Make = cloneMake(p.Leaf.Make)
+	if s.Make != nil {
+		r.Make = cloneMake(s.Make)
+	}
+	r.Checks = slices.Clone(p.Leaf.Checks)
+	if len(s.Checks) > 0 {
+		r.Checks = slices.Clone(s.Checks)
+	}
+	r.Standalone = nil
+	v.Leaf = &r
+	return &v
+}
+
+// cloneMake returns a copy of m, nil for nil.
+func cloneMake(m *PackMake) *PackMake {
+	if m == nil {
+		return nil
+	}
+	c := *m
+	return &c
 }
 
 // SettingForm is which of the four forms a PackSetting takes.

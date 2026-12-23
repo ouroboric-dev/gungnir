@@ -185,3 +185,143 @@ func TestPackStandaloneShapeLoads(t *testing.T) {
 		}
 	}
 }
+
+const standaloneViewPack = `name: helheim-go
+version: 0.1.0
+needs: [s3]
+settings:
+  S3_BUCKET: { need: s3, format: "{host}:{port}" }
+checks:
+  lint: [go, vet, ./...]
+  unit: [go, test, ./...]
+leaf:
+  description: the api
+  template: templates/api
+  first_commit: [LICENSE]
+  implementer: prompts/implementer.md
+  checks: [lint, unit]
+  make: { lint: make-lint, test: make-test }
+  standalone:
+    template: templates/site
+`
+
+func TestPackStandaloneView(t *testing.T) {
+	p, err := LoadPack(standaloneRealm(t, standaloneViewPack))
+	if err != nil {
+		t.Fatalf("LoadPack() = %v", err)
+	}
+	v := p.Standalone()
+	if v == p {
+		t.Fatal("Standalone() returned the pack itself")
+	}
+	if len(v.Needs) != 0 || len(v.Settings) != 0 {
+		t.Errorf("Needs = %v, Settings = %v; want none", v.Needs, v.Settings)
+	}
+	if _, ok := v.Settings["S3_BUCKET"]; ok {
+		t.Error("view has S3_BUCKET")
+	}
+	if v.Leaf.Template != "templates/site" {
+		t.Errorf("Leaf.Template = %q", v.Leaf.Template)
+	}
+	if !slices.Equal(v.Leaf.Checks, []string{"lint", "unit"}) {
+		t.Errorf("Leaf.Checks = %v", v.Leaf.Checks)
+	}
+	if v.Leaf.Make == nil || *v.Leaf.Make != *p.Leaf.Make || v.Leaf.Make == p.Leaf.Make {
+		t.Errorf("Leaf.Make = %+v", v.Leaf.Make)
+	}
+	if v.Leaf.Standalone != nil || p.Leaf.Standalone == nil {
+		t.Error("Standalone of view must be nil and of the pack kept")
+	}
+}
+
+func TestPackStandaloneViewCommands(t *testing.T) {
+	src := strings.Replace(standaloneViewPack, "    template: templates/site\n",
+		"    template: templates/site\n    checks: [lint, prerender]\n    commands: { lint: [golangci-lint, run], prerender: [/opt/ygg/checks/prerender.sh] }\n", 1)
+	p, err := LoadPack(standaloneRealm(t, src))
+	if err != nil {
+		t.Fatalf("LoadPack() = %v", err)
+	}
+	v := p.Standalone()
+	if !slices.Equal(v.Checks["lint"], []string{"golangci-lint", "run"}) {
+		t.Errorf("view lint = %v", v.Checks["lint"])
+	}
+	if !slices.Equal(v.Checks["prerender"], []string{"/opt/ygg/checks/prerender.sh"}) {
+		t.Errorf("view prerender = %v", v.Checks["prerender"])
+	}
+	if !slices.Equal(v.Checks["unit"], []string{"go", "test", "./..."}) {
+		t.Errorf("view unit = %v", v.Checks["unit"])
+	}
+	if !slices.Equal(p.Checks["lint"], []string{"go", "vet", "./..."}) {
+		t.Errorf("pack lint = %v", p.Checks["lint"])
+	}
+	if _, ok := p.Checks["prerender"]; ok {
+		t.Error("pack has prerender")
+	}
+	if !slices.Equal(v.Leaf.Checks, []string{"lint", "prerender"}) {
+		t.Errorf("view Leaf.Checks = %v", v.Leaf.Checks)
+	}
+}
+
+func TestPackStandaloneViewSharesNothing(t *testing.T) {
+	src := strings.Replace(standaloneViewPack, "    template: templates/site\n",
+		"    template: templates/site\n    needs: [s3]\n    settings: { PORT: { value: \"3000\" } }\n    checks: [lint]\n    commands: { lint: [golangci-lint, run] }\n", 1)
+	p, err := LoadPack(standaloneRealm(t, src))
+	if err != nil {
+		t.Fatalf("LoadPack() = %v", err)
+	}
+	checks := map[string][]string{}
+	for k, c := range p.Checks {
+		checks[k] = slices.Clone(c)
+	}
+	wantSettings := len(p.Settings)
+	wantNeeds := slices.Clone(p.Needs)
+	wantLeaf := slices.Clone(p.Leaf.Checks)
+	wantSA := *p.Leaf.Standalone
+	wantSACmd := slices.Clone(p.Leaf.Standalone.Commands["lint"])
+
+	v := p.Standalone()
+	v.Checks["new"] = []string{"x"}
+	v.Checks["unit"][0] = "changed"
+	v.Checks["lint"][0] = "changed"
+	delete(v.Checks, "unit")
+	v.Settings["NEW"] = PackSetting{Value: "1"}
+	delete(v.Settings, "PORT")
+	v.Leaf.Checks[0] = "changed"
+	v.Needs[0] = "changed"
+	v.Leaf.Make.Lint = "changed"
+	v.Leaf.FirstCommit[0] = "changed"
+
+	if len(p.Checks) != len(checks) {
+		t.Errorf("pack Checks = %v", p.Checks)
+	}
+	for k, c := range checks {
+		if !slices.Equal(p.Checks[k], c) {
+			t.Errorf("pack Checks[%s] = %v, want %v", k, p.Checks[k], c)
+		}
+	}
+	if len(p.Settings) != wantSettings || !slices.Equal(p.Needs, wantNeeds) || !slices.Equal(p.Leaf.Checks, wantLeaf) {
+		t.Errorf("pack changed: %+v", p)
+	}
+	if p.Leaf.Standalone == nil || p.Leaf.Standalone.Template != wantSA.Template ||
+		!slices.Equal(p.Leaf.Standalone.Commands["lint"], wantSACmd) || p.Leaf.Standalone.Settings["PORT"].Value != "3000" ||
+		!slices.Equal(p.Leaf.Standalone.Needs, []string{"s3"}) {
+		t.Errorf("pack Leaf.Standalone changed: %+v", p.Leaf.Standalone)
+	}
+	if p.Leaf.Make.Lint != "make-lint" || p.Leaf.FirstCommit[0] != "LICENSE" {
+		t.Errorf("pack Leaf changed: %+v", p.Leaf)
+	}
+}
+
+func TestPackStandaloneViewWithoutBlock(t *testing.T) {
+	p, err := LoadPack(standaloneRealm(t, recipe))
+	if err != nil {
+		t.Fatalf("LoadPack() = %v", err)
+	}
+	if p.Standalone() != p {
+		t.Error("pack without leaf.standalone: view is not the pack")
+	}
+	bare := &Pack{Name: "x"}
+	if bare.Standalone() != bare {
+		t.Error("pack without leaf: view is not the pack")
+	}
+}
