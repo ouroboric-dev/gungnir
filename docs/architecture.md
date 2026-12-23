@@ -338,8 +338,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Every agent node, every loop (its implementer) and every reviewer of a graph declares `output`, one contract of
   `Contracts()`, and may declare `input`: node ids (that node's output) or the built-in sources (`brief`,
   `decisions`, `task`, `change`, `open_findings`, `check_results`, `rejection`, `refusal`, `record`, `date`,
-  `design_input`, `earlier_ui`, `screens`, `realm_rules`, `api_contract`, `scenarios`, `scenario_steps`;
-  `BuiltinSources()`). `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
+  `design_input`, `earlier_ui`, `screens`, `realm_rules`, `api_contract`, `scenarios`, `scenario_steps`, `resources`;
+  `BuiltinSources()`). `resources` is the files an operator gives a run; every agent node, every loop (its implementer) and every reviewer may declare it, wherever it stands: at the top of the graph, inside a foreach body, before or after the grade, scratch or not. `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
   joins do not type-check and names the node and the field: an input with no source before it, a `reviews:` node
   or a `publish` source with no output, a `tasks` node whose `from` is not the plan (`ygg.plan/v1`), a gate's
   `deviation_from` that is not a conformance (`ygg.conformance/v1`), a node id equal to a built-in source, a loop whose output is not `ygg.implement/v1` or a reviewer's not
