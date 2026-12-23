@@ -185,3 +185,17 @@ func TestTheArchitecturePageNamesTheTrackerConfigBlocks(t *testing.T) {
 		t.Error("the tracker config bullet does not come directly after the tracker adapter suite bullet")
 	}
 }
+
+// The architecture page describes the pack's standalone block and the view of it.
+func TestArchitectureNamesThePackStandaloneBlock(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("docs", "architecture.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	for _, want := range []string{"leaf.standalone", "Pack.Standalone", "commands"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("docs/architecture.md does not mention %q", want)
+		}
+	}
+}
