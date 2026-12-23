@@ -44,7 +44,7 @@ func TestTheArchitecturePageNamesTheGraphPins(t *testing.T) {
 	}
 }
 
-// The architecture page names what `ygg metrics` reads from the ledger: a new field of that kind with no line in
+// The architecture page names what `ygg view metrics` reads from the ledger: a new field of that kind with no line in
 // the page fails here.
 func TestTheArchitecturePageNamesWhatMetricsReads(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("docs", "architecture.md"))

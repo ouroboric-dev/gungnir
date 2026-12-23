@@ -47,7 +47,7 @@ const (
 	EventTaskStarted   EventName = "task_started"   // the first node of a task's shape began
 	EventTaskDone      EventName = "task_done"      // the last node of a task's shape finished
 	EventTaskBlocked   EventName = "task_blocked"   // an unattended run gave a task up and went on with the rest (spec §7.3)
-	EventTaskRetried   EventName = "task_retried"   // the operator took a given-up task up again (ygg retry); Note is the reason, Result the tasks now todo
+	EventTaskRetried   EventName = "task_retried"   // the operator took a given-up task up again (ygg run retry); Note is the reason, Result the tasks now todo
 
 	EventConformanceChecked EventName = "conformance_checked" // the design-conformance reviewer's verdict on a spec was read (spec §4.2)
 
@@ -57,14 +57,14 @@ const (
 	EventRoutingIndexBuilt      EventName = "routing_index_built"      // a wiring or impact index was generated
 	EventPointerContractChecked EventName = "pointer_contract_checked" // the pointer-contract gate judged a pointer move
 	EventDepsChecked            EventName = "deps_checked"             // a realm's dependency policy was checked
-	EventDepsBump               EventName = "deps_bump"                // ygg deps bump ran a stage on a product
+	EventDepsBump               EventName = "deps_bump"                // ygg project deps bump ran a stage on a product
 
 	EventDisputeIgnored EventName = "dispute_ignored" // an implementer's dispute of a finding could not be used (B-114); Note says why
 
 	// The typed boundaries (change typed-boundaries). Node and Attempt say where; Note holds the contract and the first error.
 	EventOutputRefused  EventName = "output_refused"  // a session's output broke its contract and went back for repair
 	EventOutputRepaired EventName = "output_repaired" // a refused output was repaired in a repair session (T15)
-	EventJudged         EventName = "judged"          // the operator scored a run or a task (ygg score); Task is set for a task
+	EventJudged         EventName = "judged"          // the operator scored a run or a task (ygg run score); Task is set for a task
 	EventRetroWritten   EventName = "retro_written"   // the retrospective agent's output was read and stored in the record
 )
 

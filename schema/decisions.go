@@ -43,7 +43,7 @@ func (d *Decisions) Check() error {
 }
 
 // Judgement is the operator's verdict on a run, or with Task set on one of its tasks (ygg.judgement/v1). Odin
-// writes it from `ygg score`; a new one for the same run or task replaces the old.
+// writes it from `ygg run score`; a new one for the same run or task replaces the old.
 type Judgement struct {
 	Run   string `json:"run"`
 	Task  string `json:"task,omitempty"`

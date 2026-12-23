@@ -144,7 +144,7 @@ func TestRetryPauseAndFindingEvents(t *testing.T) {
 	}
 }
 
-// A given-up task that the operator takes up again (ygg retry, spec §7.3): the task, the reason as the note and
+// A given-up task that the operator takes up again (ygg run retry, spec §7.3): the task, the reason as the note and
 // the tasks that became todo as the result.
 func TestTaskRetriedIsAnEvent(t *testing.T) {
 	if !slices.Contains(gungnir.Events(), gungnir.EventTaskRetried) || gungnir.EventTaskRetried != "task_retried" {
