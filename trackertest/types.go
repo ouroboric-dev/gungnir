@@ -74,6 +74,9 @@ const (
 	FaultCredentialRefused FaultKind = "credential_refused" //nolint:gosec // a fault name, not a credential
 	FaultWriteRefused      FaultKind = "write_refused"
 	FaultUnreachable       FaultKind = "unreachable"
+	// FaultTransitionRefused makes the tracker refuse, by a rule of its own, every change of state of the seeded
+	// items until Cleanup.
+	FaultTransitionRefused FaultKind = "transition_refused"
 )
 
 // FaultPlan says what to change in a request to meet a fault: a nil Target keeps the seeded target, an empty

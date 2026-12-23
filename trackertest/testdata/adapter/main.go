@@ -246,6 +246,30 @@ func updateOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	if err == nil {
 		return gungnir.TrackerAnswer{Version: 1, Op: req.Op}
 	}
+	var ue updateRefusedError
+	if errors.As(err, &ue) {
+		kind, states := gungnir.TrackerErrorUnknownState, ue.states
+		if ue.kind == string(gungnir.TrackerErrorTransitionRefused) {
+			kind, states = gungnir.TrackerErrorTransitionRefused, nil
+		}
+		switch brk {
+		case "errors/unknown_state":
+			if kind == gungnir.TrackerErrorUnknownState {
+				kind, states = gungnir.TrackerErrorTransitionRefused, nil
+			}
+		case "errors/transition_refused":
+			if kind == gungnir.TrackerErrorTransitionRefused {
+				kind = gungnir.TrackerErrorUnknownState
+			}
+		}
+		msg := ue.message
+		if msg == "" {
+			msg = "the tracker refuses this move"
+		}
+		a := errAnswer(req.Op, kind, msg)
+		a.Error.States = states
+		return a
+	}
 	var ce conflictError
 	if errors.As(err, &ce) {
 		a := errAnswer(req.Op, gungnir.TrackerErrorMoved, "the item is not in the expected state")
@@ -293,6 +317,14 @@ type conflictError struct{ state string }
 
 func (e conflictError) Error() string { return "tracker answered status 409" }
 
+// updateRefusedError is a 422 of the sample tracker: kind is its unknown_state or transition_refused.
+type updateRefusedError struct {
+	kind, message string
+	states        []string
+}
+
+func (e updateRefusedError) Error() string { return "tracker answered status 422" }
+
 // send posts a JSON body with the bearer token. The token never shows in an error.
 func send(u, token string, body, v any) error {
 	b, err := json.Marshal(body)
@@ -316,6 +348,18 @@ func send(u, token string, body, v any) error {
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&c)
 		return conflictError{c.State}
+	}
+	if resp.StatusCode == http.StatusUnprocessableEntity {
+		var u struct {
+			Error   string   `json:"error"`
+			Message string   `json:"message"`
+			States  []string `json:"states"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&u)
+		if u.Error == "unknown_state" || u.Error == "transition_refused" {
+			return updateRefusedError{u.Error, u.Message, u.States}
+		}
+		return statusError(resp.StatusCode)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return statusError(resp.StatusCode)

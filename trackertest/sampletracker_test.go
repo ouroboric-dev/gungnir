@@ -41,6 +41,8 @@ type sampleTracker struct {
 	limited      atomic.Bool // every request answers 429
 	writeRefused atomic.Bool // every POST and DELETE answers 403
 
+	transitionRefused atomic.Bool // every move answers 422 transition_refused
+
 	mu    sync.Mutex
 	items []*sampleItem     // in key order: items[n-1] is ITEM-n
 	made  map[string]string // the key of the item made for a create id
@@ -208,6 +210,16 @@ func (t *sampleTracker) handleMove(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if !slices.Contains(sampleStateNames(), in.To) {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": "unknown_state", "states": sampleStateNames()})
+		return
+	}
+	if t.transitionRefused.Load() {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{
+			"error": "transition_refused", "message": "the workflow refuses this move",
+		})
+		return
+	}
 	if in.Expected != "" && it.State != in.Expected {
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(map[string]string{"state": it.State})
@@ -288,4 +300,20 @@ func (t *sampleTracker) handleDelete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.NotFound(w, r)
+}
+
+// sampleStateNames returns the six states, sorted.
+func sampleStateNames() []string {
+	var names []string
+	for _, n := range sampleStates {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func writeJSONStatus(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
 }

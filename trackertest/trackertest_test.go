@@ -88,6 +88,9 @@ func (s *sampleSetup) Fault(_ context.Context, kind FaultKind) (FaultPlan, error
 	case FaultWriteRefused:
 		s.tr.writeRefused.Store(true)
 		return FaultPlan{}, nil
+	case FaultTransitionRefused:
+		s.tr.transitionRefused.Store(true)
+		return FaultPlan{}, nil
 	case FaultUnreachable:
 		dead := httptest.NewServer(http.NotFoundHandler())
 		u := dead.URL
@@ -160,7 +163,7 @@ func TestCheckSampleAdapterPasses(t *testing.T) {
 	}
 	want := []string{"describe", "required-fields", "list-pages",
 		"write-refused", "update-moved", "update-once", "update-edit", "add-once", "delete",
-		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable",
+		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable", "errors/unknown_state", "errors/transition_refused",
 		"credential-redirect", "hostile-body", "read-after-write", "credential-not-in-output", "abilities"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("cases %v, want %v", names, want)
@@ -182,6 +185,8 @@ func TestBrokenAdapterFailsItsCase(t *testing.T) {
 		{"errors/credential_refused", "errors/credential_refused", "get: want error kind credential_refused, got invalid"},
 		{"errors/rate_limited", "errors/rate_limited", "get: want error kind rate_limited, got unreachable"},
 		{"errors/unreachable", "errors/unreachable", "get: want error kind unreachable, got not_found"},
+		{"errors/unknown_state", "errors/unknown_state", "update: want error kind unknown_state, got transition_refused"},
+		{"errors/transition_refused", "errors/transition_refused", "update: want error kind transition_refused, got unknown_state"},
 		{"credential-redirect", "credential-redirect", "the credential reached the host of a redirect"},
 		{"hostile-body", "hostile-body", "offset"},
 		{"read-after-write", "read-after-write", "title"},
@@ -286,6 +291,7 @@ func TestUnsupportedSetupSkips(t *testing.T) {
 		"errors/credential_refused": "the setup cannot provoke a refused credential (Fault: unsupported)",
 		"errors/rate_limited":       "the setup cannot provoke a rate limit (Fault: unsupported)",
 		"errors/unreachable":        "the setup cannot provoke an unreachable tracker (Fault: unsupported)",
+		"errors/transition_refused": "the setup cannot provoke a refused transition (Fault: unsupported)",
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := caseOf(t, cfg, name)
@@ -305,8 +311,8 @@ func TestRunNamesSubtests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Cases) != 18 || len(got.Cases) != len(want.Cases) {
-		t.Fatalf("Run reported %d cases, Check %d, want 18", len(got.Cases), len(want.Cases))
+	if len(got.Cases) != 20 || len(got.Cases) != len(want.Cases) {
+		t.Fatalf("Run reported %d cases, Check %d, want 20", len(got.Cases), len(want.Cases))
 	}
 	for i, c := range got.Cases {
 		if c.Name != want.Cases[i].Name || c.Status != want.Cases[i].Status {
@@ -410,4 +416,12 @@ func (w *wipeSetup) Seed(ctx context.Context, req SeedRequest) (Seeded, error) {
 	out, err := w.sampleSetup.Seed(ctx, req)
 	w.tr.wipe = true
 	return out, err
+}
+
+func TestAbilitiesFailsWhenUnknownStateFailed(t *testing.T) {
+	c := caseOf(t, cfgFor(10*time.Second, "-break=errors/unknown_state"), "abilities")
+	want := "can.state is claimed but errors/unknown_state was failed"
+	if c.Status != Failed || !strings.Contains(c.Reason, want) {
+		t.Fatalf("abilities = %+v, want failed with %q", c, want)
+	}
 }

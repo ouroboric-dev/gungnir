@@ -45,6 +45,8 @@ var cases = []testCase{
 	{"errors/credential_refused", caseErrCredentialRefused},
 	{"errors/rate_limited", caseErrRateLimited},
 	{"errors/unreachable", caseErrUnreachable},
+	{"errors/unknown_state", caseErrUnknownState},
+	{"errors/transition_refused", caseErrTransitionRefused},
 	{"credential-redirect", caseCredentialRedirect},
 	{"hostile-body", caseHostileBody},
 	{"read-after-write", caseReadAfterWrite},
