@@ -68,8 +68,14 @@ var sharedKeywords = map[string]bool{
 	"$schema": true, "$id": true, "$ref": true, "$defs": true, "title": true, "description": true, "type": true,
 	"properties": true, "required": true, "additionalProperties": true, "items": true, "enum": true, "const": true,
 	"minLength": true, "maxLength": true, "minItems": true, "maxItems": true, "uniqueItems": true, "pattern": true,
-	"minimum": true, "maximum": true, "oneOf": true, "if": true, "then": true, "else": true, "not": true,
+	"minimum": true, "maximum": true, "oneOf": true, "anyOf": true, "if": true, "then": true, "else": true, "not": true,
 	"minProperties": true, "maxProperties": true, "propertyNames": true,
+}
+
+// openRequest reports whether the definition is a request of the tracker protocol: those leave additionalProperties
+// unset, so that a request field the schema does not name is accepted.
+func openRequest(file, ptr string) bool {
+	return file == "tracker-protocol.schema.json" && strings.HasPrefix(ptr, "/$defs/request-")
 }
 
 func TestSchemasUseOnlyTheSharedKeywords(t *testing.T) {
@@ -94,7 +100,9 @@ func TestSchemasUseOnlyTheSharedKeywords(t *testing.T) {
 		if m["type"] == "object" {
 			ap, has := m["additionalProperties"]
 			if _, hasProps := m["properties"]; hasProps {
-				if has && ap != false || !has {
+				if openRequest(file, ptr) && !has {
+					// a tracker request definition accepts a field it does not name (an adapter ignores it)
+				} else if has && ap != false || !has {
 					t.Errorf("%s%s: an object with properties must set additionalProperties to false", file, ptr)
 				}
 			} else if _, isSchema := ap.(map[string]any); !isSchema {
@@ -117,9 +125,11 @@ func TestSchemasUseOnlyTheSharedKeywords(t *testing.T) {
 				walk(file, ptr+"/"+k, s)
 			}
 		}
-		if list, ok := m["oneOf"].([]any); ok {
-			for i, s := range list {
-				walk(file, ptr+"/oneOf/"+strconv.Itoa(i), s)
+		for _, k := range []string{"oneOf", "anyOf"} {
+			if list, ok := m[k].([]any); ok {
+				for i, s := range list {
+					walk(file, ptr+"/"+k+"/"+strconv.Itoa(i), s)
+				}
 			}
 		}
 	}

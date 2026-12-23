@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ouroboric-dev/gungnir"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 var trackerRequests = map[string]string{
@@ -48,19 +49,16 @@ func TestValidateTrackerRequestRefusesAMissingVersion(t *testing.T) {
 
 func TestValidateTrackerRequestRefusesBadRequests(t *testing.T) {
 	bad := map[string]string{
-		"extra field on describe": `{"version":1,"op":"describe","key":"B-1"}`,
-		"unknown op":              `{"version":1,"op":"remove","key":"K-1"}`,
-		"delete without key":      `{"version":1,"op":"delete"}`,
-		"delete with state":       `{"version":1,"op":"delete","key":"K-1","state":"done"}`,
-		"add without id":          `{"version":1,"op":"add","title":"T","body":"","state":"open"}`,
-		"add title with newline":  `{"version":1,"op":"add","id":"a1","title":"Add\nlogin","body":"","state":"open"}`,
-		"add with stage":          `{"version":1,"op":"add","id":"a1","title":"T","body":"","state":"open","stage":"ready"}`,
-		"empty key":               `{"version":1,"op":"get","key":""}`,
-		"no states":               `{"version":1,"op":"list","states":[]}`,
-		"state twice":             `{"version":1,"op":"list","states":["open","open"]}`,
-		"report":                  `{"version":1,"op":"report","id":"r1","key":"K-1","comment":"hi"}`,
-		"create":                  `{"version":1,"op":"create","id":"c1","title":"T","body":"","state":"open"}`,
-		"not json":                `{`,
+		"unknown op":             `{"version":1,"op":"remove","key":"K-1"}`,
+		"delete without key":     `{"version":1,"op":"delete"}`,
+		"add without id":         `{"version":1,"op":"add","title":"T","body":"","state":"open"}`,
+		"add title with newline": `{"version":1,"op":"add","id":"a1","title":"Add\nlogin","body":"","state":"open"}`,
+		"empty key":              `{"version":1,"op":"get","key":""}`,
+		"no states":              `{"version":1,"op":"list","states":[]}`,
+		"state twice":            `{"version":1,"op":"list","states":["open","open"]}`,
+		"report":                 `{"version":1,"op":"report","id":"r1","key":"K-1","comment":"hi"}`,
+		"create":                 `{"version":1,"op":"create","id":"c1","title":"T","body":"","state":"open"}`,
+		"not json":               `{`,
 	}
 	for name, doc := range bad {
 		if err := ValidateTrackerRequest([]byte(doc)); !isValidation(err) {
@@ -84,7 +82,6 @@ func TestValidateTrackerRequestChecksUpdate(t *testing.T) {
 		"nothing to change":      `{"version":1,"op":"update","key":"K-1"}`,
 		"expected without state": `{"version":1,"op":"update","key":"K-1","expected":"open"}`,
 		"comment without id":     `{"version":1,"op":"update","key":"K-1","comment":"hi"}`,
-		"move":                   `{"version":1,"op":"update","key":"K-1","state":"done","move":{"to":"done","expected":"open"}}`,
 		"id without comment":     `{"version":1,"op":"update","key":"K-1","id":"c1","state":"done"}`,
 	}
 	for name, doc := range bad {
@@ -109,12 +106,15 @@ func TestValidateTrackerRequestAcceptsWhatTheGoTypeWrites(t *testing.T) {
 	for _, target := range []*gungnir.TrackerTarget{nil, {Scope: "acme/shop", URL: "https://api.github.com"}} {
 		for _, r := range reqs {
 			r.Target = target
-			data, err := json.Marshal(r)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := ValidateTrackerRequest(data); err != nil {
-				t.Errorf("%s: %v", data, err)
+			for _, ms := range [][]string{nil, {"open", "ygg:ready"}} {
+				r.MappedStates = ms
+				data, err := json.Marshal(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := ValidateTrackerRequest(data); err != nil {
+					t.Errorf("%s: %v", data, err)
+				}
 			}
 		}
 	}
@@ -422,5 +422,75 @@ func TestValidateTrackerAnswerAcceptsWhatTheGoTypeWritesForLeftOut(t *testing.T)
 	}
 	if err := ValidateTrackerAnswer(b); err != nil {
 		t.Errorf("%s: %v", b, err)
+	}
+}
+
+func TestValidateTrackerRequestAcceptsMappedStates(t *testing.T) {
+	for _, doc := range []string{
+		`{"version":1,"op":"describe","mapped_states":["open","closed:completed"]}`,
+		`{"version":1,"op":"get","key":"K-1","mapped_states":["open"]}`,
+		`{"version":1,"op":"list","states":["open"],"mapped_states":["open","ygg:ready"]}`,
+		`{"version":1,"op":"add","id":"a1","title":"T","body":"","state":"open","mapped_states":["open"]}`,
+		`{"version":1,"op":"update","key":"K-1","state":"ygg:ready","mapped_states":["open","ygg:ready"]}`,
+		`{"version":1,"op":"delete","key":"K-1","mapped_states":["open"]}`,
+	} {
+		if err := ValidateTrackerRequest([]byte(doc)); err != nil {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+}
+
+func TestValidateTrackerRequestRefusesBadMappedStates(t *testing.T) {
+	for _, doc := range []string{
+		`{"version":1,"op":"describe","mapped_states":[]}`,
+		`{"version":1,"op":"get","key":"K-1","mapped_states":["open","open"]}`,
+		`{"version":1,"op":"get","key":"K-1","mapped_states":[""]}`,
+		`{"version":1,"op":"get","key":"K-1","mapped_states":"open"}`,
+	} {
+		if err := ValidateTrackerRequest([]byte(doc)); !isValidation(err) {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+}
+
+func TestValidateTrackerRequestAcceptsUnnamedFields(t *testing.T) {
+	for _, doc := range []string{
+		`{"version":1,"op":"get","key":"K-1","future":{"x":1}}`,
+		`{"version":1,"op":"describe","key":"B-1"}`,
+		`{"version":1,"op":"add","id":"a1","title":"T","body":"","state":"open","stage":"ready"}`,
+		`{"version":1,"op":"delete","key":"K-1","state":"done"}`,
+	} {
+		if err := ValidateTrackerRequest([]byte(doc)); err != nil {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+}
+
+func TestValidateTrackerAnswerRefusesUnnamedFields(t *testing.T) {
+	for _, doc := range []string{
+		`{"version":1,"op":"delete","mapped_states":["open"]}`,
+		`{"version":1,"op":"update","future":1}`,
+	} {
+		if err := ValidateTrackerAnswer([]byte(doc)); !isValidation(err) {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+}
+
+func TestTrackerProtocolRootAcceptsEachDocument(t *testing.T) {
+	root, err := compile("tracker-protocol.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, docs := range []map[string]string{trackerRequests, trackerAnswers} {
+		for op, doc := range docs {
+			v, err := jsonschema.UnmarshalJSON(strings.NewReader(strings.Replace(doc, "VER", "1", 1)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := root.Validate(v); err != nil {
+				t.Errorf("%s: %v", op, err)
+			}
+		}
 	}
 }

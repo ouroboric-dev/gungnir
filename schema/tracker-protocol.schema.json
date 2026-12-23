@@ -3,7 +3,7 @@
   "$id": "https://github.com/ouroboric-dev/gungnir/schema/tracker-protocol.schema.json",
   "title": "ygg.tracker-protocol/v1",
   "description": "The tracker adapter protocol, version 1: one request and one answer for each of describe, get, list, add, update and delete.",
-  "oneOf": [
+  "anyOf": [
     {"$ref": "#/$defs/request"},
     {"$ref": "#/$defs/answer"}
   ],
@@ -22,6 +22,13 @@
         {"$ref": "#/$defs/request-delete"}
       ]
     },
+    "mapped-states": {
+      "description": "Every state word of every stage of the project's stage map, each once. It tells an adapter which words are states and never which stage a word belongs to.",
+      "type": "array",
+      "items": {"$ref": "tracker-item.schema.json#/$defs/text"},
+      "minItems": 1,
+      "uniqueItems": true
+    },
     "target": {
       "type": "object",
       "description": "The operator's scope (the board, repository or path in the tracker) and the tracker's URL; never a credential.",
@@ -33,32 +40,32 @@
     },
     "request-describe": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["version", "op"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
         "target": {"$ref": "#/$defs/target"},
+        "mapped_states": {"$ref": "#/$defs/mapped-states"},
         "op": {"const": "describe"}
       }
     },
     "request-get": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["version", "op", "key"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
         "target": {"$ref": "#/$defs/target"},
+        "mapped_states": {"$ref": "#/$defs/mapped-states"},
         "op": {"const": "get"},
         "key": {"$ref": "tracker-item.schema.json#/$defs/text"}
       }
     },
     "request-list": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["version", "op", "states"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
         "target": {"$ref": "#/$defs/target"},
+        "mapped_states": {"$ref": "#/$defs/mapped-states"},
         "op": {"const": "list"},
         "states": {
           "type": "array",
@@ -70,11 +77,11 @@
     },
     "request-add": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["version", "op", "id", "title", "body", "state"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
         "target": {"$ref": "#/$defs/target"},
+        "mapped_states": {"$ref": "#/$defs/mapped-states"},
         "op": {"const": "add"},
         "id": {"$ref": "tracker-item.schema.json#/$defs/text"},
         "title": {"$ref": "tracker-item.schema.json#/$defs/title"},
@@ -88,11 +95,11 @@
     },
     "request-update": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["version", "op", "key"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
         "target": {"$ref": "#/$defs/target"},
+        "mapped_states": {"$ref": "#/$defs/mapped-states"},
         "op": {"const": "update"},
         "key": {"$ref": "tracker-item.schema.json#/$defs/text"},
         "title": {"$ref": "tracker-item.schema.json#/$defs/title"},
@@ -112,11 +119,11 @@
     },
     "request-delete": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["version", "op", "key"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
         "target": {"$ref": "#/$defs/target"},
+        "mapped_states": {"$ref": "#/$defs/mapped-states"},
         "op": {"const": "delete"},
         "key": {"$ref": "tracker-item.schema.json#/$defs/text"}
       }
