@@ -79,10 +79,14 @@ func TestTheArchitecturePageNamesTheTrackerItemAndProtocol(t *testing.T) {
 	page := string(b)
 	for _, want := range []string{"`TrackerItem`", "`tracker-item.schema.json`", "`TrackerRequest`", "`TrackerAnswer`",
 		"`TrackerError`", "`tracker-protocol.schema.json`", "`TrackerStages`", "`tracker-stages.schema.json`",
-		"`Apply`", "`schema.Adapters`", "credential_refused"} {
+		"`Apply`", "`schema.Adapters`", "credential_refused", "describe, get, list, add, update and delete",
+		"unknown_state", "transition_refused"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("docs/architecture.md does not mention %q", want)
 		}
+	}
+	if strings.Contains(page, "report and create") {
+		t.Error("docs/architecture.md still names the operations report and create")
 	}
 	old := "- Defines `Tracker`, and the `Board`, `Card` and `Column` it returns: six columns in reading order, a board that is\n" +
 		"  checked (no unknown column, no task twice, a blocked card says why).\n"
@@ -127,11 +131,18 @@ func TestTheArchitecturePageNamesTheTrackerAdapterSuite(t *testing.T) {
 	}
 	page := string(b)
 	for _, want := range []string{"`trackertest`", "`Setup`", "`YGG_TRACKER_TOKEN`", "`ErrUnsupported`",
-		"describe", "required-fields", "list-pages", "write-refused", "move-skipped", "report-once", "create-once",
-		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable",
-		"credential-redirect", "hostile-body", "read-after-write", "credential-not-in-output", "abilities"} {
+		"describe", "required-fields", "list-pages", "write-refused", "update-moved", "update-once",
+		"update-edit", "add-once", "delete", "errors/not_found", "errors/credential_refused", "errors/rate_limited",
+		"errors/unreachable", "errors/unknown_state", "errors/transition_refused",
+		"credential-redirect", "hostile-body", "read-after-write", "credential-not-in-output", "abilities",
+		"`FaultTransitionRefused`"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("docs/architecture.md does not mention %q", want)
+		}
+	}
+	for _, old := range []string{"report-once", "create-once", "move-skipped"} {
+		if strings.Contains(page, old) {
+			t.Errorf("docs/architecture.md still mentions %q", old)
 		}
 	}
 	end := "These are not the agent adapters of `schema.Adapters` and package `agent`.\n"
