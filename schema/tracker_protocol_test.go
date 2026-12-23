@@ -372,3 +372,55 @@ func TestValidateTrackerAnswerAcceptsWhatTheGoTypeWrites(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateTrackerAnswerAcceptsLeftOut(t *testing.T) {
+	for _, doc := range []string{
+		`{"version":1,"op":"list","items":[],"left_out":2}`,
+		`{"version":1,"op":"list","items":[],"left_out":0}`,
+		`{"version":1,"op":"list","items":[]}`,
+	} {
+		if err := ValidateTrackerAnswer([]byte(doc)); err != nil {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+}
+
+func TestValidateTrackerAnswerRefusesBadLeftOut(t *testing.T) {
+	for _, v := range []string{"-1", "1.5", `"2"`} {
+		doc := `{"version":1,"op":"list","items":[],"left_out":` + v + `}`
+		if err := ValidateTrackerAnswer([]byte(doc)); !isValidation(err) {
+			t.Errorf("left_out %s: %v", v, err)
+		}
+	}
+}
+
+func TestValidateTrackerAnswerRefusesLeftOutOutsideList(t *testing.T) {
+	ver := func(op string) string { return strings.Replace(trackerAnswers[op], "VER", "1", 1) }
+	with := func(doc, v string) string { return strings.TrimSuffix(doc, "}") + `,"left_out":` + v + `}` }
+	for name, c := range map[string][2]string{
+		"describe": {ver("describe"), "1"},
+		"get":      {ver("get"), "0"},
+		"add":      {ver("add"), "1"},
+		"update":   {`{"version":1,"op":"update"}`, "1"},
+		"delete":   {`{"version":1,"op":"delete"}`, "1"},
+		"failed":   {`{"version":1,"op":"list","error":{"kind":"unreachable","message":"down"}}`, "1"},
+	} {
+		if err := ValidateTrackerAnswer([]byte(c[0])); err != nil {
+			t.Errorf("%s without left_out: %v", name, err)
+		}
+		if err := ValidateTrackerAnswer([]byte(with(c[0], c[1]))); !isValidation(err) {
+			t.Errorf("%s with left_out: %v", name, err)
+		}
+	}
+}
+
+func TestValidateTrackerAnswerAcceptsWhatTheGoTypeWritesForLeftOut(t *testing.T) {
+	b, err := json.Marshal(gungnir.TrackerAnswer{Version: 1, Op: gungnir.TrackerOpList, Items: []gungnir.TrackerWireItem{}, LeftOut: 3})
+	want := `{"version":1,"op":"list","items":[],"left_out":3}`
+	if err != nil || string(b) != want {
+		t.Fatalf("got %s, %v; want %s", b, err, want)
+	}
+	if err := ValidateTrackerAnswer(b); err != nil {
+		t.Errorf("%s: %v", b, err)
+	}
+}

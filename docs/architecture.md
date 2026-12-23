@@ -122,7 +122,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   transition_refused. Every request may
   carry an optional `target` (`TrackerTarget`): the optional `scope` (the board, repository or path in the tracker) and
   `url` (the tracker's URL), as the operator's config names them, and nothing else; a credential is never part of a
-  request. An item on the wire (`TrackerWireItem`) has no stage. Defines the stage map (`TrackerStages`, `tracker-stages.schema.json`,
+  request. A successful `list` answer may carry an optional `left_out` (`TrackerAnswer.LeftOut`), a whole number of 0 or more: the number of items the adapter holds and could not give. No other answer takes it, a failed answer included, and the Go type leaves it out when it is 0. An item on the wire (`TrackerWireItem`) has no stage. Defines the stage map (`TrackerStages`, `tracker-stages.schema.json`,
   `ygg.tracker-stages/v1`) with `Check`, `State` and `Apply`; a state the map does not name is an error
   (`ErrTrackerUnknownState`). `ValidateTrackerItem`, `ValidateTrackerRequest`, `ValidateTrackerAnswer` and
   `ValidateTrackerStages` check the schemas. These are not the agent adapters of `schema.Adapters` and package `agent`.

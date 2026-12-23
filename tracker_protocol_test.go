@@ -80,6 +80,7 @@ func TestTrackerAnswerWritesOnlyItsOperationsFields(t *testing.T) {
 		{"get", TrackerAnswer{Version: 1, Op: TrackerOpGet, Item: &item}, `{"version":1,"op":"get","item":` + itemJSON + `}`},
 		{"list", TrackerAnswer{Version: 1, Op: TrackerOpList, Items: []TrackerWireItem{item}}, `{"version":1,"op":"list","items":[` + itemJSON + `]}`},
 		{"list empty", TrackerAnswer{Version: 1, Op: TrackerOpList, Items: []TrackerWireItem{}}, `{"version":1,"op":"list","items":[]}`},
+		{"list left_out", TrackerAnswer{Version: 1, Op: TrackerOpList, Items: []TrackerWireItem{}, LeftOut: 3}, `{"version":1,"op":"list","items":[],"left_out":3}`},
 		{"add", TrackerAnswer{Version: 1, Op: TrackerOpAdd, Item: &item}, `{"version":1,"op":"add","item":` + itemJSON + `}`},
 		{"update", TrackerAnswer{Version: 1, Op: TrackerOpUpdate}, `{"version":1,"op":"update"}`},
 		{"delete", TrackerAnswer{Version: 1, Op: TrackerOpDelete}, `{"version":1,"op":"delete"}`},
@@ -98,6 +99,14 @@ func TestTrackerAnswerWritesOnlyItsOperationsFields(t *testing.T) {
 		if err := decodeStrict(c.want, &back); err != nil || !reflect.DeepEqual(back, c.ans) {
 			t.Fatalf("%s: decode %+v, %v", c.name, back, err)
 		}
+	}
+}
+
+func TestTrackerAnswerReadsLeftOut(t *testing.T) {
+	t.Parallel()
+	var a TrackerAnswer
+	if err := decodeStrict(`{"version":1,"op":"list","items":[],"left_out":2}`, &a); err != nil || a.LeftOut != 2 {
+		t.Fatalf("got %+v, %v", a, err)
 	}
 }
 

@@ -113,7 +113,8 @@ type TrackerAnswer struct {
 	Tracker  string            `json:"tracker,omitempty"`
 	Fields   []string          `json:"fields,omitempty"`
 	Can      *TrackerCan       `json:"can,omitempty"`
-	Public   string            `json:"public,omitempty"` // yes, no or unknown
-	Item     *TrackerWireItem  `json:"item,omitempty"`   // get, add
-	Items    []TrackerWireItem `json:"items,omitzero"`   // list: nil is left out, empty is written as []
+	Public   string            `json:"public,omitempty"`   // yes, no or unknown
+	Item     *TrackerWireItem  `json:"item,omitempty"`     // get, add
+	Items    []TrackerWireItem `json:"items,omitzero"`     // list: nil is left out, empty is written as []
+	LeftOut  int               `json:"left_out,omitempty"` // list: the items the adapter holds and could not give
 }
