@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -9,6 +10,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
 	"github.com/ouroboric-dev/gungnir"
 )
@@ -38,6 +42,24 @@ type Factory struct {
 	RunName *RunName `yaml:"run_name,omitempty"`
 	// Trackers ties each project to its tracker program; optional.
 	Trackers []FactoryTracker `yaml:"trackers"`
+	// Credentials names the source of a credential, by CredentialClaude or CredentialOpenRouter; optional.
+	Credentials map[string]CredentialSource `yaml:"credentials"`
+}
+
+// CredentialSource says where a credential comes from: a program and its arguments, run with no shell.
+type CredentialSource struct {
+	Command []string `yaml:"command"`
+}
+
+// The names of the credentials that Factory.Credentials may hold.
+const (
+	CredentialClaude     = "claude"
+	CredentialOpenRouter = "openrouter"
+)
+
+// NamesCredentialCommand says whether the config names a command for any credential or tracker token.
+func (f *Factory) NamesCredentialCommand() bool {
+	return len(f.Credentials) > 0 || slices.ContainsFunc(f.Trackers, func(t FactoryTracker) bool { return t.Token != nil })
 }
 
 // FactoryTracker says which tracker program serves a project, and where and with which credential it works.
@@ -49,9 +71,46 @@ type FactoryTracker struct {
 	URL     string `yaml:"url"`     // the tracker's URL; optional, and not checked here
 	// TokenEnv names the environment variable that holds the credential. It never holds the credential, and the loader never reads the variable.
 	TokenEnv string `yaml:"token_env"`
+	// Token names the command that gives the credential, in place of TokenEnv; an entry never has both.
+	Token *CredentialSource `yaml:"token"`
 }
 
-// checkTrackers refuses two entries for the same project, compared as exact text.
+// nameCredentialKeys adds to a schema refusal the dotted key of each fault under credentials, such as
+// credentials.claude.command, since the schema's own message names a JSON pointer.
+func nameCredentialKeys(err error) error {
+	var invalid *jsonschema.ValidationError
+	if !errors.As(err, &invalid) {
+		return err
+	}
+	var keys []string
+	var walk func(*jsonschema.ValidationError)
+	walk = func(v *jsonschema.ValidationError) {
+		for _, c := range v.Causes {
+			walk(c)
+		}
+		at := v.InstanceLocation
+		if len(v.Causes) > 0 || len(at) == 0 || at[0] != "credentials" {
+			return
+		}
+		key := strings.Join(at, ".")
+		if extra, ok := v.ErrorKind.(*kind.AdditionalProperties); ok {
+			for _, p := range extra.Properties {
+				keys = append(keys, key+"."+p)
+			}
+			return
+		}
+		keys = append(keys, key)
+	}
+	walk(invalid)
+	if len(keys) == 0 {
+		return err
+	}
+	slices.Sort(keys)
+	return fmt.Errorf("%w\nkey: %s", err, strings.Join(keys, ", "))
+}
+
+// checkTrackers refuses two entries for the same project, compared as exact text, and an entry that names both
+// token_env and token.
 func (f *Factory) checkTrackers() error {
 	seen := map[string]bool{}
 	for _, t := range f.Trackers {
@@ -59,6 +118,9 @@ func (f *Factory) checkTrackers() error {
 			return fmt.Errorf("trackers: project %q is listed twice", t.Project)
 		}
 		seen[t.Project] = true
+		if t.TokenEnv != "" && t.Token != nil {
+			return fmt.Errorf("trackers: project %q names both token_env and token", t.Project)
+		}
 	}
 	return nil
 }
@@ -344,7 +406,7 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 		return nil, err
 	}
 	if err := validate(file, "factory.schema.json", doc); err != nil {
-		return nil, err
+		return nil, nameCredentialKeys(err)
 	}
 	if err := checkAgents(file, doc, ad); err != nil {
 		return nil, err
