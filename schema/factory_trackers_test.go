@@ -96,10 +96,13 @@ func TestFactoryRefusesABadTracker(t *testing.T) {
 		"token_env dash":  {"trackers:\n" + e + "    token_env: ACME-TOKEN\n", ""},
 		"token_env space": {"trackers:\n" + e + "    token_env: \"ghp abc\"\n", ""},
 		"twice":           {"trackers:\n" + e + e, `trackers: project "github.com/acme/shop" is listed twice`},
+		"both tokens":     {"trackers:\n" + e + "    token_env: ACME_TOKEN\n    token: {command: [op]}\n", `trackers: project "github.com/acme/shop" names both token_env and token`},
 	} {
-		_, err := ParseFactory("factory.yaml", []byte(factoryHead+c.y), ad)
-		if err == nil || !strings.Contains(err.Error(), "factory.yaml") || !strings.Contains(err.Error(), c.also) {
-			t.Errorf("%s: ParseFactory() = %v", name, err)
-		}
+		t.Run(name, func(t *testing.T) {
+			_, err := ParseFactory("factory.yaml", []byte(factoryHead+c.y), ad)
+			if err == nil || !strings.Contains(err.Error(), "factory.yaml") || !strings.Contains(err.Error(), c.also) {
+				t.Errorf("ParseFactory() = %v", err)
+			}
+		})
 	}
 }

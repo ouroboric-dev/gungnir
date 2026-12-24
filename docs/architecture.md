@@ -142,6 +142,11 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `moves`, false when left out. The operator's `factory.yaml` may hold an optional `trackers` list (`FactoryTracker`),
   one entry for each project by the exact text of `project`, with `kind` (only `command`), `command`, and the optional
   `scope`, `url` and `token_env`, the name of the environment variable that holds the credential, never its value.
+  In place of `token_env` an entry may hold `token` (`CredentialSource`), a map with the one key `command`: a program
+  and its arguments, run with no shell, that gives the credential; an entry that has both is refused. The optional
+  `credentials` map of `factory.yaml` (`Factory.Credentials`) takes the same form under its only keys, `claude`
+  (`CredentialClaude`) and `openrouter` (`CredentialOpenRouter`). `Factory.NamesCredentialCommand` says whether the
+  config names a command in either place. Gungnir runs no command.
   `TrackerTokenEnv` is `YGG_TRACKER_TOKEN`.
 - Defines the ledger fields that `ygg view metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
