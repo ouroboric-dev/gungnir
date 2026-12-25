@@ -185,6 +185,8 @@ func TestChainRefuses(t *testing.T) {
 	}{
 		"two":          {map[string]map[string]string{hub + "b": {up: parent(hub + "a")}}, parent(hub + "b"), "a > b > a"},
 		"itself":       {nil, parent(hub + "A.git"), "a > a"},
+		"by its port":  {nil, parent("https://github.com:443/org/a"), "a > a"},
+		"by ssh's":     {nil, parent("ssh://git@github.com:22/org/a"), "a > a"},
 		"three":        {map[string]map[string]string{hub + "b": {up: parent(hub + "c")}, hub + "c": {up: parent(hub + "a")}}, parent(hub + "b"), "a > c > b > a"},
 		"a ring above": {map[string]map[string]string{hub + "b": {up: parent(hub + "c")}, hub + "c": {up: parent(hub + "b")}}, parent(hub + "b"), ": b > c > b"},
 		"one name":     {map[string]map[string]string{"https://github.com/other/a": {up: parent(hub + "a")}}, parent("https://github.com/other/a"), "github.com/org/a > github.com/other/a > github.com/org/a"},
@@ -270,6 +272,10 @@ func TestAChildIsListed(t *testing.T) {
 		"a submodule":             {leaf, "", submodule("x", "products/leaf", "git@github.com:org/leaf.git"), ""},
 		"a relative submodule":    {leaf, "", submodule("x", "products/leaf", "../leaf.git"), ""},
 		"under children":          {leaf, leaf, "", ""},
+		"with https's port":       {leaf, "https://github.com:443/org/leaf", "", ""},
+		"with ssh's port":         {leaf, "", submodule("x", "y", "ssh://git@github.com:22/org/leaf"), ""},
+		"with another's port":     {leaf, "https://github.com:22/org/leaf", "", "- https://github.com/org/leaf.git"},
+		"origin with ssh's port":  {"ssh://git@git.example:22/a/leaf", "", "", "- https://git.example/a/leaf.git"},
 		"both":                    {leaf, leaf + ".git", submodule("x", "leaf", leaf), ""},
 		"only in standards":       {leaf, "", submodule("x", "standards/x", leaf), "- https://github.com/org/leaf.git"},
 		"in standards, dressed":   {leaf, "", submodule("x", "./standards//x", leaf), "- https://github.com/org/leaf.git"},
@@ -296,7 +302,7 @@ func TestAChildIsListed(t *testing.T) {
 			if text := r.Problems[0].Message; !strings.Contains(text, `"`+c.line+`"`) || !strings.Contains(text, "submodule") {
 				t.Errorf("message %q", text)
 			}
-			if a := parse(t, strings.TrimPrefix(c.line, "- ")); !a.Same(r.Chain[1].Addr) {
+			if a := parse(t, strings.TrimPrefix(c.line, "- ")); !same(a, r.Chain[1].Addr) {
 				t.Errorf("the line names %s, not %s", a, r.Chain[1].Addr)
 			}
 		})
@@ -342,17 +348,30 @@ func TestParentFlag(t *testing.T) {
 			stopped(t, o, flag)
 		}
 	}
+	stopped(t, Options{Dir: dir, Source: s, Repo: new(""), Flags: Flags{Repo: "--as"}}, "--as: not of the form")
+	stopped(t, Options{Dir: dir, Source: s, Parent: new(""), Flags: Flags{Parent: "--above"}}, "--above: not of the form")
 	if len(s.asked) != 0 {
 		t.Errorf("asked for %q", s.asked)
 	}
+	o := options(s, dir)
+	o.Parent, o.Flags = new("org/top"), Flags{Parent: "--above"}
+	expect(t, resolved(t, o).Problems, "the parent is "+hub+"mid, and --above wants "+hub+"top")
+	s.asked = nil
+	stopped(t, Options{Dir: checkout(t, "", own), Source: s, Flags: Flags{Parent: "--above"}}, "is not known: set GITHUB_REPOSITORY or the remote origin")
 }
 
 func TestIdentity(t *testing.T) {
 	const line = "names mid as its parent, and mid does not list "
 	for name, c := range map[string]struct{ flag, variable, server, origin, want string }{
 		"the flag":        {"o/flag", "o/variable", "https://git.example", hub + "origin", "https://github.com/o/flag"},
-		"the variable":    {"", "o/variable", "", hub + "origin", "https://github.com/o/variable"},
-		"with its server": {"", "o/variable", "https://git.example/", hub + "origin", "https://git.example/o/variable"},
+		"the variable":    {"", "o/variable", "", "", "https://github.com/o/variable"},
+		"a bad origin":    {"", "o/variable", "", "/srv/x", "https://github.com/o/variable"},
+		"with its server": {"", "o/variable", "https://git.example/", "", "https://git.example/o/variable"},
+		"one name twice":  {"", "O/variable", "", "ssh://git@github.com:22/o/Variable.git", "https://github.com/o/variable"},
+		"a password":      {"", "", "", "https://me:word@github.com/org/origin.git", hub + "origin"},
+		"a token":         {"", "", "", "https://word@github.com:443/org/origin", hub + "origin"},
+		"with an @":       {"", "", "", "https://me:word@x@github.com/org/origin", hub + "origin"},
+		"over ssh":        {"", "", "", "ssh://me:word@git.example:2222/org/origin", "https://git.example:2222/org/origin"},
 		"a server alone":  {"", "", "https://git.example", hub + "origin", hub + "origin"},
 		"origin":          {"", "", "", "git@github.com:org/origin.git", hub + "origin"},
 	} {
@@ -366,18 +385,45 @@ func TestIdentity(t *testing.T) {
 			t.Setenv("GITHUB_SERVER_URL", c.server)
 			r := resolved(t, o)
 			a := parse(t, c.want)
-			expect(t, r.Problems, line+a.Name())
-			if !r.Chain[1].Addr.Same(a) || r.Chain[1].Name != a.Name() {
+			expect(t, r.Problems, line+r.Chain[1].Name)
+			if text := fmt.Sprint(r.Problems, r.Chain[1].Addr); strings.Contains(text, "word") {
+				t.Error(text)
+			}
+			if !same(r.Chain[1].Addr, a) || !strings.EqualFold(r.Chain[1].Name, a.Name()) {
 				t.Errorf("%s at %s", r.Chain[1].Name, r.Chain[1].Addr)
 			}
 		})
 	}
 	s, own := threeLevels(t)
-	for origin, want := range map[string]string{"": "the address of this repository is not known", "https://me:word@github.com/org/leaf": "the address of the remote origin", "/srv/leaf": "the address of the remote origin"} {
+	for origin, want := range map[string]string{"": "the address of this repository is not known", "http://me:word@github.com/org/leaf": "the address of the remote origin", "/srv/leaf": "the address of the remote origin"} {
 		o := options(s, checkout(t, origin, own))
 		stopped(t, o, want, "GITHUB_REPOSITORY", "--repo", "origin")
 		if _, err := Resolve(t.Context(), o); strings.Contains(err.Error(), "word") {
 			t.Errorf("error %v", err)
+		}
+	}
+	dir := checkout(t, hub+"leaf", own)
+	gitIn(t, filepath.Join(dir, ".git"), nil, "config", "--add", "remote.origin.url", hub+"other")
+	stopped(t, options(s, dir), "the remote origin has more than one address: give --repo <owner>/<repository>")
+
+	// Two that are known and differ stop the check, with a parent and without, since each may be the wrong one.
+	for origin, server := range map[string]string{hub + "other": "", "https://me:word@github.com/org/other": "", "https://git.example/org/leaf": "", hub + "leaf": "https://git.example"} {
+		for _, files := range []texts{own, {}} {
+			o := options(s, checkout(t, origin, files))
+			t.Setenv("GITHUB_REPOSITORY", "org/leaf")
+			t.Setenv("GITHUB_SERVER_URL", server)
+			stopped(t, o, "GITHUB_REPOSITORY names ", "/org/leaf and the remote origin https://", "give --repo <owner>/<repository>")
+			if _, err := Resolve(t.Context(), o); err != nil && strings.Contains(err.Error(), "word") {
+				t.Error(err)
+			}
+			o.Flags = Flags{Parent: "--above"} // a program that has no such option names none
+			if _, err := Resolve(t.Context(), o); err == nil || strings.Contains(err.Error(), "--repo") {
+				t.Error(err)
+			}
+			o.Repo = new("org/leaf")
+			if len(files) == 0 {
+				expect(t, resolved(t, o).Problems)
+			}
 		}
 	}
 	o := options(s, checkout(t, hub+"leaf", own))
@@ -391,9 +437,9 @@ func TestIdentity(t *testing.T) {
 	}
 
 	// With no parent none is asked for, and a wrong one does no harm. The name is that of the folder then.
-	t.Setenv("GITHUB_REPOSITORY", "x")
-	for _, origin := range []string{"", "/srv/leaf"} {
+	for _, origin := range []string{"", "/srv/leaf", hub + "leaf"} {
 		dir := checkout(t, origin, texts{gitmodules: submodule("x", "y", "../y.git")})
+		t.Setenv("GITHUB_REPOSITORY", "x")
 		r := resolved(t, options(s, dir))
 		expect(t, r.Problems)
 		if len(r.Chain) != 1 || r.Chain[0].Name != "folder" || r.Chain[0].Addr != (schema.Address{}) {
@@ -425,9 +471,12 @@ func TestTheWorkingTree(t *testing.T) {
 	if r := resolved(t, options(s, filepath.Join(inner, "x"))); len(r.Chain) != 1 || r.Chain[0].Name != "inner" {
 		t.Errorf("chain %s", names(r.Chain))
 	}
-	// A .git that is none does not make a top.
+	// A .git that is none may be a repository that broke, so the one around it is not taken for it.
 	write(t, dir, "sub/.git/x", "")
-	expect(t, resolved(t, options(s, filepath.Join(dir, "sub"))).Problems, "duplicate rule ID")
+	write(t, dir, "sub/deep/x", "")
+	const broken = "sub/.git: is broken, or its working tree is another folder"
+	stopped(t, options(s, filepath.Join(dir, "sub")), broken)
+	stopped(t, options(s, filepath.Join(dir, "sub/deep")), broken)
 
 	// A submodule whose repository is gone, and a working tree that is said to be elsewhere, are not the one around them.
 	write(t, dir, "gone/.git", "gitdir: ../none\n")
@@ -435,7 +484,9 @@ func TestTheWorkingTree(t *testing.T) {
 	write(t, dir, "moved/x", "")
 	gitIn(t, filepath.Join(dir, "moved/.git"), nil, "init", "-q", "--template=")
 	gitIn(t, filepath.Join(dir, "moved/.git"), nil, "config", "core.worktree", t.TempDir())
-	stopped(t, options(s, filepath.Join(dir, "moved")), "moved: its working tree is another folder")
+	stopped(t, options(s, filepath.Join(dir, "moved")), "moved/.git: is broken, or its working tree is another folder")
+	gitIn(t, filepath.Join(dir, "moved/.git"), nil, "config", "core.worktree", dir)
+	stopped(t, options(s, filepath.Join(dir, "moved")), "moved/.git: is broken, or its working tree is another folder")
 
 	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
 	expect(t, resolved(t, options(s, filepath.Join(dir, "standards"))).Problems, "duplicate rule ID")
@@ -492,6 +543,19 @@ func TestABadGitmodules(t *testing.T) {
 		"a password":         {good + submodule("x", "y", "https://me:word@github.com/a/b"), []string{`submodule "x": the address holds a credential`}},
 		"neither, and more":  {good + "[submodule \"x.y\"]\n\tbranch = z\n" + submodule("a\u202e", "b", "/srv/x"), []string{`submodule "a\u202e": not an address`, `submodule "x.y": has no path`, `submodule "x.y": has no address`}},
 		"two addresses":      {good + submodule("x", "y", hub+"x") + submodule("x", "z", hub+"y"), []string{`submodule "x": has two values for path`, `submodule "x": has two values for url`}},
+		"above":              {good + submodule("x", "../y", hub+"x"), []string{`submodule "x": git does not take its path`}},
+		"above, inside":      {good + submodule("x", "a/../y", hub+"x"), []string{`submodule "x": git does not take its path`}},
+		"absolute":           {good + submodule("x", "/y", hub+"x"), []string{`submodule "x": git does not take its path`}},
+		"the top":            {good + submodule("x", "./", hub+"x"), []string{`submodule "x": git does not take its path`}},
+		"an option":          {good + submodule("x", "-y", hub+"x"), []string{`submodule "x": git does not take its path`}},
+		"dots":               {good + submodule("x", "y/..z", hub+"x"), nil},
+		"a name above":       {good + submodule("../x", "y", hub+"x"), []string{`submodule "../x": git does not take its name`}},
+		"a name with ..":     {good + submodule(`x\\..\\y`, "y", hub+"x"), []string{`submodule "x\..\y": git does not take its name`}},
+		"an absolute name":   {good + submodule("/x", "y", hub+"x"), nil},
+		"a name with dots":   {good + submodule("..x", "y", hub+"x"), nil},
+		"one path twice":     {good + submodule("x", "./products/leaf/", hub+"x"), []string{`submodule "x": has the path of submodule "good"`}},
+		"a long name":        {good + submodule(strings.Repeat("é", 101), "y", "ext::x"), []string{`submodule "` + strings.Repeat("é", 100) + `…": not an address`}},
+		"a name of 100":      {good + submodule(strings.Repeat("é", 100), "y", "ext::x"), []string{`submodule "` + strings.Repeat("é", 100) + `": not an address`}},
 		"no name":            {good + "[submodule]\n\tpath = y\n", []string{`holds a submodule with no name`}},
 		"other settings":     {good + "[core]\n\tfsmonitor = false\n[include]\n\tpath = /none\n", nil},
 		"names in capitals":  {strings.Replace(good, "submodule", "SubModule", 1), nil},
@@ -576,4 +640,66 @@ func TestGitmodulesAreReadApart(t *testing.T) {
 	program(t, filepath.Join(bin, "git"), "case \"$*\" in *--file*) echo 'fatal: no memory' >&2; exit 128;; esac\nexec '"+git+"' \"$@\"\n")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	stopped(t, options(s, dir), "git config: no memory")
+}
+
+// A submodule that is not checked out is a folder of the repository around it, which must not be checked in its place.
+func TestASubmoduleThatIsNotCheckedOut(t *testing.T) {
+	s, own := threeLevels(t)
+	dir := checkout(t, hub+"leaf", own)
+	gitDir := filepath.Join(dir, ".git")
+	const odd = "*products/*[a]\\é"
+	for _, path := range []string{"products/leaf", odd} {
+		gitIn(t, gitDir, nil, "update-index", "--add", "--cacheinfo", submoduleMode+","+strings.Repeat("1", 40)+","+path)
+		write(t, dir, path+"/in/it/x", "")
+	}
+	write(t, dir, "products/leaf2/x", "")
+	write(t, dir, "products/ba\\é/x", "")
+	write(t, dir, "products/*[a]\\é/x", "")
+	for folder, path := range map[string]string{"products/leaf": "products/leaf", "products/leaf/in/it": "products/leaf", odd: odd, odd + "/in": odd} {
+		stopped(t, options(s, filepath.Join(dir, folder)), filepath.Join(dir, folder)+": is not checked out: it is in the submodule ", onOneLine(path))
+	}
+	for _, folder := range []string{"", "products", "products/leaf2", "products/ba\\é", "products/*[a]\\é"} {
+		expect(t, resolved(t, options(s, filepath.Join(dir, folder))).Problems)
+	}
+	gitIn(t, gitDir, strings.NewReader(""), "update-index", "--add", "--cacheinfo", "100644,"+strings.Repeat("1", 40)+",products/leaf2") // a file once
+	expect(t, resolved(t, options(s, filepath.Join(dir, "products/leaf2"))).Problems)
+	if err := os.RemoveAll(filepath.Join(dir, "products/leaf/in")); err != nil { // as git leaves it
+		t.Fatal(err)
+	}
+	stopped(t, options(s, filepath.Join(dir, "products/leaf")), "is not checked out")
+	gitIn(t, filepath.Join(dir, "products/leaf/.git"), nil, "init", "-q", "--template=")
+	if r := resolved(t, options(s, filepath.Join(dir, "products/leaf"))); len(r.Chain) != 1 {
+		t.Errorf("chain %s", names(r.Chain))
+	}
+}
+
+func TestAHierarchyFileThatIsOnlyInTheIndex(t *testing.T) {
+	s, own := threeLevels(t)
+	dir := checkout(t, hub+"leaf", own)
+	gitDir := filepath.Join(dir, ".git")
+	in := func(args ...string) {
+		t.Helper()
+		gitIn(t, gitDir, nil, append([]string{"--work-tree=" + dir}, args...)...)
+	}
+	in("add", "-A", dir)
+	const want = "leaf: " + up + ": is in the index and not in the working tree"
+	write(t, dir, schema.GuardrailsFolder+"/x", "") // else the folder is empty, which stops the check by itself
+	for _, gone := range []string{up, ".ygg"} {
+		if err := os.RemoveAll(filepath.Join(dir, gone)); err != nil {
+			t.Fatal(err)
+		}
+		stopped(t, options(s, dir), want)
+	}
+	in("update-index", "--skip-worktree", up)
+	stopped(t, options(s, dir), want)
+	in("update-index", "--no-skip-worktree", up)
+	in("update-index", "--force-remove", up) // the commit removes it
+	if r := resolved(t, options(s, dir)); len(r.Chain) != 1 {
+		t.Errorf("chain %s", names(r.Chain))
+	}
+	in("update-index", "--add", "--cacheinfo", submoduleMode+","+strings.Repeat("1", 40)+",.ygg")
+	stopped(t, options(s, dir), "leaf: .ygg: is in the index and not in the working tree")
+	if len(s.asked) != 0 {
+		t.Errorf("asked for %q", s.asked)
+	}
 }

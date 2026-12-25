@@ -19,7 +19,18 @@ type child struct {
 }
 
 func lists(children []child, a schema.Address) bool {
-	return slices.ContainsFunc(children, func(c child) bool { return c.addr.Same(a) })
+	return slices.ContainsFunc(children, func(c child) bool { return same(c.addr, a) })
+}
+
+// same is Address.Same, but the port that a scheme has anyway does not count.
+func same(a, b schema.Address) bool { return withoutPort(a).Same(withoutPort(b)) }
+
+func withoutPort(a schema.Address) schema.Address {
+	scheme, user, host, path := split(a)
+	if short, err := schema.ParseAddress(scheme + "://" + user + host + "/" + path); err == nil && strings.Contains(a.String(), "://") {
+		return short
+	}
+	return a
 }
 
 // children are the repositories that a level lists: each submodule that is not below standards/, and each entry of
@@ -41,6 +52,7 @@ func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarch
 	} else if err != nil {
 		return nil, nil, err
 	}
+	holder := map[string]string{} // the submodule at each path
 	for _, name := range sortedKeys(submodules) {
 		if name == "" {
 			say("holds a submodule with no name")
@@ -49,7 +61,7 @@ func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarch
 		values, bad := submodules[name], false
 		wrong := func(format string, args ...any) {
 			bad = true
-			say(`submodule "%s": `+format, append([]any{name}, args...)...)
+			say(`submodule "%s": `+format, append([]any{cut(name)}, args...)...)
 		}
 		for _, key := range []string{"path", "url"} {
 			switch what := map[string]string{"path": "path", "url": "address"}[key]; {
@@ -62,10 +74,21 @@ func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarch
 		if bad {
 			continue
 		}
+		at := path.Clean(values["path"][0])
+		if leadsUp(strings.ReplaceAll(name, `\`, "/")) {
+			wrong("git does not take its name")
+		}
+		if leadsUp(values["path"][0]) || path.IsAbs(at) || at == "." || strings.HasPrefix(at, "-") {
+			wrong("git does not take its path")
+		} else if first, ok := holder[at]; ok {
+			wrong(`has the path of submodule "%s"`, cut(first))
+		} else {
+			holder[at] = name
+		}
 		a, childName, err := childAddress(values["url"][0], level.Addr)
 		if err != nil {
 			wrong("%s", err)
-		} else if !isBelow(path.Clean(values["path"][0]), standards) {
+		} else if !isBelow(at, standards) {
 			add(a, childName)
 		}
 	}
@@ -73,6 +96,17 @@ func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarch
 		add(a, a.Name())
 	}
 	return children, problems, nil
+}
+
+// leadsUp reports whether a path has a "..", which git allows in no name and no path of a submodule.
+func leadsUp(p string) bool { return slices.Contains(strings.Split(p, "/"), "..") }
+
+// cut shortens a name that a message repeats.
+func cut(name string) string {
+	if r := []rune(name); len(r) > 100 {
+		return string(r[:100]) + "…"
+	}
+	return name
 }
 
 // childAddress reads the address of a submodule in the repository at base. Where base is not known, a relative address
@@ -141,7 +175,7 @@ func listedBelow(chain []Level, children [][]child) below {
 				found[c.name] = true
 				if c.addr == (schema.Address{}) {
 					unread = append(unread, c.name)
-				} else if !c.addr.Same(next) {
+				} else if !same(c.addr, next) {
 					unread = append(unread, hostAndPath(c.addr))
 				}
 			}
@@ -154,7 +188,7 @@ func listedBelow(chain []Level, children [][]child) below {
 }
 
 // split takes an address apart as it is written: <scheme>://[<user>@]<host>/<path>, or git@<host>:<path>, whose path is
-// returned as it would stand in an address.
+// returned as it would stand in an address. The host has no port when it is the one that the scheme has anyway.
 func split(a schema.Address) (scheme, user, host, path string) {
 	scheme, rest, ok := strings.Cut(a.String(), "://")
 	if !ok {
@@ -166,7 +200,7 @@ func split(a schema.Address) (scheme, user, host, path string) {
 	if i := strings.Index(host, "@"); i >= 0 {
 		user, host = host[:i+1], host[i+1:]
 	}
-	return scheme, user, host, path
+	return scheme, user, strings.TrimSuffix(host, map[string]string{"https": ":443", "ssh": ":22"}[scheme]), path
 }
 
 // hostAndPath is what names a repository, without how it is reached.

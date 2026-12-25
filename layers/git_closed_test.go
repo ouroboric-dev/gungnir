@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -127,7 +128,7 @@ func TestNothingOfALayerRuns(t *testing.T) {
 	if out, err := newGitSource().index(t.Context(), checked, "ours"); err != nil || !strings.HasSuffix(string(out), "\tours\x00") {
 		t.Errorf("index %q, %v", out, err)
 	}
-	if origin, err := newGitSource().origin(t.Context(), checked); err != nil || origin != "https://host.example/org/ours.git" {
+	if origin, err := newGitSource().origin(t.Context(), checked); err != nil || !slices.Equal(origin, []string{"https://host.example/org/ours.git"}) {
 		t.Errorf("origin %q, %v", origin, err)
 	}
 	if text := left(t, marker); text != "" {
@@ -419,7 +420,7 @@ func TestTheCallersRepositoryIsUntouched(t *testing.T) {
 	if l := readAt(t, h.address(t, "top"), ""); len(l.Files) == 0 {
 		t.Error("no files")
 	}
-	if origin, err := newGitSource().origin(t.Context(), checked); err != nil || origin != "https://host.example/org/ours.git" {
+	if origin, err := newGitSource().origin(t.Context(), checked); err != nil || !slices.Equal(origin, []string{"https://host.example/org/ours.git"}) {
 		t.Errorf("origin %q, %v", origin, err)
 	}
 	// The one call that needs the index of a commit in the making.
@@ -454,12 +455,12 @@ func TestAFolderOfAnotherOwner(t *testing.T) {
 		if out, err := newGitSource().index(t.Context(), at); err != nil || !strings.HasSuffix(string(out), "\tours\x00") {
 			t.Errorf("index %q, %v", out, err)
 		}
-		if origin, err := newGitSource().origin(t.Context(), at); err != nil || origin != "https://host.example/org/ours.git" {
+		if origin, err := newGitSource().origin(t.Context(), at); err != nil || !slices.Equal(origin, []string{"https://host.example/org/ours.git"}) {
 			t.Errorf("origin %q, %v", origin, err)
 		}
 	}
 	set(t, "remote.origin.url", "https://host.example/org/theirs.git") // no setting of the operator counts here
-	if origin, err := newGitSource().origin(t.Context(), bare); err != nil || origin != "" {
+	if origin, err := newGitSource().origin(t.Context(), bare); err != nil || len(origin) != 0 {
 		t.Errorf("with no remote: %q, %v", origin, err)
 	}
 	if _, err := newGitSource().origin(t.Context(), t.TempDir()); err == nil {
@@ -488,9 +489,10 @@ func TestTheEnvironment(t *testing.T) {
 	t.Setenv("PATH", filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
 	calls := 0
 	for what, call := range map[string]func() error{
-		"read":   func() error { readAt(t, h.address(t, "top"), ""); return nil },
-		"index":  func() error { _, err := newGitSource().index(t.Context(), checked); return err },
-		"origin": func() error { _, err := newGitSource().origin(t.Context(), checked); return err },
+		"read":    func() error { readAt(t, h.address(t, "top"), ""); return nil },
+		"index":   func() error { _, err := newGitSource().index(t.Context(), checked); return err },
+		"tracked": func() error { _, _, err := newGitSource().tracked(t.Context(), checked, "x"); return err },
+		"origin":  func() error { _, err := newGitSource().origin(t.Context(), checked); return err },
 	} {
 		if err := call(); err != nil {
 			t.Errorf("%s: %v", what, err)

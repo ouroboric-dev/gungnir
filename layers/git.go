@@ -512,16 +512,47 @@ func fetchFailure(a schema.Address, said string) error {
 func inShell(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
 
 // index lists the index of the repository whose top is at the folder, as ls-files -s -z does, for the paths or for all. It
-// is the one call that keeps GIT_INDEX_FILE: a hook has the index of the commit in the making there.
+// and tracked are the calls that keep GIT_INDEX_FILE: a hook has the index of the commit in the making there.
 func (s *gitSource) index(ctx context.Context, top string, paths ...string) ([]byte, error) {
-	c, err := checkedRepository(top)
+	c, err := indexOf(top)
 	if err != nil {
 		return nil, err
 	}
+	return s.git(ctx, c, append([]string{"ls-files", "-s", "-z", "--"}, paths...)...)
+}
+
+func indexOf(top string) (call, error) {
+	c, err := checkedRepository(top)
 	if file, ok := os.LookupEnv("GIT_INDEX_FILE"); ok {
 		c.env = []string{"GIT_INDEX_FILE=" + file}
 	}
-	return s.git(ctx, c, append([]string{"ls-files", "-s", "-z", "--"}, paths...)...)
+	return c, err
+}
+
+// tracked finds the entry of the index that stands at a path or at a folder above it, and "" when there is none.
+func (s *gitSource) tracked(ctx context.Context, top, path string) (mode, at string, err error) {
+	c, err := indexOf(top)
+	if err != nil {
+		return "", "", err
+	}
+	// As a pattern a path does not stand for all that is below it, which may be very long.
+	c.env = append(c.env, "GIT_LITERAL_PATHSPECS=0")
+	args := []string{"ls-files", "-s", "-z", "--"}
+	for ; path != "."; path = filepath.Dir(path) {
+		pattern := []byte(":(top,glob)")
+		for _, b := range []byte(path) {
+			if b != '/' {
+				pattern = append(pattern, '\\')
+			}
+			pattern = append(pattern, b)
+		}
+		args = append(args, string(pattern))
+	}
+	out, err := s.git(ctx, c, args...)
+	entry, _, _ := strings.Cut(string(out), "\x00")
+	mode, _, _ = strings.Cut(entry, " ")
+	_, at, _ = strings.Cut(entry, "\t")
+	return mode, at, err
 }
 
 // topAt is the top of the working tree that git finds from a folder, itself or one above it.
@@ -534,20 +565,23 @@ func (s *gitSource) topAt(ctx context.Context, dir string) (string, error) {
 	return strings.TrimSuffix(string(out), "\n"), err
 }
 
-// origin is the address of the remote origin of the repository whose top is at the folder, or "" when it has none.
-func (s *gitSource) origin(ctx context.Context, top string) (string, error) {
+// origin holds the addresses of the remote origin of the repository whose top is at the folder.
+func (s *gitSource) origin(ctx context.Context, top string) ([]string, error) {
 	c, err := checkedRepository(top)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if _, err := s.git(ctx, c, "rev-parse", "--git-dir"); err != nil { // else a folder in no repository has no origin
-		return "", err
+		return nil, err
 	}
-	out, err := s.git(ctx, c, "config", "--get", "remote.origin.url")
+	out, err := s.git(ctx, c, "config", "-z", "--get-all", "remote.origin.url")
 	if exitCode(err) == 1 {
-		return "", nil
+		return nil, nil
 	}
-	return strings.TrimSuffix(string(out), "\n"), err
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
 }
 
 // checkedRepository is a call on the repository that is checked. The operator's own safe.directory is not read, so the

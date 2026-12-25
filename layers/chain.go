@@ -26,10 +26,23 @@ var ownerAndName = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
 // with --parent and nothing after it does not lose its lock without a word.
 type Options struct {
 	Dir    string  // any folder of the repository; "" is the current one
-	Repo   *string // --repo
-	Parent *string // --parent
+	Repo   *string // the <owner>/<repository> that is checked
+	Parent *string // the one that must be its parent
 	Source Source  // nil is git
 	Now    time.Time
+	Flags  Flags // the zero value is that of the command layers
+}
+
+// Flags are the names by which the messages call the options. A program that has no such option as Repo leaves it
+// empty, and the messages do not ask for it.
+type Flags struct{ Repo, Parent string }
+
+// give is the request for the name of the repository, before what else would help.
+func (f Flags) give(or string) string {
+	if f.Repo == "" {
+		return or
+	}
+	return "give " + f.Repo + " <owner>/<repository>, or " + or
 }
 
 // Result is a chain that was read, and what the check found in it.
@@ -65,14 +78,19 @@ type resolver struct {
 
 // resolve is Resolve, with the error of a scope beside any other.
 func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, err error) {
+	var unknown error // why the address of the repository is not known
+	flags := o.Flags
+	if flags == (Flags{}) {
+		flags = Flags{Repo: "--repo", Parent: "--parent"}
+	}
 	var repo, wanted schema.Address
 	if o.Repo != nil {
-		if repo, err = onServer("--repo", github, *o.Repo); err != nil {
+		if repo, err = onServer(flags.Repo, github, *o.Repo); err != nil {
 			return nil, nil, err
 		}
 	}
 	if o.Parent != nil {
-		if wanted, err = onServer("--parent", github, *o.Parent); err != nil {
+		if wanted, err = onServer(flags.Parent, github, *o.Parent); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -84,13 +102,25 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	if err != nil {
 		return nil, nil, err
 	}
-	var unknown error
-	if own.Addr, unknown = c.identity(ctx, top, repo); unknown == nil {
+	own.Addr, unknown, err = c.identity(ctx, top, repo, flags)
+	if err != nil {
+		return nil, nil, err
+	}
+	if unknown == nil {
 		own.Name = own.Addr.Name()
 	}
 	hierarchy, err := hierarchyOf(own, own.Name)
 	if err != nil {
 		return nil, nil, err
+	}
+	if _, ok := own.Files[schema.HierarchyFile]; !ok { // a sparse checkout leaves it out, and it may have been deleted
+		_, path, err := c.git.tracked(ctx, top, schema.HierarchyFile)
+		if err != nil {
+			return nil, nil, err
+		}
+		if path != "" {
+			return nil, nil, fmt.Errorf("%s: %s: is in the index and not in the working tree", own.Name, path)
+		}
 	}
 	if hierarchy.Parent != nil && unknown != nil {
 		return nil, nil, unknown
@@ -115,12 +145,12 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	say := func(format string, args ...any) {
 		r.Problems = append(r.Problems, Problem{Level: chain[checked].Name, Where: schema.HierarchyFile, Message: fmt.Sprintf(format, args...)})
 	}
-	if o.Parent != nil && (hierarchy.Parent == nil || !hierarchy.Parent.Same(wanted)) {
+	if o.Parent != nil && (hierarchy.Parent == nil || !same(*hierarchy.Parent, wanted)) {
 		found := "none"
 		if hierarchy.Parent != nil {
 			found = hierarchy.Parent.String()
 		}
-		say("the parent is %s, and --parent wants %s", found, wanted)
+		say("the parent is %s, and %s wants %s", found, flags.Parent, wanted)
 	}
 	if checked > 0 && !lists(children[checked-1], chain[checked].Addr) {
 		upper := chain[checked-1].Name
@@ -174,20 +204,32 @@ func (c *resolver) top(ctx context.Context, dir string) (string, error) {
 	if at, err = filepath.EvalSymlinks(at); err != nil {
 		return "", err
 	}
+	start := at
 	for {
 		if _, err := os.Lstat(filepath.Join(at, ".git")); err == nil {
 			// git reads a folder of another owner only when the call names it, so git is asked at the folder with the .git.
 			found, err := c.git.topAt(ctx, at)
-			switch {
-			case err != nil: // such as a submodule whose repository is gone; the one around it is another repository
+			if err != nil { // such as a submodule whose repository is gone
 				return "", fmt.Errorf("%s: is in no git repository that can be read: %w", dir, err)
-			case found == at:
-				return at, nil
-			case !isBelow(at, strings.TrimSuffix(found, "/")):
-				return "", fmt.Errorf("%s: its working tree is another folder", dir)
 			}
-			at = found // that .git is none
-			continue
+			if found != at { // git goes on to the repository around it, which is another one
+				return "", fmt.Errorf("%s: is broken, or its working tree is another folder", filepath.Join(at, ".git"))
+			}
+			if at == start {
+				return at, nil
+			}
+			below, err := filepath.Rel(at, start)
+			if err != nil {
+				return "", err
+			}
+			mode, path, err := c.git.tracked(ctx, at, below)
+			if err != nil {
+				return "", err
+			}
+			if mode == "160000" {
+				return "", fmt.Errorf("%s: is not checked out: it is in the submodule %s of %s", dir, path, at)
+			}
+			return at, nil
 		}
 		if at == filepath.Dir(at) {
 			return "", fmt.Errorf("%s: is in no git repository", dir)
@@ -197,27 +239,51 @@ func (c *resolver) top(ctx context.Context, dir string) (string, error) {
 }
 
 // identity is the address of the repository that is checked: that of the flag, else of GitHub's variables, else of the
-// remote origin.
-func (c *resolver) identity(ctx context.Context, top string, flag schema.Address) (schema.Address, error) {
+// remote origin. unknown says why there is none, which stops only a check that needs it. Where the variables and origin
+// name two repositories, either may be the wrong one, and err asks for the name.
+func (c *resolver) identity(ctx context.Context, top string, flag schema.Address, flags Flags) (a schema.Address, unknown, err error) {
 	if flag != (schema.Address{}) {
-		return flag, nil
+		return flag, nil, nil
 	}
-	const how = "give --repo <owner>/<repository>, or set GITHUB_REPOSITORY or the remote origin"
-	if value := os.Getenv("GITHUB_REPOSITORY"); value != "" {
-		return onServer("GITHUB_REPOSITORY with GITHUB_SERVER_URL", cmp.Or(os.Getenv("GITHUB_SERVER_URL"), github), value)
-	}
-	origin, err := c.git.origin(ctx, top)
+	origin, noOrigin, err := c.origin(ctx, top, flags)
 	if err != nil {
-		return schema.Address{}, err
+		return a, nil, err
 	}
-	if origin == "" {
-		return schema.Address{}, errors.New("the address of this repository is not known: " + how)
+	value := os.Getenv("GITHUB_REPOSITORY")
+	if value == "" {
+		return origin, noOrigin, nil
 	}
-	a, err := schema.ParseRemote(origin, schema.Address{})
+	a, unknown = onServer("GITHUB_REPOSITORY with GITHUB_SERVER_URL", cmp.Or(os.Getenv("GITHUB_SERVER_URL"), github), value)
+	if unknown == nil && noOrigin == nil && !same(a, origin) {
+		return a, nil, fmt.Errorf("GITHUB_REPOSITORY names %s and the remote origin %s: %s", a, origin, flags.give("make the two agree"))
+	}
+	return a, unknown, nil
+}
+
+// origin is the address of the remote origin, without a user and a password that an address of a layer cannot have.
+func (c *resolver) origin(ctx context.Context, top string, flags Flags) (a schema.Address, unknown, err error) {
+	all, err := c.git.origin(ctx, top)
 	if err != nil {
-		return a, fmt.Errorf("the address of the remote origin cannot be used (%w): %s", err, how)
+		return a, nil, err
 	}
-	return a, nil
+	how := flags.give("set GITHUB_REPOSITORY or the remote origin")
+	switch {
+	case len(all) == 0:
+		return a, errors.New("the address of this repository is not known: " + how), nil
+	case len(all) > 1:
+		return a, errors.New("the remote origin has more than one address: " + how), nil
+	}
+	text := all[0]
+	if scheme, rest, ok := strings.Cut(text, "://"); ok {
+		authority, path, _ := strings.Cut(rest, "/")
+		if i := strings.LastIndex(authority, "@"); i >= 0 && (scheme == "https" || strings.Contains(authority[:i], ":")) {
+			text = scheme + "://" + authority[i+1:] + "/" + path
+		}
+	}
+	if a, err = schema.ParseRemote(text, schema.Address{}); err != nil {
+		return a, fmt.Errorf("the address of the remote origin cannot be used (%w): %s", err, how), nil
+	}
+	return a, nil, nil
 }
 
 // hierarchyOf reads the hierarchy.yaml of a level. One that is absent is that of the top of a tree. One that is a link, or
@@ -244,7 +310,7 @@ func (c *resolver) above(ctx context.Context, own Level, h *schema.Hierarchy) ([
 	chain, hierarchies := []Level{own}, []*schema.Hierarchy{h} // from the bottom up
 	for h.Parent != nil {
 		next := *h.Parent
-		if n := slices.IndexFunc(chain, func(l Level) bool { return l.Addr.Same(next) }); n >= 0 {
+		if n := slices.IndexFunc(chain, func(l Level) bool { return same(l.Addr, next) }); n >= 0 {
 			ring := append(slices.Clone(chain[n:]), Level{Name: chain[n].Name, Addr: chain[n].Addr})
 			slices.Reverse(ring)
 			nameApart(ring)
@@ -278,7 +344,7 @@ func nameApart(chain []Level) {
 	for n, l := range chain {
 		apart[n] = l.Name
 		for _, other := range chain {
-			if other.Name == l.Name && !other.Addr.Same(l.Addr) && l.Addr != (schema.Address{}) {
+			if other.Name == l.Name && !same(other.Addr, l.Addr) && l.Addr != (schema.Address{}) {
 				apart[n] = hostAndPath(l.Addr)
 			}
 		}
