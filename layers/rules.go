@@ -35,6 +35,8 @@ type Rule struct {
 	Tightens        []string
 	Level           string // the repository that owns it
 	Where           string // its file and line
+
+	place int // of its level in the chain, since two levels may have one name
 }
 
 // finding is a problem that counts only when a rule of the chain has the prefix; the empty one always counts.
@@ -168,6 +170,7 @@ func checkRules(chain []Level) (map[string]Rule, []Problem) {
 			} else if first != n {
 				add(r, "prefix %s belongs to %s, not %s", prefix, chain[first].Name, level.Name)
 			}
+			r.place = n
 			byID[r.ID], here[r.ID] = r, true
 			kept = append(kept, r)
 		}

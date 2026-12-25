@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"regexp"
 	"strings"
 
 	"github.com/ouroboric-dev/gungnir/schema"
@@ -84,8 +85,17 @@ func compare(rel, key string, below, above *Value, out *[]string) {
 		}
 	case above.List != nil:
 		has := below.entries()
+		shown := map[string]string{} // the text of the entries by how they are shown
+		for _, e := range below.List {
+			shown[e.String()] = e.text
+		}
 		for _, e := range above.List {
-			if !has[e.text] {
+			if has[e.text] {
+				continue
+			}
+			if other, ok := shown[e.String()]; ok { // 14 and "14"
+				say("drops %s from %s, and %s is another value", e.text, e.Layer, other)
+			} else {
 				say("drops %s from %s", e, e.Layer)
 			}
 		}
@@ -95,7 +105,7 @@ func compare(rel, key string, below, above *Value, out *[]string) {
 		switch {
 		case b == nil || a == nil:
 			from, to := above.String(), below.String()
-			if from == to { // 14 and "14"
+			if from == to { // 14 and "14", or a day without quotes and with them
 				from, to = above.text, below.text
 			}
 			say("%s differs from %s (%s)", to, from, above.Layer)
@@ -211,10 +221,13 @@ func (v *Value) number() *big.Rat {
 	return r
 }
 
-// String is a scalar or a list's entry as the messages show it.
+// midnight is what the strict reader makes of a day without quotes.
+var midnight = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})T00:00:00Z$`)
+
+// String is a scalar or a list's entry as the messages show it: a day as the day.
 func (v *Value) String() string {
 	if s, ok := v.Scalar.(string); ok {
-		return s
+		return midnight.ReplaceAllString(s, "$1")
 	}
 	return v.text
 }

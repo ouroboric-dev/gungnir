@@ -220,3 +220,30 @@ func TestDataNestedLists(t *testing.T) {
 	_, problems := checkData(dataChain("x.yaml", text, low))
 	expect(t, problems, "a: drops [[")
 }
+
+// A day without quotes is a moment for the strict reader, and is printed as the day.
+func TestDataDays(t *testing.T) {
+	const quoted = `"2026-12-25"`
+	for _, c := range []struct{ above, below, want string }{
+		{"a: 2026-12-25\n", "a: 2026-12-26\n", "low:standards/x.yaml: a: 2026-12-26 differs from 2026-12-25 (top)"},
+		{"a: 2026-12-25\n", "a: " + quoted + "\n", `a: "2026-12-25" differs from "2026-12-25T00:00:00Z" (top)`},
+		{"a: " + quoted + "\n", "a: 2026-12-25\n", `a: "2026-12-25T00:00:00Z" differs from "2026-12-25" (top)`},
+		{"a: 2026-12-25T10:00:00Z\n", "a: 2026-12-25\n", "a: 2026-12-25 differs from 2026-12-25T10:00:00Z (top)"},
+		{"a: 2026-12-25\n", "a: 2026-12-25\n", ""},
+		{"a: 2026-12-25T00:00:00Zx\n", "a: x2026-12-25T00:00:00Z\n", "a: x2026-12-25T00:00:00Z differs from 2026-12-25T00:00:00Zx (top)"},
+		{"l: [2026-12-25]\n", "l: [2026-12-26]\n", "l: drops 2026-12-25 from top"},
+		{"l: [2026-12-25]\n", "l: [" + quoted + "]\n", `l: drops "2026-12-25T00:00:00Z" from top, and "2026-12-25" is another value`},
+		{"l: ['14']\n", "l: [14]\n", `l: drops "14" from top, and 14 is another value`},
+	} {
+		_, problems := checkData(dataChain("x.yaml", c.above, c.below))
+		if c.want == "" {
+			expect(t, problems)
+		} else if expect(t, problems, c.want); len(problems) == 1 && !strings.HasSuffix(problems[0].String(), c.want) {
+			t.Errorf("have %s\nwant %s", problems[0], c.want)
+		}
+	}
+	merged, _ := checkData(dataChain("x.yaml", "a: 2026-12-25\n", ""))
+	if v := merged["x.yaml"].Map["a"]; v.Scalar != "2026-12-25T00:00:00Z" || v.String() != "2026-12-25" {
+		t.Errorf("merged %v, printed %s", v.Scalar, v)
+	}
+}
