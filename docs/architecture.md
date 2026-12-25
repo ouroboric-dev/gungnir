@@ -594,6 +594,20 @@ as its `parent`.
   no more than 64 MiB of memory for one object (`GIT_ALLOC_LIMIT`), and leaves nothing running that it started. A top folder that is not in
   git's order is refused, since git does not find what stands in the wrong place. An error is one line, with the address and what git says. This needs `sh` and a repository with SHA-1 IDs, and does not
   run on Windows.
+- A fetch uses the operator's git settings: a credential helper is asked, `insteadOf` counts, and so does a header that is set for the
+  host alone. It gives nothing else away. Only https and ssh are used, also where a setting says otherwise. A header or a cookie file
+  that is set for every host is not sent; git has no way to leave out that header alone for a host that has one of its own, which
+  gets both. No redirect is followed, and the message says to write the address it leads to. No askpass program and no terminal is
+  used, and a helper is told with `credential.interactive=false` to ask nobody. The ssh command is the operator's, chosen as git
+  does, with `-o BatchMode=yes` after it, unless `ssh.variant` or its name says that it is not OpenSSH.
+  A connection that the operator's ssh keeps open for later (`ControlPersist`) stays open, as after any git command of theirs. A
+  helper that goes on in the background, as `git credential-cache` does, ends with the fetch if the fetch started it.
+- A host must take git's protocol 2, or give a file by its ID in an older one. An ssh server that drops `GIT_PROTOCOL`, or a shared
+  connection that was opened without it, may lead to `Server does not allow request for unadvertised object`.
+- No git command of the package runs a hook or `core.fsmonitor`, and those on what was fetched, and on the repository that is checked, read
+  no setting of the operator. They may read a checked repository that belongs to another user. None gets the variables that tie git
+  to a repository, but `GIT_INDEX_FILE` for the one call that reads the index, nor `CLAUDE_CODE_OAUTH_TOKEN`, `OPENROUTER_API_KEY` and
+  `YGG_TRACKER_TOKEN`. It gets every other variable. No message holds a password that stands in an address.
 - Rules: a heading `## <ID> (MUST|SHOULD|MAY) <title>` in `standards/**/*.md`, outside fenced blocks, is a rule. An ID is there
   once in the chain, and a prefix belongs to the highest layer that uses it. A `Tightens:` line, the first line with text
   under the heading, names rules of a layer above, with no stronger word than the rule's own, or `none`.

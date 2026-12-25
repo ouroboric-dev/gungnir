@@ -461,13 +461,12 @@ func TestTheTimeLimit(t *testing.T) {
 	h := serve(t)
 	h.commit(t, "slow", layer("a: 1\n"))
 	h.hangs.Store(true)
-	s := newGitSource()
-	dir := t.TempDir()
-	if _, err := s.local(t.Context(), dir, "", "init", "-q", "--bare", "--template="); err != nil {
+	f := &layerFetch{gitSource: newGitSource(), dir: t.TempDir(), address: h.address(t, "slow")}
+	if _, err := f.local(t.Context(), "", "init", "-q", "--bare", "--template="); err != nil {
 		t.Fatal(err)
 	}
-	s.timeout = 3 * time.Second // of the fetch alone
-	if err := s.fetch(t.Context(), dir, h.address(t, "slow"), "HEAD"); err == nil || err.Error() != "git did not end within 3s" {
+	f.timeout = 3 * time.Second // of the fetch alone
+	if err := f.fetch(t.Context(), "HEAD"); err == nil || err.Error() != "git did not end within 3s" {
 		t.Errorf("error %v", err)
 	}
 	select {
@@ -618,7 +617,7 @@ func TestNothingRunsOn(t *testing.T) {
 			start := time.Now()
 			s := newGitSource()
 			s.timeout = 5 * time.Second
-			_, err := s.local(t.Context(), dir, "", "x")
+			_, err := s.run(t.Context(), call{dir: dir}, os.Environ(), "x")
 			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
 				t.Errorf("error %v", err)
 			}
@@ -721,12 +720,12 @@ func TestTheFetchTakesNoMore(t *testing.T) {
 
 // git itself fails when a file does not come. This is for one that says no more than that the file is missing.
 func TestAFileThatDoesNotCome(t *testing.T) {
-	s, dir := newGitSource(), t.TempDir()
-	if _, err := s.local(t.Context(), dir, "", "init", "-q", "--bare", "--template="); err != nil {
+	f := &layerFetch{gitSource: newGitSource(), dir: t.TempDir()}
+	if _, err := f.local(t.Context(), "", "init", "-q", "--bare", "--template="); err != nil {
 		t.Fatal(err)
 	}
 	id := strings.Repeat("1", 40)
-	if _, err := s.objects(t.Context(), dir, []string{id}, []string{"standards/a.md"}, map[string]string{"standards/a.md": id}); err == nil || err.Error() != "the host did not send standards/a.md" {
+	if _, err := f.objects(t.Context(), []string{id}, []string{"standards/a.md"}, map[string]string{"standards/a.md": id}); err == nil || err.Error() != "the host did not send standards/a.md" {
 		t.Errorf("error %v", err)
 	}
 }
