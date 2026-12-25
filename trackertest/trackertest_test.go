@@ -65,7 +65,7 @@ func (s *sampleSetup) Seed(_ context.Context, req SeedRequest) (Seeded, error) {
 		}
 	}
 	out.Missing = "ITEM-999999"
-	out.Target = &gungnir.TrackerTarget{URL: s.tr.srv.URL, Scope: "sample"}
+	out.Target = &gungnir.TrackerTarget{URL: s.tr.srv.URL, Scope: "sample", Settings: map[string]string{"copy": "kept"}}
 	out.Token = sampleToken
 	return out, nil
 }
@@ -94,6 +94,12 @@ func (s *sampleSetup) Fault(_ context.Context, kind FaultKind) (FaultPlan, error
 	case FaultTransitionRefused:
 		s.tr.transitionRefused.Store(true)
 		return FaultPlan{}, nil
+	case FaultNotSent:
+		s.tr.notSent.Store(true)
+		return FaultPlan{}, nil
+	case FaultStale:
+		s.tr.stale.Store(true)
+		return FaultPlan{}, nil
 	case FaultUnreachable:
 		dead := httptest.NewServer(http.NotFoundHandler())
 		u := dead.URL
@@ -101,6 +107,11 @@ func (s *sampleSetup) Fault(_ context.Context, kind FaultKind) (FaultPlan, error
 		return FaultPlan{Target: &gungnir.TrackerTarget{URL: u, Scope: "sample"}}, nil
 	}
 	return FaultPlan{}, ErrUnsupported
+}
+
+// BadSettings names a value that the sample adapter does not take.
+func (s *sampleSetup) BadSettings(context.Context) (map[string]string, error) {
+	return map[string]string{"copy": "lost"}, nil
 }
 
 func (s *sampleSetup) Cleanup(context.Context) error {
@@ -177,7 +188,8 @@ func TestCheckSampleAdapterPasses(t *testing.T) {
 	want := []string{"describe", "required-fields", "list-pages",
 		"write-refused", "update-moved", "update-once", "update-edit", "add-once", "delete",
 		"errors/not_found", "errors/credential_refused", "errors/rate_limited", "errors/unreachable", "errors/unknown_state", "errors/transition_refused",
-		"credential-redirect", "hostile-body", "read-after-write", "unmapped-label", "credential-not-in-output", "abilities"}
+		"credential-redirect", "hostile-body", "read-after-write", "unmapped-label",
+		"version-refused", "settings-refused", "not-sent", "stale-read", "credential-not-in-output", "abilities"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("cases %v, want %v", names, want)
 	}
@@ -324,8 +336,8 @@ func TestRunNamesSubtests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Cases) != 21 || len(got.Cases) != len(want.Cases) {
-		t.Fatalf("Run reported %d cases, Check %d, want 21", len(got.Cases), len(want.Cases))
+	if len(got.Cases) != 25 || len(got.Cases) != len(want.Cases) {
+		t.Fatalf("Run reported %d cases, Check %d, want 25", len(got.Cases), len(want.Cases))
 	}
 	for i, c := range got.Cases {
 		if c.Name != want.Cases[i].Name || c.Status != want.Cases[i].Status {
@@ -539,7 +551,12 @@ func TestEveryRequestCarriesMappedStates(t *testing.T) {
 				t.Errorf("mapped_states lacks %q: %s", w, line)
 			}
 		}
-		if err := schema.ValidateTrackerRequest([]byte(line)); err != nil {
+		// The probe of version-refused is the one request of a version that the protocol does not have.
+		checked := line
+		if strings.HasPrefix(line, `{"version":3,"op":"update",`) {
+			checked = strings.Replace(line, `{"version":3,`, `{"version":2,`, 1)
+		}
+		if err := schema.ValidateTrackerRequest([]byte(checked)); err != nil {
 			t.Errorf("schema: %v: %s", err, line)
 		}
 	}
@@ -652,4 +669,195 @@ func TestUnmappedLabel(t *testing.T) {
 			}
 		})
 	}
+}
+
+// recorded runs the suite with the sample adapter and returns the requests it sent.
+func recorded(t *testing.T, setup Setup, args ...string) []gungnir.TrackerRequest {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "requests")
+	cfg := cfgFor(10*time.Second, append(args, "-record="+path)...)
+	cfg.Setup = setup
+	if _, err := Check(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []gungnir.TrackerRequest
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var r gungnir.TrackerRequest
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("%s: %v", line, err)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// noSettingsSetup seeds a target without settings, as the setup of an adapter that takes none does.
+type noSettingsSetup struct{ plainSetup }
+
+func (s noSettingsSetup) Seed(ctx context.Context, req SeedRequest) (Seeded, error) {
+	out, err := s.plainSetup.Seed(ctx, req)
+	if out.Target != nil {
+		out.Target.Settings = nil
+	}
+	return out, err
+}
+
+// uninspectableSetup is a sample setup that can provoke every fault and cannot inspect.
+type uninspectableSetup struct{ *sampleSetup }
+
+func (uninspectableSetup) Inspect(context.Context, string) (Inspection, error) {
+	return Inspection{}, ErrUnsupported
+}
+
+// noFaultSetup is a sample setup that can provoke no fault and names no settings it can refuse.
+type noFaultSetup struct{ *sampleSetup }
+
+func (noFaultSetup) Fault(context.Context, FaultKind) (FaultPlan, error) {
+	return FaultPlan{}, ErrUnsupported
+}
+
+func (noFaultSetup) BadSettings(context.Context) (map[string]string, error) {
+	return nil, ErrUnsupported
+}
+
+// unseededSettingsSetup seeds a target without settings and names settings to refuse.
+type unseededSettingsSetup struct{ *sampleSetup }
+
+func (s unseededSettingsSetup) Seed(ctx context.Context, req SeedRequest) (Seeded, error) {
+	out, err := s.sampleSetup.Seed(ctx, req)
+	if out.Target != nil {
+		out.Target.Settings = nil
+	}
+	return out, err
+}
+
+type wantCase struct {
+	name   string
+	setup  Setup
+	args   []string
+	status Status
+	word   string
+}
+
+func checkCases(t *testing.T, caseName string, cases []wantCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := cfgFor(10*time.Second, tc.args...)
+			if tc.setup != nil {
+				cfg.Setup = tc.setup
+			}
+			c := caseOf(t, cfg, caseName)
+			if c.Status != tc.status || !strings.Contains(c.Reason, tc.word) {
+				t.Fatalf("%s = %+v, want %s with %q", caseName, c, tc.status, tc.word)
+			}
+			if strings.Contains(c.Reason, sampleToken) {
+				t.Fatal("the reason holds the token")
+			}
+		})
+	}
+}
+
+func TestVersionRefused(t *testing.T) {
+	plain := func() Setup { return noSettingsSetup{plainSetup{&sampleSetup{}}} }
+	checkCases(t, "version-refused", []wantCase{
+		{"an adapter that lists 2", nil, nil, Passed, ""},
+		{"an adapter that does not", plain(), []string{"-old"}, Passed, ""},
+		{"2 adapter takes any version", nil, []string{"-break=version-refused"}, Failed, "invalid"},
+		{"1 adapter takes version 2", plain(), []string{"-old", "-break=version-refused"}, Failed, "invalid"},
+		{"an adapter that refuses in the version asked", plain(), []string{"-old", "-break=version-echoed"}, Failed, "version 2, want 1"},
+		{"describe failed", nil, []string{"-break=describe"}, Skipped, "describe failed"},
+	})
+	for _, tc := range []struct {
+		name  string
+		setup Setup
+		args  []string
+		want  int
+	}{
+		{"one it does not list", &sampleSetup{}, nil, 3},
+		{"2 for an adapter of version 1", plain(), []string{"-old"}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sent []int
+			for _, r := range recorded(t, tc.setup, tc.args...) {
+				if r.Comment == refusedVersionText {
+					sent = append(sent, r.Version)
+				}
+			}
+			if !slices.Equal(sent, []int{tc.want}) {
+				t.Errorf("sent versions %v, want [%d]", sent, tc.want)
+			}
+		})
+	}
+}
+
+func TestSettingsRefused(t *testing.T) {
+	checkCases(t, "settings-refused", []wantCase{
+		{"passes", nil, nil, Passed, ""},
+		{"an adapter that takes any setting", nil, []string{"-break=settings-refused"}, Failed, "invalid"},
+		{"a setup that is no SettingsSetup", plainSetup{&sampleSetup{}}, nil, Skipped, "SettingsSetup"},
+		{"a setup that cannot name any", noFaultSetup{&sampleSetup{}}, nil, Skipped, "unsupported"},
+		{"an adapter of version 1 whose setup names settings", unseededSettingsSetup{&sampleSetup{}}, []string{"-old"}, Failed, "version 2"},
+	})
+	t.Run("a seeded target with settings is asked in version 2, describe in version 1 without them", func(t *testing.T) {
+		var withSettings int
+		for _, r := range recorded(t, &sampleSetup{}) {
+			if r.Version == 2 {
+				withSettings++
+			}
+			switch {
+			case r.Op == gungnir.TrackerOpDescribe:
+				if r.Version != 1 || r.Target == nil || r.Target.Settings != nil {
+					t.Errorf("describe: %+v", r)
+				}
+			case r.Comment == refusedVersionText:
+			// A fault plan may give a target of its own, with no settings.
+			case (r.Version == 2) != (len(r.Target.Settings) > 0):
+				t.Errorf("%s: version %d, target %+v", r.Op, r.Version, r.Target)
+			}
+		}
+		if withSettings < 10 {
+			t.Errorf("%d requests of version 2", withSettings)
+		}
+	})
+	t.Run("a seeded target without settings is asked in version 1", func(t *testing.T) {
+		for _, r := range recorded(t, noSettingsSetup{plainSetup{&sampleSetup{}}}) {
+			if r.Comment == refusedVersionText {
+				continue
+			}
+			if r.Version != 1 {
+				t.Errorf("%s: version %d", r.Op, r.Version)
+			}
+		}
+	})
+	t.Run("describe wants version 2 for settings", func(t *testing.T) {
+		c := describeOf(t, cfgFor(10*time.Second, "-old"))
+		if c.Status != Failed || !strings.Contains(c.Reason, "do not hold 2") {
+			t.Fatalf("describe = %+v", c)
+		}
+	})
+}
+
+func TestNotSent(t *testing.T) {
+	checkCases(t, "not-sent", []wantCase{
+		{"passes", nil, nil, Passed, ""},
+		{"an adapter that says nothing", nil, []string{"-break=not-sent"}, Failed, "not_sent"},
+		{"an adapter that says it on the update alone", nil, []string{"-break=not-sent-on-read"}, Failed, "get: the answer holds no not_sent"},
+		{"an adapter that keeps the change back", nil, []string{"-break=not-sent-unchanged"}, Failed, "not changed"},
+		{"a setup that cannot provoke it", noFaultSetup{&sampleSetup{}}, nil, Skipped, "unsupported"},
+		{"a setup that cannot inspect", uninspectableSetup{&sampleSetup{}}, nil, Skipped, "cannot inspect"},
+		{"without the state ability", nil, []string{"-deny=edit"}, Passed, ""},
+	})
+}
+
+func TestStaleRead(t *testing.T) {
+	checkCases(t, "stale-read", []wantCase{
+		{"passes", nil, nil, Passed, ""},
+		{"an adapter that says nothing", nil, []string{"-break=stale-read"}, Failed, "stale"},
+		{"a setup that cannot provoke it", noFaultSetup{&sampleSetup{}}, nil, Skipped, "unsupported"},
+	})
 }

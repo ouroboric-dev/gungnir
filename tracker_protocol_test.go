@@ -122,8 +122,8 @@ func TestTrackerAnswerRefusesStage(t *testing.T) {
 
 func TestTrackerRequestWritesItsTarget(t *testing.T) {
 	t.Parallel()
-	if n := reflect.TypeOf(TrackerTarget{}).NumField(); n != 2 {
-		t.Fatalf("TrackerTarget has %d fields, want 2", n)
+	if n := reflect.TypeOf(TrackerTarget{}).NumField(); n != 3 {
+		t.Fatalf("TrackerTarget has %d fields, want 3", n)
 	}
 	full := func() *TrackerTarget {
 		return &TrackerTarget{Scope: "acme/shop", URL: "https://api.github.com"}

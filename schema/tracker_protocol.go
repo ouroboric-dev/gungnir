@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -38,7 +39,8 @@ var trackerAnswerSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
 })
 
 // ValidateTrackerAnswer checks data against the answer of the tracker adapter protocol: nil, or a
-// *ValidationError whose errors point at the faulty field.
+// *ValidationError whose errors point at the faulty field. An as_of must also be a time that exists, which the
+// schema's pattern alone cannot say.
 func ValidateTrackerAnswer(data []byte) error {
 	s, err := trackerAnswerSchema()
 	if err != nil {
@@ -54,6 +56,14 @@ func ValidateTrackerAnswer(data []byte) error {
 			return fmt.Errorf("%s: %w", ContractTrackerProtocol, err)
 		}
 		return &ValidationError{Contract: ContractTrackerProtocol, Errors: pointers(ve)}
+	}
+	// The schema accepted doc, so it is an object and an as_of in it is a text.
+	if m, ok := doc.(map[string]any); ok {
+		if asOf, ok := m["as_of"].(string); ok {
+			if _, err := time.Parse(time.RFC3339, asOf); err != nil {
+				return &ValidationError{Contract: ContractTrackerProtocol, Errors: []string{"/as_of: is no time that exists"}}
+			}
+		}
 	}
 	return nil
 }

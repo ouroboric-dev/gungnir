@@ -73,6 +73,9 @@ type FactoryTracker struct {
 	TokenEnv string `yaml:"token_env"`
 	// Token names the command that gives the credential, in place of TokenEnv; an entry never has both.
 	Token *CredentialSource `yaml:"token"`
+	// Settings is for the adapter, as text; optional and never a credential. Of its names ygg reads
+	// gungnir.TrackerSettingRun alone.
+	Settings map[string]string `yaml:"settings"`
 }
 
 // nameCredentialKeys adds to a schema refusal the dotted key of each fault under credentials, such as

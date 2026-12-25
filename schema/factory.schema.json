@@ -98,7 +98,13 @@
           "scope": { "type": "string", "minLength": 1 },
           "url": { "type": "string", "minLength": 1 },
           "token_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "the name of an environment variable that holds the credential, never the credential itself" },
-          "token": { "$ref": "#/$defs/credential_source" }
+          "token": { "$ref": "#/$defs/credential_source" },
+          "settings": {
+            "type": "object",
+            "description": "settings for the adapter, as text; never a credential",
+            "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+            "additionalProperties": { "type": "string", "minLength": 1 }
+          }
         }
       }
     },

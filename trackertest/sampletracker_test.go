@@ -44,6 +44,9 @@ type sampleTracker struct {
 
 	transitionRefused atomic.Bool // every move answers 422 transition_refused
 
+	notSent atomic.Bool // every answer tells the adapter that its copy holds a change that was not sent
+	stale   atomic.Bool // every answer tells the adapter that its copy could not be brought up to date
+
 	mu    sync.Mutex
 	items []*sampleItem     // in key order: items[n-1] is ITEM-n
 	made  map[string]string // the key of the item made for a create id
@@ -73,6 +76,12 @@ func newSampleTracker(token string) *sampleTracker {
 		if r.Method != http.MethodGet && t.writeRefused.Load() {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
+		}
+		if t.notSent.Load() {
+			w.Header().Set("Sample-Not-Sent", "1")
+		}
+		if t.stale.Load() {
+			w.Header().Set("Sample-Stale", "1")
 		}
 		mux.ServeHTTP(w, r)
 	}))

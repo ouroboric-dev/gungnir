@@ -51,6 +51,10 @@ var cases = []testCase{
 	{"hostile-body", caseHostileBody},
 	{"read-after-write", caseReadAfterWrite},
 	{"unmapped-label", caseUnmappedLabel},
+	{"version-refused", caseVersionRefused},
+	{"settings-refused", caseSettingsRefused},
+	{"not-sent", caseNotSent},
+	{"stale-read", caseStaleRead},
 	{"credential-not-in-output", caseCredentialNotInOutput},
 	{"abilities", caseAbilities},
 }
@@ -144,9 +148,13 @@ func caseDescribe(ctx context.Context, e *env) outcome {
 		if !slices.Contains(ans.Versions, gungnir.TrackerProtocolVersion) {
 			return fail("describe: versions %v do not hold %d", ans.Versions, gungnir.TrackerProtocolVersion)
 		}
+		if s.Target != nil && len(s.Target.Settings) > 0 && !slices.Contains(ans.Versions, gungnir.TrackerProtocolVersionSettings) {
+			return fail("describe: versions %v do not hold %d, which settings need", ans.Versions, gungnir.TrackerProtocolVersionSettings)
+		}
 		if ans.Can == nil {
 			return fail("describe: the answer has no can")
 		}
+		e.st.versions = ans.Versions
 		e.st.can = ans.Can
 		return pass()
 	})

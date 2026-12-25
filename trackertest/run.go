@@ -34,7 +34,9 @@ type leak struct {
 type state struct {
 	leaks []leak
 	can   *gungnir.TrackerCan
-	seq   int // the ids handed out by newID
+	// versions is what describe listed.
+	versions []int
+	seq      int // the ids handed out by newID
 
 	mapped []string // every distinct state word Seed returned so far, in the order first seen
 
@@ -52,10 +54,25 @@ func (p *protocolError) Error() string { return p.err.Error() }
 func (p *protocolError) Unwrap() error { return p.err }
 
 // runOne runs the adapter once with one request and returns the judged answer. The error text is the reason,
-// prefixed with the op. It never holds the token.
+// prefixed with the op. It never holds the token. The request is of version 2 when its target holds settings, and of
+// version 1 otherwise; a describe is of version 1 and goes without them. The answer must be of the request's version.
 func runOne(ctx context.Context, cfg Config, st *state, token string, req gungnir.TrackerRequest) (gungnir.TrackerAnswer, error) {
-	var zero gungnir.TrackerAnswer
 	req.Version = gungnir.TrackerProtocolVersion
+	if req.Target != nil && len(req.Target.Settings) > 0 {
+		if req.Op == gungnir.TrackerOpDescribe {
+			t := *req.Target
+			t.Settings = nil
+			req.Target = &t
+		} else {
+			req.Version = gungnir.TrackerProtocolVersionSettings
+		}
+	}
+	return runRequest(ctx, cfg, st, token, req, req.Version)
+}
+
+// runRequest sends req as it is, but for mapped_states, and wants an answer of version want.
+func runRequest(ctx context.Context, cfg Config, st *state, token string, req gungnir.TrackerRequest, want int) (gungnir.TrackerAnswer, error) {
+	var zero gungnir.TrackerAnswer
 	req.MappedStates = slices.Clone(st.mapped)
 	in, err := json.Marshal(req)
 	if err != nil {
@@ -115,8 +132,8 @@ func runOne(ctx context.Context, cfg Config, st *state, token string, req gungni
 	if ans.Op != req.Op {
 		return zero, fmt.Errorf("%s: answer op %s, want %s", req.Op, ans.Op, req.Op)
 	}
-	if ans.Version != gungnir.TrackerProtocolVersion {
-		return zero, fmt.Errorf("%s: answer version %d, want %d", req.Op, ans.Version, gungnir.TrackerProtocolVersion)
+	if ans.Version != want {
+		return zero, fmt.Errorf("%s: answer version %d, want %d", req.Op, ans.Version, want)
 	}
 	if schemaErr != nil {
 		return zero, &protocolError{err: schemaErr, ans: ans}

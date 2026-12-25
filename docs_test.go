@@ -199,3 +199,19 @@ func TestArchitectureNamesThePackStandaloneBlock(t *testing.T) {
 		}
 	}
 }
+
+// The architecture page names what version 2 of the tracker protocol adds (beads-adapter-container T002).
+func TestTheArchitecturePageNamesVersion2OfTheTrackerProtocol(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("docs", "architecture.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	for _, want := range []string{"`TrackerProtocolVersionSettings`", "`settings`", "`TrackerSettingRun`", "`TrackerRunContainer`",
+		"`not_sent`", "`stale`", "`as_of`", "version-refused", "settings-refused", "not-sent", "stale-read",
+		"`SettingsSetup`", "`FaultNotSent`", "`FaultStale`"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("docs/architecture.md does not mention %q", want)
+		}
+	}
+}
