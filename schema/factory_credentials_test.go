@@ -89,3 +89,17 @@ func TestFactoryNamesCredentialCommand(t *testing.T) {
 		})
 	}
 }
+
+// A key under credentials that is an address with a password is named without the password, in the schema's own words
+// and in the dotted key.
+func TestFactoryHidesAPasswordInACredentialKey(t *testing.T) {
+	for _, y := range []string{
+		"credentials: {\"https://me:word@host/a\": {command: [op]}}\n",
+		"credentials: {claude: {command: [op], \"https://me:wo/word@host/a\": x}}\n",
+	} {
+		_, err := ParseFactory("factory.yaml", []byte(factoryHead+y), ad)
+		if err == nil || strings.Contains(err.Error(), "word") || !strings.Contains(err.Error(), "key: credentials.") || strings.Count(err.Error(), "://…@host/a") != 2 {
+			t.Errorf("%s: err = %v", y, err)
+		}
+	}
+}

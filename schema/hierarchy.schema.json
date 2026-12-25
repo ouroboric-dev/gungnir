@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/hierarchy.schema.json",
+  "title": "hierarchy.yaml",
+  "description": "A repository's place in the tree of layers: .ygg/guardrails/hierarchy.yaml. An address is https://<host>/<path> or ssh://[<user>@]<host>/<path>. The Go parser checks the form of every address, day and host name, and that none is there twice; its messages do not repeat an address, which may hold a password.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "version": { "const": 1 },
+    "parent": { "type": "string", "minLength": 1, "description": "the address of the layer directly above; a file with none is that of the top of a tree" },
+    "children": {
+      "type": "array",
+      "description": "the addresses of the repositories below that are not submodules",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "joining": {
+      "type": "array",
+      "description": "the children that this layer lists before they name it",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repository", "until"],
+        "properties": {
+          "repository": { "type": "string", "minLength": 1, "description": "the address of the child" },
+          "until": { "type": "string", "minLength": 1, "description": "the last day, YYYY-MM-DD" }
+        }
+      }
+    },
+    "hosts": {
+      "type": "array",
+      "description": "the other hosts that a check from above may reach, each a name with a port or without; no pattern",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}
