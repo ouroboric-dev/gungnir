@@ -33,3 +33,19 @@ repos:
     hooks:
       - id: check-standards
         args: [--root, ouroboric-dev/ouroboric]
+  # A spike, never merged. The commit is the one of this branch that holds the hook's file.
+  - repo: https://github.com/ouroboric-dev/gungnir
+    rev: d57946d041478f29d9ad2372f816df6436584601
+    hooks:
+      - id: check-layers
+  - repo: local
+    hooks:
+      - id: spike-facts
+        name: What the runner has
+        language: system
+        entry: >-
+          bash -c 'cd /; command -v go; go version; go env GOTOOLCHAIN GOPROXY GOSUMDB; pre-commit --version;
+          du -sm ~/.cache/pre-commit; nproc'
+        pass_filenames: false
+        always_run: true
+        verbose: true
