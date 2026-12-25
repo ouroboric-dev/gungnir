@@ -21,8 +21,9 @@ var (
 )
 
 // below finds names among the repositories below the layer at a place of the chain. unread names each repository there
-// that could not be read, so that a name below it may be missing from found.
-type below func(holder int, names []string) (found map[string]bool, unread few)
+// that could not be read, so that a name below it may be missing from found. twice holds the two addresses of a name that two
+// repositories have, where all of them were looked at.
+type below func(holder int, names []string) (found map[string]bool, twice map[string]string, unread few)
 
 // checkExceptions checks the exceptions of each level. checked is the place in the chain of the repository that is
 // checked: a level below it is there because a layer checks what stands under it. An exception that has expired is an
@@ -70,9 +71,10 @@ func checkExceptions(chain []Level, rules map[string]Rule, checked int, below be
 		slices.Sort(wanted)
 		wanted = slices.Compact(wanted)
 		var found map[string]bool
+		var twice map[string]string
 		var unread few
 		if len(wanted) > 0 {
-			found, unread = below(place, wanted)
+			found, twice, unread = below(place, wanted)
 		}
 
 		doubts := 0
@@ -129,6 +131,8 @@ func checkExceptions(chain []Level, rules map[string]Rule, checked int, below be
 			var missing few
 			for _, x := range names {
 				switch {
+				case twice[x] != "":
+					add("scope %s names two repositories below %s, %s", x, level.Name, twice[x])
 				case x == "*" || found[x]:
 				case unread.count > 0:
 					missing.add(cut(x))

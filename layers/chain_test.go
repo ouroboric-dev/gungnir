@@ -20,25 +20,37 @@ import (
 type tree struct {
 	t     *testing.T
 	repos map[string]map[string]string // the files of each, by path
-	asked []string
+	at    map[string]map[string]string // the files of a commit that is no head
+	asked []string                     // each address, and @<commit> where one was wanted
 }
 
 func (s *tree) Read(_ context.Context, a schema.Address, commit string) (Level, error) {
+	if commit != "" {
+		s.asked = append(s.asked, a.String()+"@"+commit)
+		if texts, ok := s.at[commit]; ok {
+			return levelOf(texts, commit), nil
+		}
+		return Level{}, fmt.Errorf("%s: it cannot be read", a)
+	}
 	s.asked = append(s.asked, a.String())
 	for address, texts := range s.repos {
 		if same(parse(s.t, address), a) {
-			l := Level{Files: Files{}, At: strings.Repeat("1", 40)}
-			for path, text := range texts {
-				if what, ok := map[string]What{"a link": Link, "another name": OtherName, "a plain file": PlainFile}[text]; ok {
-					l.Odd = append(l.Odd, Odd{Path: path, What: what})
-				} else {
-					l.Files[path] = []byte(text)
-				}
-			}
-			return l, nil
+			return levelOf(texts, strings.Repeat("1", 40)), nil
 		}
 	}
 	return Level{}, fmt.Errorf("%s: it cannot be read", a)
+}
+
+func levelOf(texts map[string]string, commit string) Level {
+	l := Level{Files: Files{}, At: commit}
+	for path, text := range texts {
+		if what, ok := map[string]What{"a link": Link, "another name": OtherName, "a plain file": PlainFile}[text]; ok {
+			l.Odd = append(l.Odd, Odd{Path: path, What: what})
+		} else {
+			l.Files[path] = []byte(text)
+		}
+	}
+	return l
 }
 
 const (

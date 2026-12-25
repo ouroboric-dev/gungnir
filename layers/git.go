@@ -36,19 +36,23 @@ const (
 	mostBytes    = 10 << 20 // of one fetch, of a list of names, and of the files together
 	longestPath  = 4096     // bytes; more is no path on Linux
 	commandLimit = time.Minute
+	layerLimit   = 2 * time.Minute
 )
 
 // gitSource reads repositories with git, each into a folder of its own that is removed at once. Nothing is checked out:
 // the files are read as git objects.
 type gitSource struct {
 	timeout time.Duration // of each git command
+	whole   time.Duration // of the reading of one layer
 	blocks  int           // the limit on the size of a file that git writes, as sh counts: 512 bytes, or 1,024 in some
 
 	mu   sync.Mutex
 	tied []string // the variables that tie git to a repository, once this git has said which
 }
 
-func newGitSource() *gitSource { return &gitSource{timeout: commandLimit, blocks: mostBytes / 512} }
+func newGitSource() *gitSource {
+	return &gitSource{timeout: commandLimit, whole: layerLimit, blocks: mostBytes / 512}
+}
 
 var (
 	commitID     = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -85,7 +89,13 @@ func (s *gitSource) Read(ctx context.Context, a schema.Address, commit string) (
 			err = left
 		}
 	}()
-	return s.read(ctx, dir, a, commit)
+	limited, cancel := context.WithTimeout(ctx, s.whole)
+	defer cancel()
+	level, err = s.read(limited, dir, a, commit)
+	if err != nil && ctx.Err() == nil && limited.Err() != nil {
+		err = fmt.Errorf("it was not read within %s", s.whole)
+	}
+	return level, err
 }
 
 // read is Read in a folder that stays.
@@ -569,19 +579,23 @@ func (s *gitSource) tracked(ctx context.Context, top string, paths ...string) ([
 	return append(all, listing{text: string(out)}), err
 }
 
+// exactly is the pattern for one path, without what is below it, which may be very long.
+func exactly(path string) string {
+	pattern := []byte(":(top,glob)")
+	for _, b := range []byte(path) {
+		if b != '/' {
+			pattern = append(pattern, '\\')
+		}
+		pattern = append(pattern, b)
+	}
+	return string(pattern)
+}
+
 // submoduleAt is the path of the submodule that stands at a path or at a folder above it, or "".
 func (s *gitSource) submoduleAt(ctx context.Context, top, path string) (string, error) {
-	// As a pattern a path does not stand for all that is below it, which may be very long.
 	var patterns []string
 	for ; path != "."; path = filepath.Dir(path) {
-		pattern := []byte(":(top,glob)")
-		for _, b := range []byte(path) {
-			if b != '/' {
-				pattern = append(pattern, '\\')
-			}
-			pattern = append(pattern, b)
-		}
-		patterns = append(patterns, string(pattern))
+		patterns = append(patterns, exactly(path))
 	}
 	all, err := s.tracked(ctx, top, patterns...)
 	for _, l := range all {

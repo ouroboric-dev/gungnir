@@ -3,6 +3,7 @@ package layers
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -44,6 +45,12 @@ type Rule struct {
 type finding struct {
 	Problem
 	prefix string
+}
+
+// parsed is what parseRules gives.
+type parsed struct {
+	rules    []Rule
+	findings []finding
 }
 
 // parseRules reads the rule headings of one level: "## <ID> (MUST|SHOULD|MAY) <title>", outside fenced blocks. A heading
@@ -143,7 +150,17 @@ func checkRules(chain []Level) (map[string]Rule, []Problem) {
 	all, findings := make([][]Rule, len(chain)), make([][]finding, len(chain))
 	used := map[string]bool{"": true} // the prefixes of the whole chain
 	for n, level := range chain {
-		all[n], findings[n] = parseRules(level)
+		if level.parsed != nil {
+			all[n], findings[n] = slices.Clone(level.parsed.rules), slices.Clone(level.parsed.findings)
+			for i := range all[n] { // the name may have changed since
+				all[n][i].Level = level.Name
+			}
+			for i := range findings[n] {
+				findings[n][i].Level = level.Name
+			}
+		} else {
+			all[n], findings[n] = parseRules(level)
+		}
 		for _, r := range all[n] {
 			prefix, _, _ := strings.Cut(r.ID, "-")
 			used[prefix] = true
