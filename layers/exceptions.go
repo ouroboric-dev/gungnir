@@ -22,7 +22,7 @@ var (
 
 // below finds names among the repositories below the layer at a place of the chain. unread names each repository there
 // that could not be read, so that a name below it may be missing from found.
-type below func(holder int, names []string) (found map[string]bool, unread []string)
+type below func(holder int, names []string) (found map[string]bool, unread few)
 
 // checkExceptions checks the exceptions of each level. checked is the place in the chain of the repository that is
 // checked: a level below it is there because a layer checks what stands under it. An exception that has expired is an
@@ -70,7 +70,7 @@ func checkExceptions(chain []Level, rules map[string]Rule, checked int, below be
 		slices.Sort(wanted)
 		wanted = slices.Compact(wanted)
 		var found map[string]bool
-		var unread []string
+		var unread few
 		if len(wanted) > 0 {
 			found, unread = below(place, wanted)
 		}
@@ -126,24 +126,24 @@ func checkExceptions(chain []Level, rules map[string]Rule, checked int, below be
 			if wrong != "" {
 				add("%s", wrong)
 			}
-			var missing []string
+			var missing few
 			for _, x := range names {
 				switch {
 				case x == "*" || found[x]:
-				case len(unread) > 0:
-					missing = append(missing, cut(x))
+				case unread.count > 0:
+					missing.add(cut(x))
 				default:
 					add("scope %s is not a repo below %s", x, level.Name)
 				}
 			}
-			if len(missing) > 0 {
+			if missing.count > 0 {
 				if doubts++; doubts <= 10 {
 					was := "was"
-					if len(missing) > 1 {
+					if missing.count > 1 {
 						was = "were"
 					}
 					unsure = append(unsure, errors.New(onOneLine(fmt.Sprintf("%s: %s: cannot check the scope: %s %s not found, and these repositories below %s could not be read: %s",
-						level.Name, cut(name), few(missing), was, level.Name, few(unread)))))
+						level.Name, cut(name), missing, was, level.Name, unread))))
 				}
 			}
 			days := map[string]string{}

@@ -1,6 +1,7 @@
 package layers
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,8 +28,15 @@ func TestCodeOwners(t *testing.T) {
 		"* @a\n/.ygg/ @b\n":                       true,
 		"/.ygg/\n* @a\n":                          true,
 		"* @me # why\r\n":                         true,
-		"* @a\n!/.ygg/\n":                         true, // GitHub leaves out a line that it does not take
-		"* @a\n/.ygg/ team\n":                     true,
+		"* @a\n!/.ygg/\n":                         true,  // GitHub leaves out a line that it does not take
+		"* @a\n/.ygg/ team\n":                     false, // GitHub may leave out the line, or not
+		"* @a\n/.ygg/ @b team\n":                  false,
+		"/.ygg/ team\n* @a\n":                     true,
+		"* @a\n/docs/ team\n":                     true,
+		"/.ygg/*** @me":                           false,
+		"/.ygg/**** @me":                          false,
+		"*** @me":                                 true,
+		"/.ygg/guardrails/*** @me":                true,
 		"* @a\n/.ygg/ # nobody\n":                 false,
 		"* @a\n/.ygg/\n":                          false,
 		"/.ygg/ @a\n*\n":                          false,
@@ -43,7 +51,7 @@ func TestCodeOwners(t *testing.T) {
 		"/x\\ y/ @a\n* @a":                        true,
 		"* @a # \\":                               true,
 		"* @a#b":                                  false,
-		"* @a\n* @b#c":                            true,
+		"* @a\n* @b#c":                            false,
 		"* @me\r\n":                               true,
 		"* @a\t#b":                                true,
 		"/.ygg#/ @b\n":                            false,
@@ -186,4 +194,18 @@ func TestCodeOwnersInDoubt(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The index is asked for the places alone, not for all that is in their folders.
+func TestCodeOwnersBesideManyFiles(t *testing.T) {
+	s, own := threeLevels(t)
+	dir := checkout(t, hub+"leaf", texts{up: own[up], "CODEOWNERS": "* @org/team\n"})
+	git := filepath.Join(dir, ".git")
+	blob := gitIn(t, git, strings.NewReader("x"), "hash-object", "-w", "--stdin")
+	var index strings.Builder
+	for n := range 50_000 { // more than one listing may hold
+		fmt.Fprintf(&index, "100644 %s\tdocs/%s%d\n", blob, strings.Repeat("x", 200), n)
+	}
+	gitIn(t, git, strings.NewReader(index.String()), "update-index", "--index-info")
+	expect(t, resolved(t, options(s, dir)).Problems)
 }

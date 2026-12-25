@@ -17,7 +17,7 @@ type node struct {
 	hierarchy *schema.Hierarchy
 	children  []child
 	bad       []Problem // of its .gitmodules
-	holes     []string  // why children may lack some
+	holes     few       // why children may lack some
 	err       error     // it could not be read, and the rest is empty
 }
 
@@ -27,7 +27,7 @@ func (n *node) findHoles() {
 	for _, p := range append(slices.Clone(n.bad), checkOdd([]Level{n.level})...) {
 		name := sameName(p.Where)
 		if name == gitmodules || name == misplaced || name == schema.HierarchyFile || isBelow(schema.HierarchyFile, name) {
-			n.holes = append(n.holes, fmt.Sprintf("%s: %s: %s", cmp.Or(n.level.Addr.String(), n.level.Name), p.Where, p.Message))
+			n.holes.add(fmt.Sprintf("%s: %s: %s", cmp.Or(n.level.Addr.String(), n.level.Name), p.Where, p.Message))
 		}
 	}
 }
@@ -53,7 +53,7 @@ func (c *resolver) node(ctx context.Context, listed child) *node {
 	if n.err == nil {
 		n.findHoles()
 	}
-	n.level.Files, n.level.Odd = nil, nil
+	n.level.Files, n.level.Odd, n.bad = nil, nil, nil
 	c.known[listed.key] = n
 	return n
 }
@@ -157,28 +157,31 @@ func hostOf(a schema.Address) string {
 // lookBelow finds names among the repositories below the layers of a chain. A name that a layer lists counts, also when
 // that repository cannot be read.
 func (c *resolver) lookBelow(ctx context.Context, chain []*node) below {
-	return func(holder int, names []string) (map[string]bool, []string) {
+	return func(holder int, names []string) (map[string]bool, few) {
 		found, missing := map[string]bool{}, map[string]bool{}
 		for _, name := range names {
 			missing[name] = true
 		}
-		unread := slices.Clone(chain[holder].holes)
+		var unread few
+		unread.addAll(chain[holder].holes)
 		rest := c.walk(ctx, chain[:holder+1], func(_ *node, listed child, n *node, closed string) bool {
 			switch {
 			case closed != "":
-				unread = append(unread, closed)
+				unread.add(closed)
 			case n == nil:
 				found[listed.name] = true
 				delete(missing, listed.name)
 			case n.err != nil:
-				unread = append(unread, n.err.Error())
+				unread.add(n.err.Error())
 			default:
-				unread = append(unread, n.holes...)
+				unread.addAll(n.holes)
 			}
 			return len(missing) > 0
 		})
 		if rest != "" {
-			unread = append([]string{rest}, unread...)
+			rest := few{[]string{rest}, 1}
+			rest.addAll(unread)
+			unread = rest
 		}
 		return found, unread
 	}

@@ -179,6 +179,29 @@ func TestAWalkThatCannotReadAll(t *testing.T) {
 	}
 }
 
+// Two addresses that are not known are not the same.
+func TestTwoRelativeSubmodulesOfNoAddress(t *testing.T) {
+	s := &tree{t: t}
+	dir := checkout(t, "", texts{"standards/a.md": "## MM-01 (MUST) x\n", gitmodules: submodule("x", "x", "../side") + submodule("y", "y", "../leaf"),
+		"standards/" + exceptions: scopedTo("MM-01", "side", "leaf")})
+	expect(t, resolved(t, options(s, dir)).Problems)
+}
+
+func TestFew(t *testing.T) {
+	var a, b few
+	for n := range 12 {
+		b.add(fmt.Sprint(n))
+	}
+	if len(b.first) != 10 || b.String() != "0, 1, 2, 3, 4, 5, 6, 7, 8, 9, and 2 more" {
+		t.Errorf("%d are kept: %s", len(b.first), b)
+	}
+	a.add("x")
+	a.addAll(b)
+	if len(a.first) != 10 || a.String() != "x, 0, 1, 2, 3, 4, 5, 6, 7, 8, and 3 more" {
+		t.Errorf("%d are kept: %s", len(a.first), a)
+	}
+}
+
 func TestHostsOfAWalk(t *testing.T) {
 	const line = `: its host git.example is not open to a check from mid: add "- git.example" to hosts: in .ygg/guardrails/hierarchy.yaml of mid`
 	hosts := func(text string, names ...string) string {

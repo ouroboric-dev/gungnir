@@ -150,16 +150,25 @@ func cutAt(text string, most int) string {
 	return text
 }
 
-// few shows the first ten of a list, which a repository may make as long as it likes.
-func few(all []string) string {
-	var shown []string
-	for _, text := range all[:min(len(all), 10)] {
-		shown = append(shown, cutAt(text, 1000))
+// few holds the first ten of a list, which a repository may make as long as it likes, and how long it is.
+type few struct {
+	first []string
+	count int
+}
+
+func (f *few) add(text string) { f.addAll(few{[]string{cutAt(text, 1000)}, 1}) }
+
+func (f *few) addAll(more few) {
+	f.first = append(f.first, more.first[:min(len(more.first), 10-len(f.first))]...)
+	f.count += more.count
+}
+
+func (f few) String() string {
+	text := strings.Join(f.first, ", ")
+	if more := f.count - len(f.first); more > 0 {
+		text += fmt.Sprintf(", and %d more", more)
 	}
-	if more := len(all) - len(shown); more > 0 {
-		shown = append(shown, fmt.Sprintf("and %d more", more))
-	}
-	return strings.Join(shown, ", ")
+	return text
 }
 
 // childAddress reads the address of a submodule in the repository at base. Where base is not known, a relative address

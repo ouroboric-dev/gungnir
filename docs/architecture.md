@@ -689,10 +689,10 @@ as its `parent`.
   `hierarchy.yaml`. What a repository further down lists on another host is not asked for, and the message holds the line to add. The `hosts:` of
   another layer opens nothing for this walk. A port is part of the host; the usual one, 443 for `https` and 22 for `ssh`, is left out in `hosts:`.
 - **Code owners.** A repository with a parent gets a warning when no owner stands behind `.ygg/guardrails/hierarchy.yaml`. The check reads the first
-  of `.github/CODEOWNERS`, `CODEOWNERS` and `docs/CODEOWNERS`, as GitHub does, and the last line there that covers the file counts. A line with an
-  owner of a form that GitHub does not take is left out. What the check cannot tell gives the warning too: a link or a submodule in one of these places
-  or at its folder, a folder that cannot be opened, a file that is tracked and not checked out, one of 3,000,000 bytes or more or with a byte order mark,
-  and a line with a `\` or a pattern that is no UTF-8, unless a later line covers the file.
+  of `.github/CODEOWNERS`, `CODEOWNERS` and `docs/CODEOWNERS`, as GitHub does, and the last line there that covers the file counts. What the check
+  cannot tell gives the warning too: a link or a submodule in one of these places or at its folder, a folder that cannot be opened, a file that is
+  tracked and not checked out, one of 3,000,000 bytes or more or with a byte order mark, and, unless a later line covers the file, a line with a `\`,
+  with a pattern that is no UTF-8, or that covers the file and has an owner that is no `@<user>`, `@<organisation>/<team>` or address of mail.
 
 ## Depends on
 

@@ -34,7 +34,7 @@ func (c *resolver) checkOwners(ctx context.Context, top, name string) ([]Problem
 	}
 	var patterns []string
 	for _, path := range places {
-		patterns = append(patterns, ":(top,glob)"+path)
+		patterns = append(patterns, `:(top,glob)\`+path) // with the \ a folder does not stand for all that is in it
 	}
 	indexes, err := c.git.tracked(ctx, top, patterns...)
 	if err != nil {
@@ -69,9 +69,9 @@ func (c *resolver) checkOwners(ctx context.Context, top, name string) ([]Problem
 	return []Problem{{Level: name, Where: where, Message: "no code owners entry for " + schema.GuardrailsFolder + "/", Warning: true}}, nil
 }
 
-// isOwned reports whether the last line of a code owners file that covers the path names an owner. As GitHub does, it
-// leaves out a line with an owner of no such form. A pattern with a ! or a [ is none to GitHub, and covers nothing here.
-// Of a line with a \ or with a pattern that is no text it cannot tell, so only a line after it counts. A byte order mark
+// isOwned reports whether the last line of a code owners file that covers the path names an owner, and nothing else but
+// owners, for GitHub may leave out such a line. A pattern with a ! or a [ is none to GitHub, and covers nothing here. Of a
+// line with a \ or with a pattern that is no text it cannot tell, so only a line after it counts. A byte order mark
 // puts the whole file in doubt.
 func isOwned(text, path string) bool {
 	if strings.HasPrefix(text, "\ufeff") {
@@ -91,11 +91,8 @@ func isOwned(text, path string) bool {
 		if err != nil || slices.ContainsFunc(fields, func(f string) bool { return strings.Contains(f, `\`) }) {
 			return false
 		}
-		if slices.ContainsFunc(fields[1:], func(owner string) bool { return !anOwner.MatchString(owner) }) {
-			continue
-		}
 		if covered.MatchString(path) {
-			return len(fields) > 1
+			return len(fields) > 1 && !slices.ContainsFunc(fields[1:], func(owner string) bool { return !anOwner.MatchString(owner) })
 		}
 	}
 	return false
@@ -103,7 +100,7 @@ func isOwned(text, path string) bool {
 
 // coveredBy is the expression for the paths that a pattern of a code owners file covers. A pattern with a / before its end
 // starts at the top, and any other one stands in every folder. It covers what is below a folder that it names, but for a
-// last part that is * alone.
+// last part of stars alone.
 func coveredBy(pattern string) (*regexp.Regexp, error) {
 	inside := strings.TrimSuffix(pattern, "/")
 	parts := strings.Split(strings.TrimPrefix(inside, "/"), "/")
@@ -129,7 +126,7 @@ func coveredBy(pattern string) (*regexp.Regexp, error) {
 	switch {
 	case strings.HasSuffix(pattern, "/"):
 		b.WriteString("/.+")
-	case parts[len(parts)-1] != "*" && parts[len(parts)-1] != "**":
+	case strings.Trim(parts[len(parts)-1], "*") != "":
 		b.WriteString("(?:/.+)?")
 	}
 	return regexp.Compile(b.String() + "$")
