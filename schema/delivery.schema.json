@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ouroboric-dev/gungnir/schema/delivery.schema.json",
   "title": "delivery.json",
-  "description": "The branch that a run in a copy delivers in each of the operator's repositories, and how far that got. ParseDelivery also refuses a repeated key, a second entry for one path, a branch that is not ygg/ and the run, a git_dir with a control character, a pushed_at that is no real time, and an address that git would read as an option or a remote helper, that holds a control character, whose user part holds a password, or that has a user part and does not go over ssh. It does not look for a token in the path, the query or the fragment of an address.",
+  "description": "The branch that a run in a copy delivers in each of the operator's repositories, and how far that got. ParseDelivery also refuses a repeated key, a second entry for one path, a branch that is not ygg/ and the run, a git_dir with a control character, a pushed_at that is no real time, and an address that starts with -, names a remote helper (ext::), has a scheme other than https, http, ssh, git+ssh, ssh+git, file or git, holds a control character, has a user or a host that starts with -, has a password in its user part, or has a user part and does not go over ssh. It does not look for a token in the path, the query or the fragment of an address.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "run", "repositories"],

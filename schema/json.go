@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -20,7 +22,7 @@ func readJSON(data []byte) (any, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber() // a number is for the schema to judge, also one that no float64 holds
-	if err := refuseRepeatedKeys(dec, ""); err != nil {
+	if err := refuseRepeatedKeys(dec); err != nil {
 		return nil, err
 	}
 	return doc, nil
@@ -50,15 +52,44 @@ func documentErrors(err error) []string {
 }
 
 // repeatedKeyError is a key that an object holds twice. It never holds a value.
-type repeatedKeyError struct{ at, key string } // the JSON pointer of the member, and its key
-
-func (e *repeatedKeyError) Error() string {
-	return fmt.Sprintf("%s: key %s appears twice in one object", e.at, e.key)
+type repeatedKeyError struct {
+	key  string
+	path []string // the way to the object: its keys and list indexes, the innermost first
 }
 
-// refuseRepeatedKeys reads the next value of dec, which is at the JSON pointer at, and refuses a key that an object
-// holds twice. The document was decoded before, so its depth is within encoding/json's limit.
-func refuseRepeatedKeys(dec *json.Decoder, at string) error {
+// Error names the object by its JSON pointer, then the key. Both come from outside, so they are cut, and quoted unless
+// they are plain.
+func (e *repeatedKeyError) Error() string {
+	const maxPointer, maxKey = 200, 64
+	at := "(document)"
+	if len(e.path) > 0 {
+		var b strings.Builder
+		for i := len(e.path) - 1; i >= 0 && b.Len() <= maxPointer; i-- {
+			b.WriteString("/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(e.path[i]))
+		}
+		at = printable(b.String(), maxPointer)
+	}
+	return fmt.Sprintf("%s: key %s appears twice in one object", at, printable(e.key, maxKey))
+}
+
+var plainName = regexp.MustCompile(`^[A-Za-z0-9_.$/~-]+$`)
+
+// printable returns a name from outside for a message: as it is when it is plain and at most limit bytes, else quoted
+// and cut there.
+func printable(name string, limit int) string {
+	if len(name) > limit {
+		return strconv.Quote(strings.ToValidUTF8(name[:limit], "")) + "…"
+	}
+	if plainName.MatchString(name) {
+		return name
+	}
+	return strconv.Quote(name)
+}
+
+// refuseRepeatedKeys reads the next value of dec and refuses a key that an object holds twice. The document was decoded
+// before, so its depth is within encoding/json's limit. The way to the object is put together only for the error, as the
+// calls return: a pointer for each value would make a long key over a long list cost their product.
+func refuseRepeatedKeys(dec *json.Decoder) error {
 	tok, err := dec.Token()
 	if err != nil {
 		return err
@@ -69,20 +100,26 @@ func refuseRepeatedKeys(dec *json.Decoder, at string) error {
 	}
 	seen := map[string]bool{}
 	for i := 0; dec.More(); i++ {
-		next := fmt.Sprintf("%s/%d", at, i)
+		var key string
 		if open == '{' {
 			tok, err := dec.Token()
 			if err != nil {
 				return err
 			}
-			key, _ := tok.(string) // the decoder gives no other token as a key
-			next = at + "/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(key)
+			key, _ = tok.(string) // the decoder gives no other token as a key
 			if seen[key] {
-				return &repeatedKeyError{next, key}
+				return &repeatedKeyError{key: key}
 			}
 			seen[key] = true
 		}
-		if err := refuseRepeatedKeys(dec, next); err != nil {
+		if err := refuseRepeatedKeys(dec); err != nil {
+			var repeated *repeatedKeyError
+			if errors.As(err, &repeated) {
+				if open == '[' {
+					key = strconv.Itoa(i)
+				}
+				repeated.path = append(repeated.path, key)
+			}
 			return err
 		}
 	}

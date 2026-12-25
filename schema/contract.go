@@ -209,7 +209,8 @@ type checker interface{ Check() error }
 type verifier interface{ Verify() error }
 
 // Decode reads data as one JSON document of the contract: validated, then decoded into T, from the document that the
-// schema judged, with unknown fields refused. A key repeated in one object, a second document, or anything but the document, is an error. A type with a Check method is checked last.
+// schema judged, with unknown fields refused. A key repeated in one object, a second document, or anything but the
+// document, is an error. A type with a Check method is checked last.
 func Decode[T any](c Contract, data []byte) (T, error) {
 	var v T
 	doc, err := validateDoc(c, data)

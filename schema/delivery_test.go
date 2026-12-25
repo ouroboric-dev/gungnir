@@ -123,10 +123,12 @@ func TestDeliveryAddressUser(t *testing.T) {
 	}
 	for _, address := range []string{
 		"ssh://git@host.example/r.git",
-		"SSH://git@host.example:22/r.git",
+		"ssh+git://git@host.example:22/r.git",
 		"git+ssh://git@host.example/r.git",
 		"git@host.example:owner/r.git",
-		"HTTPS://host.example:8443/r.git",
+		"https://host.example:8443/r.git",
+		"http://host.example/r.git",
+		"git://host.example/r.git",
 		"https://host.example/a@b.git",
 		"https://host.example/a%40b.git",
 		"https://host.example/a%b.git",
@@ -148,12 +150,17 @@ func TestDeliveryAddressUser(t *testing.T) {
 	}
 }
 
-// What git would read as an option or as a remote helper, and a text that breaks a line, are no address.
+// What git would read as an option, or run a remote helper for (git-remote-foo for foo://, git-remote-HTTPS for HTTPS://), and a text that breaks a line, are no address.
 func TestDeliveryAddressForm(t *testing.T) {
 	for _, address := range []string{
 		"--upload-pack=touch",
 		"-oProxyCommand=touch:r.git",
 		"ext::sh -c touch",
+		"foo://host.example/r.git",
+		"git+https://host.example/r.git",
+		"HTTPS://host.example/r.git",
+		"SSH://git@host.example/r.git",
+		"://host.example/r.git",
 		"::r.git",
 		"ssh://-oProxyCommand=touch/r.git",
 		"ssh://git@-oProxyCommand=touch/r.git",
@@ -163,6 +170,7 @@ func TestDeliveryAddressForm(t *testing.T) {
 		"git@-oProxyCommand=touch:r.git",
 		"[git@-oProxyCommand=touch:22]:r.git",
 		"git@[-oProxyCommand=touch]:r.git",
+		"[-oProxyCommand=touch@host.example:22]:r.git",
 		`https://host.example/a\nb.git`,
 		`https://host.example/a\r\nb.git`,
 		`/srv/a\u0000b.git`,
@@ -183,7 +191,7 @@ func TestDeliveryRefusesARepeatedKey(t *testing.T) {
   "repositories": [`
 	refused(t, changed(t, `"repositories": [`, first), "repositories")
 	err := refusedParse(t, changed(t, `"address": "https://host.example/odin.git"`,
-		`"address": "https://word@host.example/r.git", "address": "https://host.example/odin.git"`), "/repositories/1/address")
+		`"address": "https://word@host.example/r.git", "address": "https://host.example/odin.git"`), "/repositories/1: key address appears twice")
 	if err != nil && strings.Contains(err.Error(), "word") {
 		t.Errorf("the message holds the secret: %v", err)
 	}
@@ -193,16 +201,16 @@ func TestDeliveryRefusesARepeatedKey(t *testing.T) {
 // each of its readers refuses a repeated key at any depth, also one that is spelt with an escape.
 func TestParseJSONRefusesARepeatedKey(t *testing.T) {
 	for name, c := range map[string]struct{ from, to, at string }{
-		"at the top": {`"suite":"v1"`, `"suite":"v0","suite":"v1"`, "/suite"},
-		"in a list":  {`"kind":"pass-to-pass"`, `"kind":"flaky","kind":"pass-to-pass"`, "/scenarios/1/kind"},
-		"escaped":    {`"suite":"v1"`, `"\u0073uite":"v0","suite":"v1"`, "/suite"},
+		"at the top": {`"suite":"v1"`, `"suite":"v0","suite":"v1"`, "(document): key suite appears"},
+		"in a list":  {`"kind":"pass-to-pass"`, `"kind":"flaky","kind":"pass-to-pass"`, "/scenarios/1: key kind appears"},
+		"escaped":    {`"suite":"v1"`, `"\u0073uite":"v0","suite":"v1"`, "(document): key suite appears"},
 	} {
 		doc := strings.Replace(goodManifest, c.from, c.to, 1)
 		if _, err := ParseSuite([]byte(doc)); err == nil || !strings.Contains(err.Error(), c.at) {
 			t.Errorf("%s: ParseSuite() = %v; want a refusal that names %s", name, err, c.at)
 		}
 	}
-	if _, err := ParseScore([]byte(`{"schema":"ygg.score/v1","schema":"ygg.score/v1"}`)); err == nil || !strings.Contains(err.Error(), "/schema: key schema appears twice") {
+	if _, err := ParseScore([]byte(`{"schema":"ygg.score/v1","schema":"ygg.score/v1"}`)); err == nil || !strings.Contains(err.Error(), "(document): key schema appears twice") {
 		t.Errorf("ParseScore() = %v; want a refusal that names /schema", err)
 	}
 }
