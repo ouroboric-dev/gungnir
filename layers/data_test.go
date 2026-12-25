@@ -230,6 +230,7 @@ func TestDataDays(t *testing.T) {
 		{"a: " + quoted + "\n", "a: 2026-12-25\n", `a: "2026-12-25T00:00:00Z" differs from "2026-12-25" (top)`},
 		{"a: 2026-12-25T10:00:00Z\n", "a: 2026-12-25\n", "a: 2026-12-25 differs from 2026-12-25T10:00:00Z (top)"},
 		{"a: 2026-12-25\n", "a: 2026-12-25\n", ""},
+		{"a: 2026-12-25T00:00:00Zx\n", "a: x2026-12-25T00:00:00Z\n", "a: x2026-12-25T00:00:00Z differs from 2026-12-25T00:00:00Zx (top)"},
 		{"l: [2026-12-25]\n", "l: [2026-12-26]\n", "l: drops 2026-12-25 from top"},
 		{"l: [2026-12-25]\n", "l: [" + quoted + "]\n", `l: drops "2026-12-25T00:00:00Z" from top, and "2026-12-25" is another value`},
 		{"l: ['14']\n", "l: [14]\n", `l: drops "14" from top, and 14 is another value`},

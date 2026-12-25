@@ -604,7 +604,7 @@ as its `parent`.
 - A day without quotes in a data file is a moment for the strict reader, `2026-12-25T00:00:00Z`. The merged data keeps that form, and a
   message shows the day. Two values that differ and would look the same, such as `14` and `"14"`, are shown as JSON.
 - Exceptions: `standards/urd/exceptions.yaml` of each layer is a list of records with `id`, `rule`, `scope`, `what`, `why`,
-  `approved_by`, `date` and `expires`. An ID has the form `EX-YYYY-NNN` and is there once in the chain. `rule` is a rule of the same
+  `approved_by`, `date` and `expires`, and no other field. `what`, `why` and `approved_by` are text with a character that shows. An ID has the form `EX-YYYY-NNN` and is there once in the chain. `rule` is a rule of the same
   layer, `scope` is `*` alone or names of repositories below that layer, and the two days are `YYYY-MM-DD`, with quotes or
   without. `expires` is the last day covered, in UTC. An exception that has expired is an error for the repository that
   holds it, and a warning for a repository in its scope and for a layer above the holder that checks it.

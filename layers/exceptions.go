@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
@@ -16,6 +17,7 @@ import (
 var (
 	exceptionID     = regexp.MustCompile(`^EX-[0-9]{4}-[0-9]{3}$`)
 	exceptionFields = []string{"id", "rule", "scope", "what", "why", "approved_by", "date", "expires"}
+	textFields      = []string{"what", "why", "approved_by"} // for a person to read
 )
 
 // below finds names among the repositories below the layer at a place of the chain. unread names each repository there
@@ -86,8 +88,19 @@ func checkExceptions(chain []Level, rules map[string]Rule, checked int, below be
 			}
 			add := func(format string, args ...any) { say(name + ": " + fmt.Sprintf(format, args...)) }
 			for _, f := range exceptionFields {
-				if isMissing(record[f]) {
+				if text, isText := record[f].(string); record[f] != nil && slices.Contains(textFields, f) {
+					if !isText {
+						add("%s is not text", f)
+					} else if !strings.ContainsFunc(text, shows) {
+						add("%s says nothing", f)
+					}
+				} else if isMissing(record[f]) {
 					add("missing field %s", f)
+				}
+			}
+			for _, f := range sortedKeys(record) {
+				if !slices.Contains(exceptionFields, f) {
+					add("unknown field %s", f)
 				}
 			}
 			if !isMissing(record["id"]) {
@@ -116,8 +129,8 @@ func checkExceptions(chain []Level, rules map[string]Rule, checked int, below be
 				switch {
 				case x == "*" || found[x]:
 				case len(unread) > 0:
-					unsure = append(unsure, fmt.Errorf("%s: %s: cannot check the scope: %s was not found, and these repositories below %s could not be read: %s",
-						level.Name, name, x, level.Name, strings.Join(unread, ", ")))
+					unsure = append(unsure, errors.New(onOneLine(fmt.Sprintf("%s: %s: cannot check the scope: %s was not found, and these repositories below %s could not be read: %s",
+						level.Name, name, x, level.Name, strings.Join(unread, ", ")))))
 				default:
 					add("scope %s is not a repo below %s", x, level.Name)
 				}
@@ -148,6 +161,11 @@ func checkExceptions(chain []Level, rules map[string]Rule, checked int, below be
 		}
 	}
 	return problems, errors.Join(unsure...)
+}
+
+// shows reports whether a reader sees the character: no space, and none that takes no room of its own.
+func shows(r rune) bool {
+	return unicode.IsPrint(r) && r != ' ' && !unicode.In(r, unicode.Mn, unicode.Other_Default_Ignorable_Code_Point)
 }
 
 func isMissing(v any) bool {

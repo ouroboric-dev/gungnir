@@ -80,8 +80,13 @@ func TestExceptions(t *testing.T) {
 		{"nothing in it", "", "- {}\n", []string{"#1: missing field id", "#1: missing field rule", "#1: missing field scope", "#1: missing field what",
 			"#1: missing field why", "#1: missing field approved_by", "#1: missing field date", "#1: missing field expires"}},
 		{"empty fields", "", `- {id: "", rule: "", scope: [], what: "", why: ~, approved_by: [], date: "", expires: }` + "\n", []string{
-			"#1: missing field id", "#1: missing field rule", "#1: missing field scope", "#1: missing field what",
-			"#1: missing field why", "#1: missing field approved_by", "#1: missing field date", "#1: missing field expires"}},
+			"#1: missing field id", "#1: missing field rule", "#1: missing field scope", "#1: what says nothing",
+			"#1: missing field why", "#1: approved_by is not text", "#1: missing field date", "#1: missing field expires"}},
+		{"a text that shows nothing", "", changed(t, "what: w", `what: " \u00a0\u200b\u3164\u0301\t"`), []string{first + "what says nothing"}},
+		{"a text of one letter and a mark", "", changed(t, "what: w", `what: " e\u0301"`), nil},
+		{"no text", "", changed(t, "approved_by: founder", "approved_by: 5"), []string{first + "approved_by is not text"}},
+		{"no text, a list", "", changed(t, "why: y", "why: [y]"), []string{first + "why is not text"}},
+		{"an unknown field", "", changed(t, "  why: y\n", "  why: y\n  expire: 2027-12-22\n  Rule: x\n"), []string{first + "unknown field Rule", first + "unknown field expire"}},
 		{"values of another kind", "", "- {id: 1, rule: [RR-13], scope: odin, what: w, why: y, approved_by: f, date: [2026-12-11], expires: {a: 1}}\n", []string{
 			"#1: the ID is not EX-YYYY-NNN", `#1: rule ["RR-13"] is not a rule of low`, "#1: scope is not a list of repo names",
 			"#1: date is not YYYY-MM-DD", "#1: expires is not YYYY-MM-DD"}},
@@ -204,6 +209,20 @@ func TestScope(t *testing.T) {
 		"low: EX-2026-002: cannot check the scope: voluspa was not found, and these repositories below low could not be read: org/private, org/gone"
 	if err == nil || err.Error() != want {
 		t.Errorf("error %v\nwant %s", err, want)
+	}
+}
+
+// The error carries text of a layer and of a host, as a problem does.
+func TestTheErrorOfAScopeIsOneLine(t *testing.T) {
+	const nasty, shown = "a\n::error::b\x1b[31m", `a\u000a::error::b\u001b[31m`
+	quoted := `"a\n::error::b\e[31m"`
+	text := strings.NewReplacer("EX-2026-001", quoted, "helheim-go, odin, gleipnir", quoted+", zz").Replace(record)
+	chain := exceptionChain("", text)
+	rules, _ := checkRules(chain)
+	_, err := checkExceptions(chain, rules, 1, func(int, []string) (map[string]bool, []string) { return nil, []string{nasty, "org/x"} }, noon("2026-12-12"))
+	line := "low: " + shown + ": cannot check the scope: %s was not found, and these repositories below low could not be read: " + shown + ", org/x"
+	if want := strings.ReplaceAll(line, "%s", shown) + "\n" + strings.ReplaceAll(line, "%s", "zz"); err == nil || err.Error() != want {
+		t.Errorf("error %v\nwant  %s", err, want)
 	}
 }
 
