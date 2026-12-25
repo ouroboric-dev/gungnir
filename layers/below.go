@@ -97,6 +97,8 @@ func (c *resolver) notAll(line []*node, rest string) string {
 	return fmt.Sprintf("cannot check the tree below %s: %s", line[c.checked].level.Name, rest)
 }
 
+func (c *resolver) late() string { return fmt.Sprintf("the rest, after %s", c.walkLimit) }
+
 // shown are the levels without the files, of which not all are there.
 func shown(nodes []*node) []Level {
 	levels := levelsOf(nodes)
@@ -111,7 +113,9 @@ func shown(nodes []*node) []Level {
 func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed []closedChild, now time.Time, r *report) []*node {
 	limited, cancel := context.WithDeadline(ctx, c.walkEnd)
 	defer cancel()
+	isClosed := map[string]bool{}
 	for _, x := range closed {
+		isClosed[x.listed.key] = true
 		r.add(Problem{Level: x.by.level.Name, Where: x.listed.where, Message: x.why})
 	}
 	for _, n := range tree {
@@ -145,7 +149,7 @@ func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed [
 				say("lists %s, which is above it", name)
 				continue
 			}
-			if listed.key == "" {
+			if listed.key == "" || isClosed[listed.key] {
 				continue
 			}
 			before := first[listed.key]
@@ -157,17 +161,18 @@ func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed [
 			if n == nil || n.err != nil {
 				continue
 			}
-			rest := ""
-			if chains++; chains > mostChains {
-				rest = "the rest, after 1,000 chains"
-			} else if len(line) == mostLevels {
-				rest = fmt.Sprintf("a chain of more than %d repositories", mostLevels)
-			} else if limited.Err() != nil {
-				rest = fmt.Sprintf("the rest, after %s", c.walkLimit)
+			if len(line) == mostLevels {
+				r.cannot(c.notAll(line, fmt.Sprintf("a chain of more than %d repositories", mostLevels)))
+				continue
 			}
-			if rest != "" {
+			if chains++; chains > mostChains {
 				ended = true
-				r.cannot(c.notAll(line, rest))
+				r.cannot(c.notAll(line, "the rest, after 1,000 chains"))
+				return
+			}
+			if limited.Err() != nil {
+				ended = true
+				r.cannot(c.notAll(line, c.late()))
 				return
 			}
 			if before == nil {
@@ -183,6 +188,9 @@ func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed [
 		}
 	}
 	under(chain)
+	if limited.Err() != nil && !ended { // a walk or a read of the last check may have ended early
+		r.cannot(c.notAll(chain, c.late()))
+	}
 	return below
 }
 
@@ -210,7 +218,7 @@ func (c *resolver) checkPins(ctx context.Context, line []*node, head *node, list
 				continue
 			}
 			if ctx.Err() != nil {
-				r.cannot(c.notAll(line, fmt.Sprintf("the rest, after %s", c.walkLimit)))
+				r.cannot(c.notAll(line, c.late()))
 			} else {
 				c.checkPin(ctx, line, head, listed, commit, now, r)
 			}
@@ -231,6 +239,11 @@ func (c *resolver) checkPin(ctx context.Context, line []*node, head *node, liste
 	for i, p := range f.problems {
 		if p.Level == n.level.Name && !r.has(p) { // what the head has too is said already
 			f.problems[i].Message += at
+		}
+	}
+	for i, what := range f.unsure {
+		if !r.doubted[onOneLine(what)] {
+			f.unsure[i] += at
 		}
 	}
 	r.addAll(f)

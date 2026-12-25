@@ -694,14 +694,16 @@ as its `parent`.
   could be read, without their files. A problem is given once, for the repository whose file holds it:
   - the repository names no parent, or another one than the layer that lists it;
   - all that a check of its own files finds, where an exception that has expired is a warning;
-  - it is listed by two layers, a layer lists itself or one above it, or it is on a host that is not open;
+  - it is listed by two layers, a layer lists itself or one above it, or it is on a host that is not open, and then it is not in `Result.Below`;
   - a scope names a name that two repositories below the holder have.
-- **What cannot be checked** below is an error beside the result, one line for each repository, and the others are checked. The limits of a walk hold, with
-  three more: 1,000 chains, 100 repositories in one chain, and 64 MiB of data. Of a repository below, the check keeps the data and the rules, not the text.
-  One layer is read for 2 minutes at most, above the checked repository too.
-- **The pins.** Each submodule that is a child of the checked repository is also checked at the commit that the index holds, when it is not that of its
-  head. Such a problem ends in `(at <commit>, which <layer> pins)`. A submodule with no commit in the index is a problem. The index is that of
-  `GIT_INDEX_FILE` in the hook of a commit; where that one may belong to another repository, the commits of the own index are checked too.
+- **What cannot be checked** below is an error beside the result, one line for each repository, and the others are checked. The limits of a walk hold,
+  with three more: 1,000 chains, 100 repositories in one chain, and 64 MiB of data and rules. Of a repository below, the check keeps these, not the
+  text. Beside a chain that is too long the others are checked. One layer is read for 2 minutes at most, above the checked repository too.
+- **The pins.** Each submodule that is a child of the checked repository is also checked at the commit that the index holds, when it is not that of
+  its head. Such a problem or error ends in `(at <commit>, which <layer> pins)`; what the head has too is given once, without it. What a pinned commit
+  lists is not followed. A commit in the index with no entry in `.gitmodules` is no submodule, and is not checked. A submodule with no commit in the
+  index is a problem. The index is that of `GIT_INDEX_FILE` in the hook of a commit; where that one may belong to another repository, the commits of
+  the own index are checked too.
 - **A hook of an umbrella** that runs the check on the folder of a submodule MUST unset `GIT_INDEX_FILE` first. The variable names the umbrella's index.
 - **Code owners.** A repository with a parent gets a warning when no owner stands behind `.ygg/guardrails/hierarchy.yaml`. The check reads the first
   of `.github/CODEOWNERS`, `CODEOWNERS` and `docs/CODEOWNERS`, as GitHub does, and the last line there that covers the file counts. What the check

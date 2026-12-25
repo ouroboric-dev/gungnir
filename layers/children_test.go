@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -538,7 +540,7 @@ func TestTheLimitsOfTheTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, r.Problems)
-	if c.kept != 0 || len(r.Below) != 3 || r.Below[0].Files != nil || len(c.known[key(r.Below[0].Addr)].level.Files) != 0 || len(c.known[key(r.Below[0].Addr)].level.parsed.rules) != 1 {
+	if c.kept != 3*(200+len("x")) || len(r.Below) != 3 || r.Below[0].Files != nil || len(c.known[key(r.Below[0].Addr)].level.Files) != 0 || len(c.known[key(r.Below[0].Addr)].level.parsed.rules) != 1 {
 		t.Errorf("kept %d bytes, below %s", c.kept, names(r.Below))
 	}
 	// Too long.
@@ -569,5 +571,277 @@ func TestTheLimitsOfTheTree(t *testing.T) {
 	})
 	if _, err := c.run(t.Context(), o); err == nil || err.Error() != start+"the rest, after 2s" || asked != 2 {
 		t.Errorf("asked for %d, error %v", asked, err)
+	}
+}
+
+// tidy is a Source of repositories that name top as their parent, with other files for some.
+func tidy(more map[string]Files) answers {
+	return func(_ context.Context, a schema.Address) (Level, error) {
+		l := Level{Files: Files{up: []byte(parent(hub + "top"))}, At: strings.Repeat("1", 40)}
+		maps.Copy(l.Files, more[a.Name()])
+		return l, nil
+	}
+}
+
+func TestTheEdgeOfEachLimit(t *testing.T) {
+	const start = "cannot check the tree below top: "
+	o := Options{Now: noon("2026-12-24"), Children: true}
+	check := func(want string, problems ...string) *Result {
+		t.Helper()
+		r, err := Resolve(t.Context(), o)
+		if got := fmt.Sprint(err); r == nil || got != want {
+			t.Fatalf("error %s\nwant  %s", got, want)
+		}
+		expect(t, r.Problems, problems...)
+		return r
+	}
+	// 1,000 chains: 999 repositories, and one or two of them once more.
+	o.Dir = checkout(t, hub+"top", texts{up: parent("", flock("a", 999)...)})
+	again := func(names ...string) {
+		o.Source = tidy(map[string]Files{"a998": {gitmodules: []byte(names[0])}})
+	}
+	twice := func(name string) []string {
+		return []string{"a998:.gitmodules: " + name + " is listed twice, by top and by a998", name + ":" + up + ": its hierarchy.yaml names " + hub + "top; a998 lists it"}
+	}
+	again(submodule("a1", "a1", "../a1"))
+	check("<nil>", twice("a1")...)
+	again(submodule("a1", "a1", "../a1") + submodule("a2", "a2", "../a2"))
+	check(start+"the rest, after 1,000 chains", append(twice("a1"), twice("a2")[0])...)
+
+	// 100 repositories in a chain. What stands beside a longer one is still checked.
+	for _, last := range []int{98, 99} {
+		o.Dir = checkout(t, hub+"top", texts{up: parent("", hub+"a0", hub+"z")})
+		o.Source = answers(func(_ context.Context, a schema.Address) (Level, error) {
+			var n int
+			if _, err := fmt.Sscanf(a.Name(), "a%d", &n); err != nil {
+				return Level{Files: Files{up: []byte(parent(""))}}, nil
+			}
+			above, below := hub+"top", flock("a", n+2)[n+1:]
+			if n > 0 {
+				above = fmt.Sprintf("%sa%d", hub, n-1)
+			}
+			if n == last {
+				below = nil
+			}
+			return Level{Files: Files{up: []byte(parent(above, below...))}}, nil
+		})
+		want := map[int]string{98: "<nil>", 99: start + "a chain of more than 100 repositories"}[last]
+		if r := check(want, "z:"+up+": its hierarchy.yaml names no parent; top lists it"); len(r.Below) != 100 {
+			t.Errorf("%d are below", len(r.Below))
+		}
+	}
+}
+
+// The time may end when nothing is left to read.
+func TestTheTimeOfTheChecks(t *testing.T) {
+	const want = "cannot check the tree below top: the rest, after 10m0s"
+	s := deepTree(t)
+	c := newResolver(s.below("top"))
+	if _, err := c.run(t.Context(), s.below("top")); err != nil {
+		t.Fatal(err)
+	}
+	line := []*node{c.known["github.com/org/top"]}
+	fresh := func() *report { return &report{said: map[Problem]bool{}, doubted: map[string]bool{}} }
+	c.walkEnd = time.Now()
+	r := fresh()
+	if below := c.checkBelow(t.Context(), line, nil, nil, noon("2026-12-24"), r); len(below) != 0 || fmt.Sprint(r.err()) != want {
+		t.Errorf("before the first: %d below, error %v", len(below), r.err())
+	}
+
+	// In the last check of all.
+	s = deepTree(t)
+	s.repos[hub+"top"][up] = parent("")
+	s.repos[hub+"top"][gitmodules] = submodule("m", "m", "../side")
+	s.repos[hub+"side"][up] = parent(hub + "top")
+	o := s.below("top")
+	pin(t, o.Dir, "m", strings.Repeat("a", 40))
+	c = newResolver(o)
+	c.walkLimit = 2 * time.Second
+	first := true
+	c.source = answers(func(ctx context.Context, a schema.Address) (Level, error) {
+		if !first {
+			<-ctx.Done()
+		}
+		first = false
+		return s.Read(ctx, a, "")
+	})
+	if _, err := c.run(t.Context(), o); fmt.Sprint(err) != strings.Replace(want, "10m0s", "2s", 1) {
+		t.Errorf("in the last: %v", err)
+	}
+}
+
+func TestWhatIsKept(t *testing.T) {
+	// The rules alone, not the text around them; and of a .gitmodules what it lists, not all that git printed.
+	more := map[string]Files{}
+	for n := range 4 {
+		f := Files{gitmodules: []byte(fmt.Sprintf("[x]\n\ty = %s\n", strings.Repeat("x", 1<<20-100)) + submodule("s", "s", "../s"))}
+		for i := range 7 {
+			f[fmt.Sprintf("standards/%d.md", i)] = []byte(fmt.Sprintf("## %c%c-01 (MUST) x\nTightens: AA-01\n\n## %c%c-2 x\n", 'B'+n, 'A'+i, 'B'+n, 'A'+i) + strings.Repeat("x", 1<<20-100))
+		}
+		more[fmt.Sprintf("a%d", n)] = f
+	}
+	o := Options{Now: noon("2026-12-24"), Children: true, Source: tidy(more), Dir: checkout(t, hub+"top", texts{up: parent("", flock("a", 4)...)})}
+	heap := func() int {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int(m.HeapAlloc)
+	}
+	before := heap()
+	c := newResolver(o)
+	if _, err := c.run(t.Context(), o); err != nil {
+		t.Fatal(err)
+	}
+	if grown := heap() - before; grown > 1<<20 {
+		t.Errorf("%d KiB are kept", grown>>10)
+	}
+	runtime.KeepAlive(c)
+	runtime.KeepAlive(more)
+
+	// Many short rules count as more than their text, and a repository with an error leaves nothing.
+	var many strings.Builder
+	for n := range 1000 {
+		fmt.Fprintf(&many, "## AA-%04d (MUST) x\n", n)
+	}
+	o.Source = tidy(map[string]Files{"a0": {"standards/a.md": []byte(many.String()), "standards/a.yaml": []byte("a: 1\n")}})
+	c = newResolver(o)
+	c.mostKept = 100_000
+	if _, err := c.run(t.Context(), o); err == nil || !strings.HasPrefix(err.Error(), "cannot check "+hub+"a0: the data of the tree is larger than ") {
+		t.Errorf("error %v", err)
+	}
+	if n := c.known["github.com/org/a0"]; n.err == nil || n.level.Files != nil || n.level.Odd != nil || n.level.parsed != nil || n.bad != nil {
+		t.Errorf("left: %+v", n)
+	}
+}
+
+func TestScopesOfTheTree(t *testing.T) {
+	one := func(rule, name, id string) string { return strings.Replace(scopedTo(rule, name), "-001", id, 1) }
+	// One repository that two layers list is one name.
+	s := deepTree(t)
+	s.repos[hub+"top"]["standards/"+exceptions] = one("OU-AA-01", "leaf", "-001")
+	s.repos[hub+"side"][up] = parent(hub+"mid", hub+"leaf.git")
+	found := []string{"leaf is listed twice, by mid and by side", "leaf:" + up + ": its hierarchy.yaml names " + hub + "mid; side lists it"}
+	expect(t, resolved(t, s.below("top")).Problems, found...)
+	// A layer below has its own answer under each chain: side is below leaf, and it is above it.
+	s.repos[hub+"leaf"]["standards/a.md"] = "## LF-01 (MUST) x\n"
+	s.repos[hub+"leaf"]["standards/"+exceptions] = one("LF-01", "side", "-002")
+	s.repos[hub+"lowest"][up] = parent(hub+"under", hub+"side")
+	r := resolved(t, s.below("top"))
+	if !slices.Contains(noted(r.Problems), "leaf:standards/urd/exceptions.yaml: EX-2026-002: scope side is not a repo below leaf") {
+		t.Errorf("problems %q", noted(r.Problems))
+	}
+	// The scope of a layer below names two.
+	s = deepTree(t)
+	s.repos[hub+"mid"]["standards/"+exceptions] = one("MM-01", "leaf", "-001")
+	s.repos[hub+"side"][up] = parent(hub+"mid", "https://github.com/two/leaf")
+	s.repos["https://github.com/two/leaf"] = texts{up: parent(hub + "side")}
+	expect(t, resolved(t, s.below("top")).Problems, "mid:standards/urd/exceptions.yaml: EX-2026-001: scope leaf names two repositories below mid, "+hub+"leaf and https://github.com/two/leaf")
+}
+
+func TestMoreOnPins(t *testing.T) {
+	old := strings.Repeat("a", 40)
+	const end = " (at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, which top pins)"
+	s := deepTree(t)
+	s.repos[hub+"top"][up] = parent("")
+	s.repos[hub+"top"][gitmodules] = submodule("m", "p[ab]/*", "../mid")
+	o := s.below("top")
+	git := filepath.Join(o.Dir, ".git")
+	// A path is no pattern.
+	gitIn(t, git, nil, "update-index", "--add", "--cacheinfo", submoduleMode+","+old+",p[ab]/*")
+	s.at = map[string]map[string]string{old: {}}
+	expect(t, resolved(t, o).Problems, "names no parent; top lists it"+end)
+	// A file is no submodule.
+	blob := gitIn(t, git, strings.NewReader("x"), "hash-object", "-w", "--stdin")
+	gitIn(t, git, nil, "update-index", "--add", "--cacheinfo", "100644,"+blob+",p[ab]/*")
+	expect(t, resolved(t, o).Problems, `submodule "m": has no commit in the index`)
+
+	// Nor does one ask for all that it may stand for.
+	many := deepTree(t)
+	many.repos[hub+"top"][up] = parent("")
+	many.repos[hub+"top"][gitmodules] = submodule("m", "p*", "../mid")
+	wide := many.below("top")
+	at := filepath.Join(wide.Dir, ".git")
+	id := gitIn(t, at, strings.NewReader("x"), "hash-object", "-w", "--stdin")
+	var index strings.Builder
+	for n := range 50_000 { // more than one listing may hold
+		fmt.Fprintf(&index, "100644 %s\tp%s%d\n", id, strings.Repeat("x", 200), n)
+	}
+	gitIn(t, at, strings.NewReader(index.String()), "update-index", "--index-info")
+	pin(t, wide.Dir, "p*", strings.Repeat("1", 40))
+	expect(t, resolved(t, wide).Problems)
+
+	// What a scope cannot find is said with the commit, but for what the head has too. An answer for a pin is not kept.
+	gitIn(t, git, nil, "update-index", "--add", "--cacheinfo", submoduleMode+","+old+",p[ab]/*")
+	delete(s.repos, hub+"side")
+	pinned := texts{up: s.repos[hub+"mid"][up], "standards/b.md": "## MM-01 (MUST) x\n", "standards/" + exceptions: scopedTo("MM-01", "zz")}
+	s.at = map[string]map[string]string{old: pinned}
+	lines := func() []string {
+		c := newResolver(o)
+		_, err := c.run(t.Context(), o)
+		for id := range c.asked {
+			if !strings.Contains(id, fmt.Sprintf("%p", c.known["github.com/org/top"])) || len(c.asked) > 1 {
+				t.Errorf("kept %q", id)
+			}
+		}
+		return strings.Split(fmt.Sprint(err), "\n")
+	}
+	const scope = "mid: EX-2026-001: cannot check the scope: zz was not found, and these repositories below mid could not be read: " + hub + "side: it cannot be read"
+	unread := "cannot check " + hub + "side: it cannot be read"
+	if got := lines(); !slices.Equal(got, []string{unread, scope + end}) {
+		t.Errorf("at the pin: %q", got)
+	}
+	s.repos[hub+"mid"]["standards/"+exceptions] = scopedTo("MM-01", "zz")
+	if got := lines(); !slices.Equal(got, []string{unread, scope}) {
+		t.Errorf("at both: %q", got)
+	}
+}
+
+// A repository on a closed host may be known from the walk of a layer above, which opens that host.
+func TestAClosedOneIsNotBelow(t *testing.T) {
+	const far = "https://evil.example/x"
+	s := deepTree(t)
+	s.repos[hub+"top"][up] = parent("", hub+"mid") + "hosts: [evil.example]\n"
+	s.repos[hub+"top"]["standards/"+exceptions] = scopedTo("OU-AA-01", "found")
+	s.repos[hub+"leaf"][up] = parent(hub+"mid", far)
+	s.repos[far] = texts{up: parent(hub+"leaf", hub+"found")}
+	s.repos[hub+"found"] = texts{up: parent(far)}
+	r := resolved(t, s.below("mid"))
+	expect(t, r.Problems, "its host evil.example is not open to a check from mid")
+	if !slices.Contains(s.asked, far) || names(r.Below) != "leaf > side" {
+		t.Errorf("asked for %q, below %s", s.asked, names(r.Below))
+	}
+}
+
+func TestLongNamesFromBelow(t *testing.T) {
+	long := strings.Repeat("x", 5000)
+	s := deepTree(t)
+	s.repos[hub+"leaf"][up] = parent(hub+long, "https://evil.example/"+long)
+	s.repos[hub+"side"][up] = parent(hub+"mid", hub+long)
+	r, err := Resolve(t.Context(), s.below("top"))
+	if r == nil || err == nil || len(r.Problems) != 2 {
+		t.Fatalf("result %+v, error %v", r, err)
+	}
+	for _, text := range append(noted(r.Problems), err.Error()) {
+		if len(text) > 1200 || !strings.Contains(text, "…") {
+			t.Errorf("%d bytes: %.100s", len(text), text)
+		}
+	}
+	// With the name of a repository that two list.
+	s = deepTree(t)
+	s.repos[hub+"leaf"][up] = parent(hub+"mid", hub+long)
+	s.repos[hub+"side"][up] = parent(hub+"mid", hub+long)
+	r, _ = Resolve(t.Context(), s.below("top"))
+	if got := noted(r.Problems); len(got) != 1 || len(got[0]) > 1200 || !strings.HasPrefix(got[0], "side:") {
+		t.Errorf("%d problems", len(got))
+	}
+}
+
+func TestAReadThatIsCancelledIsNotLate(t *testing.T) {
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	if _, err := newGitSource().Read(ctx, h.address(t, "top"), ""); err == nil || strings.Contains(err.Error(), "it was not read within") {
+		t.Errorf("error %v", err)
 	}
 }

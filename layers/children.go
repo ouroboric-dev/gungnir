@@ -137,7 +137,7 @@ func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarch
 		if err != nil {
 			wrong("%s", err)
 		} else if !isBelow(at, standards) {
-			add(a, childName, gitmodules, module{name, at})
+			add(a, childName, gitmodules, module{strings.Clone(name), strings.Clone(at)})
 		}
 	}
 	for _, a := range h.Children {

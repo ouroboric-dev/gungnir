@@ -44,17 +44,33 @@ func (c *resolver) node(ctx context.Context, listed child) *node {
 		n.err = c.keep(n)
 	}
 	if n.err != nil || !c.below {
-		n.level.Files, n.level.Odd, n.bad = nil, nil, nil
+		n.level.Files, n.level.Odd, n.level.parsed, n.bad = nil, nil, nil, nil
 	}
 	c.known[listed.key] = n
 	return n
 }
 
+// ruleSize is about what a rule or a finding takes besides its title or message.
+const ruleSize = 200
+
 // keep leaves of a repository what a check of it, or of one below it, needs: the data, and the rules in the place of the
 // text that holds them. One may be found again under another layer, so it does not end with its own check.
 func (c *resolver) keep(n *node) error {
-	n.level.parsed = &parsed{}
-	n.level.parsed.rules, n.level.parsed.findings = parseRules(n.level)
+	rules, findings := parseRules(n.level)
+	for i := range rules { // a part of the text would keep all of it
+		r := &rules[i]
+		r.ID, r.Word, r.Title = strings.Clone(r.ID), strings.Clone(r.Word), strings.Clone(r.Title)
+		for t := range r.Tightens {
+			r.Tightens[t] = strings.Clone(r.Tightens[t])
+		}
+		c.kept += ruleSize + len(r.Title)
+	}
+	for i := range findings {
+		f := &findings[i]
+		f.Message, f.prefix = strings.Clone(f.Message), strings.Clone(f.prefix)
+		c.kept += ruleSize + len(f.Message)
+	}
+	n.level.parsed = &parsed{rules, findings}
 	files := Files{}
 	for _, path := range n.level.Files.inStandards(yamlExtension) {
 		files[path] = n.level.Files[path]
@@ -156,7 +172,7 @@ func (c *resolver) walk(ctx context.Context, chain []*node, visit func(by *node,
 			return rest
 		}
 		if limited.Err() != nil {
-			return fmt.Sprintf("the rest, after %s", c.walkLimit)
+			return c.late()
 		}
 		if !visit(by, listed, n, closed) || n != nil && !list(n) {
 			return rest
