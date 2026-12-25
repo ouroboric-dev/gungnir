@@ -2,12 +2,15 @@ package schema
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 const hierarchyName = "x/.ygg/guardrails/hierarchy.yaml"
@@ -111,6 +114,30 @@ func TestHierarchyRefuses(t *testing.T) {
 	for _, c := range strictRefusals {
 		refusesHierarchy(t, c.text)
 	}
+	// An address with a password, written as a key: the key is named, without the password.
+	const key = `"https://me:word@host/a"`
+	refusesHierarchy(t, "version: 1\n"+key+": x\n", "://…@host/a")
+	_, err := ParseHierarchy(hierarchyName, []byte("version: 1\n"+key+": x\n"))
+	if invalid := (*jsonschema.ValidationError)(nil); !errors.As(err, &invalid) {
+		t.Errorf("%v no longer holds the error of the schema, which a caller may ask for", err)
+	}
+	refusesHierarchy(t, "version: 1\n"+key+": x\n"+key+": y\n", "://…@host/a", "line 3")
+	refusesHierarchy(t, "version: 1\njoining: [{repository: https://host/a, until: 2027-01-10, "+key+": x}]\n", "://…@host/a")
+}
+
+func TestHierarchyOfManyChildren(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("version: 1\nchildren: [")
+	for i := 0; b.Len() < 1<<20-40; i++ {
+		fmt.Fprintf(&b, "https://h/%d,", i)
+	}
+	text := b.String()
+	inTime(t, func() {
+		if _, err := ParseHierarchy(hierarchyName, []byte(text+"]\n")); err != nil {
+			t.Error(err)
+		}
+	})
+	refusesHierarchy(t, text+"ssh://h/7]\n", "children[7]")
 }
 
 // refusedAddresses are refused as an address of hierarchy.yaml, before anything could hand one to git.
@@ -120,6 +147,8 @@ var refusedAddresses = []string{
 	// no path, another path, a query, a fragment, a character that ends a line
 	"https://host", "https://host/", "https://host/a/../b", "https://host/a?b", "https://host/a#b", "https://host/a\nb",
 	"https://host//", "https://host/..", "https://host/a//b", "https://host/a/./b", "https://host/a/%2e%2E/b", "https://host/a%zz",
+	"https://host/a%2F..%2Fb", "ssh://git@host/a%2F..%2Fb", "ssh://git@host/a%2fb", "ssh://git@host/a%0ab", "https://host/a%ffb", "https://host/a/%2egit",
+	"https://host/a\u202eb", "https://host/a\u200bb", "https://host/a%E2%80%AEb",
 	"https://host/.git", "https://host/a b", "https://host/a\x00", "https://host/a\u0085b", "https://host/a\xff",
 	// a password, a user
 	"ssh://me:word@host/a", "ssh://me%3Aword@host/a", "ssh://:word@host/a", "https://word@host/a", "ssh://@host/a", "https://me:word@/a",
@@ -127,6 +156,7 @@ var refusedAddresses = []string{
 	"ssh://-oX@host/a", "ssh://git@-host/a", "ssh://`id`@host/a", "ssh://x$(id)/a", "ssh://-host/a", "https://-host/a",
 	// a host and a port
 	"https:///a", "https://host:/a", "https://host:0/a", "https://host:65536/a", "https://host:8a/a", "https://[::1]/a", "https://hôst/a",
+	"https://host./a", "https://a..b/a", "https://.host/a", "https://./a", "https://host.:8443/a",
 	// a scheme
 	"", "https://", "ssh:/host/a", "HTTPS://host/a", "git://host/a", "ssh+git://host/a", "/srv/x", "host/a", " https://host/a",
 }
@@ -171,6 +201,8 @@ func TestSameRepository(t *testing.T) {
 		{"https://git.example/a/b", "https://github.com/a/b", false},
 		{"https://git.example:8443/a/b", "https://git.example/a/b", false},
 		{"https://github.com/a/b", "https://github.com/a/b/c", false},
+		{"ssh://git@git.example/%61/b%2Egit", "https://git.example/a/b", true},
+		{"https://git.example/a%20b", "https://git.example/a%20B", false},
 		{"https://github.com/a/bgit", "https://github.com/a/b", false},
 		{"https://github.com/a/\u212a", "https://github.com/a/k", false}, // the Kelvin sign is no K
 	} {
@@ -182,7 +214,7 @@ func TestSameRepository(t *testing.T) {
 	if (Address{}).Same(Address{}) {
 		t.Error("two addresses that are not known are the same repository")
 	}
-	for s, want := range map[string]string{"https://github.com/o/Odin.git": "Odin", "ssh://git@h/x/y/odin/": "odin", "https://h/a": "a"} {
+	for s, want := range map[string]string{"https://github.com/o/Odin.git": "Odin", "ssh://git@h/x/y/odin/": "odin", "https://h/a/%6fdin": "odin", "https://h/My%20Project": "My Project", "https://h/a": "a"} {
 		if got := mustAddress(t, s).Name(); got != want {
 			t.Errorf("Name of %s = %q, want %q", s, got, want)
 		}
@@ -192,19 +224,26 @@ func TestSameRepository(t *testing.T) {
 func TestRemoteAddresses(t *testing.T) {
 	base := mustAddress(t, "https://github.com/o/a")
 	for _, c := range []struct{ s, base, want string }{
-		{"git@github.com:a/b.git", "", "ssh://git@github.com/a/b.git"},
-		{"git@github.com:/a/b.git", "", "ssh://git@github.com/a/b.git"},
+		{"git@github.com:a/b.git", "", "git@github.com:a/b.git"},
+		{"git@github.com:/a/b.git", "", "git@github.com:/a/b.git"},
+		{"git@h:2222/a", "", "git@h:2222/a"},
 		{"https://github.com/a/b", "", "https://github.com/a/b"},
 		{"ssh://git@host:2222/a", "", "ssh://git@host:2222/a"},
 		{"../b.git", "https://github.com/o/a", "https://github.com/o/b.git"},
 		{"../b.git", "https://github.com/o/a.git/", "https://github.com/o/b.git"},
 		{"../../p/b", "ssh://git@h:2222/o/a", "ssh://git@h:2222/p/b"},
+		{"../b.git", "git@h:o/a.git", "git@h:o/b.git"},
+		{"../../b", "git@h:o/a", "git@h:b"},
+		{"../b", "git@h:/o/a", "git@h:/o/b"},
 		{"./b", "https://github.com/o/a", "https://github.com/o/a/b"},
 		{"./../b", "https://github.com/o/a", "https://github.com/o/b"},
 	} {
 		var from Address
 		if c.base != "" {
-			from = mustAddress(t, c.base)
+			var err error
+			if from, err = ParseRemote(c.base, Address{}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		got, err := ParseRemote(c.s, from)
 		if err != nil {
@@ -216,6 +255,14 @@ func TestRemoteAddresses(t *testing.T) {
 	if got, err := ParseRemote("../b.git", base); err != nil || !got.Same(mustAddress(t, "https://github.com/o/b")) {
 		t.Errorf("../b.git against %s = %v, %v; want the repository https://github.com/o/b", base, got, err)
 	}
+	for s, url := range map[string]string{
+		"git@git.example:a/b.git": "https://git.example/a/b", "git@git.example:/a/b": "ssh://git@git.example/a/b",
+		"git@git.example:a%20b": "https://git.example/a%2520b", // git decodes the path of an address with ://, and no other
+	} {
+		if a, err := ParseRemote(s, Address{}); err != nil || !a.Same(mustAddress(t, url)) || !mustAddress(t, url).Same(a) {
+			t.Errorf("%s and %s are not the same repository (%v)", s, url, err)
+		}
+	}
 	for _, s := range refusedAddresses {
 		if s == "../x" || s == "git@github.com:a/b" {
 			continue // the two forms that a remote may have
@@ -226,7 +273,7 @@ func TestRemoteAddresses(t *testing.T) {
 			t.Errorf("ParseRemote(%q): error %q holds the password", s, err)
 		}
 	}
-	for _, s := range []string{"..", "../", "../..", "../../../b", "../b/../c", "../b?c", "git@-host:a/b", "git@host:", "git@host:../a", "me@host:a/b", "git@h$(id):a", "ext::x"} {
+	for _, s := range []string{"..", "../", "../..", "../../../b", "../b/../c", "../b?c", "git@-host:a/b", "git@host:", "git@host:../a", "git@host:a\u202eb", "git@host.:a", "git@host://a", "me@host:a/b", "git@h$(id):a", "ext::x"} {
 		if a, err := ParseRemote(s, base); err == nil {
 			t.Errorf("ParseRemote(%q) = %v, want an error", s, a)
 		}
@@ -305,6 +352,9 @@ func TestJoiningLoads(t *testing.T) {
 		}
 	}
 	refusesHierarchy(t, entry, "joining", "until")
+	for _, again := range []string{"https://github.com/o/a", "ssh://git@GitHub.com/O/%61.git"} {
+		refusesHierarchy(t, entry+"    until: 2027-01-10\n  - {repository: "+again+", until: 2027-01-11}\n", "joining[1].repository", "joining[0]")
+	}
 	refusesHierarchy(t, "version: 1\njoining: [{until: 2027-01-10}]\n", "joining", "repository")
 	refusesHierarchy(t, entry+"    until: 2027-01-10\n    why: x\n", "joining", "why")
 	for _, day := range []string{"soon", "2027-02-30", "2027-1-10", "2027-01-10T00:00:00Z", "20270110", `""`} {
@@ -320,7 +370,7 @@ func TestHostsLoad(t *testing.T) {
 	if !slices.Equal(h.Hosts, []string{"git.example", "git.example:8443"}) {
 		t.Errorf("loaded %q", h.Hosts)
 	}
-	for _, host := range []string{"https://git.example", "https://me:word@git.example", "*.example", "-x", "", "git.example/a", "git.example:", "a b", "GIT.example"} {
+	for _, host := range []string{"https://git.example", "https://me:word@git.example", "*.example", "-x", "", "git.example/a", "git.example:", "a b", "GIT.example", "git.example.", "git..example"} {
 		refusesHierarchy(t, "version: 1\nhosts: [git.example, \""+host+"\"]\n", "hosts", "1")
 	}
 	refusesHierarchy(t, "version: 1\nhosts: [git.example, git.example]\n", "hosts[1]")

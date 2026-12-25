@@ -27,7 +27,7 @@ type Hierarchy struct {
 	Version  int       // 1
 	Parent   *Address  // the layer directly above; nil at the top of a tree
 	Children []Address // the repositories below that are not submodules; no repository twice
-	Joining  []Joining // the children that are listed before they name this layer
+	Joining  []Joining // the children that are listed before they name this layer; no repository twice
 	Hosts    []string  // the other hosts that a check from above may reach, each with a port or without
 }
 
@@ -37,8 +37,10 @@ type Joining struct {
 	Until      string // the last day, YYYY-MM-DD
 }
 
-// LoadHierarchy reads the hierarchy.yaml of the repository whose top is dir. A missing file wraps fs.ErrNotExist. A
-// link, or anything but a regular file in regular folders, is refused and never counts as a missing file.
+// LoadHierarchy reads the hierarchy.yaml of the repository whose top is dir. A missing file wraps fs.ErrNotExist, and so
+// does a missing folder, dir itself among them: a caller that takes this for the top of a tree must first show that dir
+// is the top of a repository, as the check does (T007). A link, or anything but a regular file in regular folders, is
+// refused and never counts as a missing file.
 func LoadHierarchy(dir string) (*Hierarchy, error) {
 	for _, folder := range []string{".ygg", GuardrailsFolder} {
 		at := filepath.Join(dir, folder)
@@ -100,23 +102,28 @@ func ParseHierarchy(file string, data []byte) (*Hierarchy, error) {
 		}
 		h.Parent = &a
 	}
+	listed := map[string]int{}
 	for i, s := range raw.Children {
 		a, err := ParseAddress(s)
 		if err != nil {
 			return nil, fmt.Errorf("%s: children[%d]: %w", file, i, err)
 		}
-		for j, b := range h.Children {
-			if a.Same(b) {
-				return nil, fmt.Errorf("%s: children[%d]: the same repository as children[%d]", file, i, j)
-			}
+		if first, twice := listed[a.key()]; twice {
+			return nil, fmt.Errorf("%s: children[%d]: the same repository as children[%d]", file, i, first)
 		}
+		listed[a.key()] = i
 		h.Children = append(h.Children, a)
 	}
+	joining := map[string]int{}
 	for i, j := range raw.Joining {
 		a, err := ParseAddress(j.Repository)
 		if err != nil {
 			return nil, fmt.Errorf("%s: joining[%d].repository: %w", file, i, err)
 		}
+		if first, twice := joining[a.key()]; twice {
+			return nil, fmt.Errorf("%s: joining[%d].repository: the same repository as joining[%d]", file, i, first)
+		}
+		joining[a.key()] = i
 		if _, err := time.Parse(time.DateOnly, j.Until); err != nil {
 			return nil, fmt.Errorf("%s: joining[%d].until: not a day (YYYY-MM-DD)", file, i)
 		}
@@ -135,12 +142,22 @@ func ParseHierarchy(file string, data []byte) (*Hierarchy, error) {
 	return h, nil
 }
 
-// Address is where a repository is: https://<host>/<path> or ssh://[<user>@]<host>/<path>. It never holds a password.
-// Same compares what names the repository, not how it is written. The zero value is an address that is not known.
-type Address struct{ scheme, user, host, path string } // the host with its port, the path as written with no / in front
+// Address is where a repository is: https://<host>/<path> or ssh://[<user>@]<host>/<path>, and for a remote also
+// git@<host>:<path>. It never holds a password. Same compares what names the repository, not how it is written. The
+// zero value is an address that is not known.
+type Address struct {
+	scheme, user, host string // the host with its port
+	path               string // as written, after the / or the : that ends the host
+	name               string // the path that names the repository: decoded, with no / around it and no .git at the end
+	short              bool   // written as git@<host>:<path>
+}
 
-// hostOrUser is a host with no port, or a user: nothing that ssh reads as an option, or a shell as a command.
-var hostOrUser = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._-]*$`)
+var (
+	// userName is a user that ssh does not read as an option, or a shell as a command. hostName is the same for a host
+	// with no port, of labels that are not empty.
+	userName = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._-]*$`)
+	hostName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$`)
+)
 
 // ParseAddress reads an address of hierarchy.yaml. No message repeats the address, which may hold a password.
 func ParseAddress(s string) (Address, error) {
@@ -157,21 +174,27 @@ func ParseAddress(s string) (Address, error) {
 			return Address{}, errors.New("the address holds a credential")
 		case scheme == "https":
 			return Address{}, errors.New("an https address has no user name")
-		case !hostOrUser.MatchString(user):
+		case !userName.MatchString(user):
 			return Address{}, errors.New("the user name of the address holds only letters, digits, . - and _, and starts with no -")
 		}
 	}
-	return newAddress(scheme, user, host, path)
+	return newAddress(Address{scheme: scheme, user: user, host: host, path: path})
 }
 
 // ParseRemote reads an address of .gitmodules or of a remote. That is one of hierarchy.yaml, git@<host>:<path>, or in
-// .gitmodules a relative one (./ or ../), which is resolved against base, the address of the repository that holds it.
+// .gitmodules a relative one (./ or ../), which is resolved against base, the address of the repository that holds it,
+// and keeps its form. git@<host>:<path> is not turned into ssh://: git asks for <path> with the one, and for /<path>
+// with the other.
 func ParseRemote(s string, base Address) (Address, error) {
 	if strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") {
 		if base == (Address{}) {
 			return Address{}, errors.New("a relative address, and the address of the repository that holds it is not known")
 		}
-		segments := strings.Split(strings.TrimSuffix(base.path, "/"), "/")
+		path, root := strings.TrimSuffix(base.path, "/"), ""
+		if base.short && strings.HasPrefix(path, "/") {
+			path, root = path[1:], "/"
+		}
+		segments := strings.Split(path, "/")
 		for {
 			if rest, ok := strings.CutPrefix(s, "./"); ok {
 				s = rest
@@ -186,47 +209,63 @@ func ParseRemote(s string, base Address) (Address, error) {
 		if s == "" {
 			return Address{}, errors.New("a relative address that names no repository")
 		}
-		return newAddress(base.scheme, base.user, base.host, strings.Join(append(segments, s), "/"))
+		base.path = root + strings.Join(append(segments, s), "/")
+		return newAddress(base)
 	}
 	if rest, ok := strings.CutPrefix(s, "git@"); ok {
 		if host, path, ok := strings.Cut(rest, ":"); ok {
-			return newAddress("ssh", "git", host, strings.TrimPrefix(path, "/"))
+			return newAddress(Address{scheme: "ssh", user: "git", host: host, path: path, short: true})
 		}
 	}
 	return ParseAddress(s)
 }
 
-func newAddress(scheme, user, host, path string) (Address, error) {
-	if err := checkHost(host); err != nil {
+// newAddress checks the host and the path, which the four forms share.
+func newAddress(a Address) (Address, error) {
+	if err := checkHost(a.host); err != nil {
 		return Address{}, err
 	}
-	if !utf8.ValidString(path) || strings.ContainsFunc(path, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return Address{}, errors.New("the address holds white space or a control character")
+	if strings.ContainsFunc(a.path, unicode.IsSpace) {
+		return Address{}, errors.New("the address holds white space")
 	}
-	if strings.ContainsAny(path, "?#") {
+	if strings.ContainsAny(a.path, "?#") {
 		return Address{}, errors.New("the address holds a query or a fragment")
 	}
-	a := Address{scheme: scheme, user: user, host: host, path: path}
-	if a.repository() == "" {
+	path := strings.TrimSuffix(a.path, "/")
+	if a.short {
+		path = strings.TrimPrefix(path, "/")
+	}
+	if path == "" {
 		return Address{}, errors.New("the address has no path")
 	}
-	for _, segment := range strings.Split(a.repository(), "/") {
-		plain, err := url.PathUnescape(segment) // a server reads %2e%2e as ..
-		if err != nil {
-			return Address{}, errors.New("the path of the address holds a % that starts no character")
+	segments := strings.Split(path, "/")
+	for i, s := range segments {
+		if !a.short { // git decodes the path of an ssh:// address, and a server that of an https one
+			var err error
+			if s, err = url.PathUnescape(s); err != nil {
+				return Address{}, errors.New("the path of the address holds a % that starts no character")
+			}
 		}
-		if plain == "" || plain == "." || plain == ".." {
-			return Address{}, errors.New("the path of the address holds an empty segment, . or ..")
+		if !utf8.ValidString(s) || strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			return Address{}, errors.New("the path of the address holds a character that does not print")
 		}
+		if i == len(segments)-1 {
+			s = strings.TrimSuffix(s, ".git")
+		}
+		if s == "" || s == "." || s == ".." || strings.Contains(s, "/") {
+			return Address{}, errors.New("the path of the address holds an empty segment, ., .. or a / written as %2F")
+		}
+		segments[i] = s
 	}
+	a.name = strings.Join(segments, "/")
 	return a, nil
 }
 
 // checkHost checks a host name with a port or without.
 func checkHost(host string) error {
 	name, port, hasPort := strings.Cut(host, ":")
-	if !hostOrUser.MatchString(name) {
-		return errors.New("a host name holds only letters, digits, . - and _, and starts with no -")
+	if !hostName.MatchString(name) {
+		return errors.New("a host name holds only letters, digits, . - and _, starts with no -, and has no empty part between, before or after its dots")
 	}
 	if !hasPort {
 		return nil
@@ -237,22 +276,19 @@ func checkHost(host string) error {
 	return nil
 }
 
-// repository is the path that names the repository: with no / and no .git at the end.
-func (a Address) repository() string {
-	return strings.TrimSuffix(strings.TrimSuffix(a.path, "/"), ".git")
-}
-
 // Same reports whether two addresses name one repository: host and path agree. The scheme, the user, and a .git or a /
 // at the end do not count, nor does the case of the host, and on github.com that of the path. An address that is not
 // known is the same as none.
 func (a Address) Same(b Address) bool {
-	if a.host == "" || lower(a.host) != lower(b.host) {
-		return false
+	return a.host != "" && a.key() == b.key()
+}
+
+// key is what two addresses of one repository have in common.
+func (a Address) key() string {
+	if host := lower(a.host); host != "github.com" {
+		return host + "/" + a.name
 	}
-	if lower(a.host) == "github.com" {
-		return lower(a.repository()) == lower(b.repository())
-	}
-	return a.repository() == b.repository()
+	return "github.com/" + lower(a.name)
 }
 
 // lower lowers A to Z alone: strings.ToLower and EqualFold also take other letters for these, such as the Kelvin sign.
@@ -267,15 +303,16 @@ func lower(s string) string {
 
 // Name is the last segment of the path, as the messages use it, such as odin.
 func (a Address) Name() string {
-	r := a.repository()
-	return r[strings.LastIndex(r, "/")+1:]
+	return a.name[strings.LastIndex(a.name, "/")+1:]
 }
 
-// String is the address as git takes it, and "" when it is not known. A git@<host>:<path> is written as ssh://.
+// String is the address as it was written, which is how git takes it, and "" when it is not known.
 func (a Address) String() string {
 	switch {
 	case a.host == "":
 		return ""
+	case a.short:
+		return a.user + "@" + a.host + ":" + a.path
 	case a.user != "":
 		return a.scheme + "://" + a.user + "@" + a.host + "/" + a.path
 	}

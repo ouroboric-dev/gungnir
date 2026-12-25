@@ -511,20 +511,27 @@ as its `parent`.
 
 - `.ygg/guardrails/hierarchy.yaml` (`schema.HierarchyFile`, `Hierarchy`, `hierarchy.schema.json`) holds `version: 1`. It MAY
   hold `parent`, one address; `children`, a list of addresses; `joining`, a list of `repository` and `until`, a day; and
-  `hosts`, a list of host names, each with a port or without, and with no pattern. An address in `children` and a name in
-  `hosts` is there once. A file with no `parent` is that of the top of a tree. Any other key is refused, with the file and
+  `hosts`, a list of host names, each with a port or without, and with no pattern. A repository in `children`, one in
+  `joining` and a name in `hosts` is there once, in whichever spelling. A file with no `parent` is that of the top of a tree. Any other key is refused, with the file and
   the key in the message.
-- `LoadHierarchy` reads the file of a working tree. A missing file wraps `fs.ErrNotExist`. A link at `.ygg`, at
+- `LoadHierarchy` reads the file of a working tree. A missing file or folder wraps `fs.ErrNotExist`, so the caller first
+  shows that the folder is the top of a repository. A link at `.ygg`, at
   `.ygg/guardrails` or at the file, and a folder or another file that is not a regular one there, is refused, and never
   counts as a missing file.
 - An address (`Address`, `ParseAddress`) is `https://<host>/<path>` or `ssh://[<user>@]<host>/<path>`. It is refused when it
-  has another form, a password, a user name with `https`, a query, a fragment, an empty path, an empty segment, a `.` or a
-  `..` segment (also written as `%2e`), white space or a control character. Host and user hold only letters, digits, `.`, `-`
-  and `_`, neither starts with `-`, and a host MAY end in a port. No message repeats an address.
+  has another form, a password, a user name with `https`, a query, a fragment, an empty path, white space or a character
+  that does not print. Each segment of the path is judged as git and the server read it, with `%61` as `a`: it is refused
+  when it is empty, `.` or `..`, or holds a `/` or a character that does not print. `%20` is allowed. Host and user hold
+  only letters, digits, `.`, `-` and `_`, neither starts with `-`, no part of a host between, before or after its dots is
+  empty, and a host MAY end in a port. No message repeats an address, and one that names a key shows an address in it
+  without its user and password.
 - `ParseRemote` reads an address of `.gitmodules` or of a remote. It MAY also have the form `git@<host>:<path>`, which is
-  kept as `ssh://git@<host>/<path>`, and a relative one is resolved against the address of the repository that holds it.
+  kept as written: git asks the server for `<path>` then, and for `/<path>` with `ssh://`. No `%` is decoded in this form. A
+  relative one is resolved against the address of the repository that holds it, and keeps the form of that one.
 - `Address.Same` says that two addresses name one repository: host and path agree. The scheme, the user, and a `.git` or a
-  `/` at the end do not count, nor does the case of the host, and on `github.com` that of the path. A port counts.
+  `/` at the end do not count, nor does the case of the host, and on `github.com` that of the path. The path is compared decoded. A port counts.
+  On a plain ssh server two addresses may count as the same and be two folders: `git@h:a/b` is below the home folder and
+  `ssh://git@h/a/b` is not, and `~` in `ssh://alice@h/~/x` and `ssh://bob@h/~/x` is the home folder of each user.
 - Strict YAML (`DecodeStrictYAML`): the file is refused when it is not UTF-8, does not parse, is larger than 1 MiB, or holds
   a second document, a key twice, a key that is no string, a tag of any kind, an anchor, an alias, a merge key `<<` or a
   number that is not finite. The message names the file, and the line where there is one. `DecodeLintConfig` is the same for

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // strictRefusals are refused by every strict reader. Those with alias set use an anchor or an alias alone, which the
@@ -122,5 +123,42 @@ func TestLintConfigYAML(t *testing.T) {
 	got, err := DecodeLintConfig("f.yaml", []byte(list(9999))) // the list is a value too
 	if err != nil || reflect.ValueOf(got).Len() != 9999 {
 		t.Errorf("10,000 values: err = %v", err)
+	}
+}
+
+// inTime asks that read ends in a time that is far above what it needs, and far below what a reader needs that copies
+// the rest of a line for each value on it.
+func inTime(t *testing.T, read func()) {
+	t.Helper()
+	start := time.Now()
+	read()
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
+func TestStrictYAMLOfOneLongLine(t *testing.T) {
+	line := "[" + strings.Repeat("1,", 1<<19-2) + "1]"
+	inTime(t, func() {
+		if _, err := DecodeStrictYAML("f.yaml", []byte(line)); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestLintConfigYAMLOfOneLongLine(t *testing.T) {
+	long := strings.Repeat("x", 900_000)
+	for name, text := range map[string]string{
+		"values":  "[" + strings.Repeat("1,", 9900) + long + "]",
+		"anchors": "[" + strings.Repeat("&a 1,", 9900) + long + "]",
+		"aliases": "[&a #" + long + "\n 1," + strings.Repeat("*a,", 9900) + "]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			inTime(t, func() {
+				if _, err := DecodeLintConfig("f.yaml", []byte(text)); err != nil {
+					t.Error(err)
+				}
+			})
+		})
 	}
 }

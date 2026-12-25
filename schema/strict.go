@@ -30,7 +30,8 @@ func DecodeLintConfig(file string, data []byte) (any, error) {
 	return decodeChecked(file, data, true)
 }
 
-func decodeChecked(file string, data []byte, aliases bool) (any, error) {
+func decodeChecked(file string, data []byte, aliases bool) (_ any, err error) {
+	defer func() { err = hidePasswords(err) }()
 	if len(data) > maxStrictSize {
 		return nil, fmt.Errorf("%s: larger than 1 MiB", file)
 	}
@@ -125,7 +126,7 @@ func (w *strictWalk) resolve(n *yaml.Node) (*yaml.Node, error) {
 		return nil, refuseAt(n, "an anchor (&%s)", n.Anchor)
 	}
 	if n.Kind == yaml.AliasNode {
-		n = n.Alias
+		return n.Alias, nil // the walk has seen it, since an anchor stands before its aliases
 	}
 	if n.Style&yaml.TaggedStyle != 0 || w.bareTag(n) {
 		return nil, refuseAt(n, "a tag")
@@ -142,22 +143,24 @@ func (w *strictWalk) text(at, n *yaml.Node) error {
 }
 
 // bareTag reports whether a node has the tag "!", which the decoder drops without a word. A node starts at its anchor
-// or its tag, and nothing else that starts a node starts with a !.
+// or its tag, and nothing else that starts a node starts with a !. It copies no text: one line may hold every value.
 func (w *strictWalk) bareTag(n *yaml.Node) bool {
 	if n.Line < 1 || n.Line > len(w.lines) || n.Column < 1 || n.Column > len(w.lines[n.Line-1])+1 {
 		return false
 	}
-	rest := string(w.lines[n.Line-1][n.Column-1:])
+	at := w.lines[n.Line-1][n.Column-1:]
 	if n.Anchor == "" {
-		return strings.HasPrefix(rest, "!")
+		return len(at) > 0 && at[0] == '!'
 	}
-	rest = strings.TrimPrefix(rest, "&"+n.Anchor)
+	at = at[min(len(at), 1+utf8.RuneCountInString(n.Anchor)):]
 	for line := n.Line; ; line++ { // the tag may stand after a comment, on a later line
-		rest = strings.TrimLeft(rest, " \t")
-		if rest != "" && rest[0] != '#' || line == len(w.lines) {
-			return strings.HasPrefix(rest, "!")
+		for len(at) > 0 && (at[0] == ' ' || at[0] == '\t') {
+			at = at[1:]
 		}
-		rest = string(w.lines[line])
+		if len(at) > 0 && at[0] != '#' || line == len(w.lines) {
+			return len(at) > 0 && at[0] == '!'
+		}
+		at = w.lines[line]
 	}
 }
 
