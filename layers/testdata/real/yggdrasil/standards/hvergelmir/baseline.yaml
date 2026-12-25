@@ -1,0 +1,3 @@
+# Yggdrasil's baseline: Ouroboric's, plus every realm's checks (YG-HV-01) and the image age of RR-13.
+guarded: [.github/workflows/**, guardrails.yaml, standards/**, .ouroboric/**, devcontainer/checks/**]
+images: {min_age_days: 14}   # RR-13

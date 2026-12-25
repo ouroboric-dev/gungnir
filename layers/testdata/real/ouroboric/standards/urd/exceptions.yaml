@@ -1,0 +1,16 @@
+# Exceptions to Ouroboric's rules (OU-UR-01). Each is a record with an owner and an end: a check that finds a
+# deviation passes only while an unexpired exception here covers that repo and that rule. scope "*" covers every
+# repo. IDs are unique across the tree: EX-2026-001 is Yggdrasil's (RR-13).
+- id: EX-2026-002
+  rule: OU-DO-01
+  scope: ["*"]
+  what: >-
+    A file that a third-party tool writes and reads, in a format of its own, keeps that format and carries no docs
+    front matter. For example PRODUCT.md and DESIGN.md, the context files of Impeccable (DESIGN.md's front matter is
+    its design tokens), and Impeccable's reports kept in .impeccable/records/.
+  why: >-
+    The tool owns the format. Impeccable allows no other keys in DESIGN.md's front matter, and its next refresh of
+    the file drops them.
+  approved_by: founder
+  date: 2026-12-12
+  expires: 2027-06-12
