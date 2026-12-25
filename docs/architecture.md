@@ -584,6 +584,16 @@ as its `parent`.
   case or with `.yml`, and a file below `standards/` with `.yml`, `.markdown`, `.mdx`, or `.md` or `.yaml` in another case. The
   message gives the right name. At the top of the repository this holds for `standards`, `.ygg`, `.gitmodules` and
   `.pre-commit-config.yaml` too, and for `.ygg/hierarchy.yaml`, which belongs in `.ygg/guardrails/`.
+- `Source` reads a layer from its host: the head of the default branch, or one commit. The one with git fetches into a new
+  folder below the system's temporary folder, which is removed after each read. It fetches the names first and then only
+  the files that the check reads, and reads them as git objects: nothing is checked out, and no hook runs. The odd paths of a
+  commit are those of a working tree, but for an empty folder, which git does not keep.
+- A layer is refused when it has more than 1,000 files that the check reads, a fetch of more than 10 MiB, a list of names of more
+  than 10 MiB, a path of more than 4,096 bytes, a file of more than 1 MiB or files of more than 10 MiB together. Each limit is
+  asked before the next step, and `ulimit -f` of `sh` stops a fetch that is too large. Each git command ends after 60 seconds, takes
+  no more than 64 MiB of memory for one object (`GIT_ALLOC_LIMIT`), and leaves nothing running that it started. A top folder that is not in
+  git's order is refused, since git does not find what stands in the wrong place. An error is one line, with the address and what git says. This needs `sh` and a repository with SHA-1 IDs, and does not
+  run on Windows.
 - Rules: a heading `## <ID> (MUST|SHOULD|MAY) <title>` in `standards/**/*.md`, outside fenced blocks, is a rule. An ID is there
   once in the chain, and a prefix belongs to the highest layer that uses it. A `Tightens:` line, the first line with text
   under the heading, names rules of a layer above, with no stronger word than the rule's own, or `none`.
