@@ -75,6 +75,7 @@ func checkExceptions(chain []Level, rules map[string]Rule, checked int, below be
 			found, unread = below(place, wanted)
 		}
 
+		doubts := 0
 		for n, r := range records {
 			name := fmt.Sprintf("#%d", n+1)
 			record, ok := r.(map[string]any)
@@ -125,14 +126,24 @@ func checkExceptions(chain []Level, rules map[string]Rule, checked int, below be
 			if wrong != "" {
 				add("%s", wrong)
 			}
+			var missing []string
 			for _, x := range names {
 				switch {
 				case x == "*" || found[x]:
 				case len(unread) > 0:
-					unsure = append(unsure, errors.New(onOneLine(fmt.Sprintf("%s: %s: cannot check the scope: %s was not found, and these repositories below %s could not be read: %s",
-						level.Name, name, x, level.Name, strings.Join(unread, ", ")))))
+					missing = append(missing, cut(x))
 				default:
 					add("scope %s is not a repo below %s", x, level.Name)
+				}
+			}
+			if len(missing) > 0 {
+				if doubts++; doubts <= 10 {
+					was := "was"
+					if len(missing) > 1 {
+						was = "were"
+					}
+					unsure = append(unsure, errors.New(onOneLine(fmt.Sprintf("%s: %s: cannot check the scope: %s %s not found, and these repositories below %s could not be read: %s",
+						level.Name, cut(name), few(missing), was, level.Name, few(unread)))))
 				}
 			}
 			days := map[string]string{}
@@ -158,6 +169,9 @@ func checkExceptions(chain []Level, rules map[string]Rule, checked int, below be
 					problems[len(problems)-1].Warning = place != checked
 				}
 			}
+		}
+		if doubts > 10 {
+			unsure = append(unsure, fmt.Errorf("%s: the scopes of %d more exceptions could not be checked", onOneLine(level.Name), doubts-10))
 		}
 	}
 	return problems, errors.Join(unsure...)

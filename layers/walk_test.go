@@ -3,9 +3,11 @@ package layers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ouroboric-dev/gungnir/schema"
 )
@@ -94,8 +96,14 @@ func TestScopeWalk(t *testing.T) {
 
 	// A tree that turns back on itself ends.
 	record("mid", "zz")
-	s.repos[hub+"lowest"][up] = parent(hub+"under", hub+"leaf", hub+"mid", hub+"lowest")
+	s.repos[hub+"lowest"][up] = parent(hub+"under", hub+"leaf", hub+"mid", hub+"top", hub+"lowest")
 	expect(t, resolved(t, s.from("mid")).Problems, "scope zz is not a repo below mid")
+	for _, name := range []string{"mid", "top"} { // and what lists a layer does not put it below itself
+		record("mid", name)
+		expect(t, resolved(t, s.from("mid")).Problems, "scope "+name+" is not a repo below mid")
+	}
+	record("mid", "lowest")
+	expect(t, resolved(t, s.from("mid")).Problems)
 }
 
 func TestScopeOfARepositoryThatLeft(t *testing.T) {
@@ -131,6 +139,11 @@ func TestAWalkThatCannotReadAll(t *testing.T) {
 		"a broken hierarchy":       {texts{up: "version: 2\n"}, "https://github.com/org/leaf: " + up + ": "},
 		"a link":                   {texts{".ygg": "a link"}, "https://github.com/org/leaf: .ygg: is a symbolic link"},
 		"a broken .gitmodules":     {texts{gitmodules: "[submodule \"x\n"}, "https://github.com/org/leaf: .gitmodules: does not parse: bad config line 1"},
+		"a link at .gitmodules":    {texts{gitmodules: "a link"}, "https://github.com/org/leaf: .gitmodules: is a symbolic link"},
+		"near .gitmodules":         {texts{".GitModules": "another name"}, "https://github.com/org/leaf: .GitModules: the check does not read this name: write .gitmodules"},
+		"near hierarchy.yaml":      {texts{".ygg/guardrails/hierarchy.yml": "a plain file"}, "https://github.com/org/leaf: .ygg/guardrails/hierarchy.yml: the check does not read this name: write " + up},
+		"beside its folder":        {texts{".ygg/hierarchy.yaml": "another name"}, "https://github.com/org/leaf: .ygg/hierarchy.yaml: the check does not read this name: write " + up},
+		"near its folder":          {texts{".YGG": "another name"}, "https://github.com/org/leaf: .YGG: the check does not read this name: write .ygg"},
 		"a submodule with nothing": {texts{gitmodules: "[submodule \"x\"]\n\tpath = y\n"}, `https://github.com/org/leaf: .gitmodules: submodule "x": has no address`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -238,5 +251,198 @@ func TestAWalkIsGivenUp(t *testing.T) {
 	o.Source = stopping{s, cancel}
 	if r, err := Resolve(ctx, o); r != nil || !errors.Is(err, context.Canceled) || len(s.asked) != 1 {
 		t.Errorf("result %+v, error %v, asked for %q", r, err, s.asked)
+	}
+}
+
+// answers is a Source that is one function.
+type answers func(ctx context.Context, a schema.Address) (Level, error)
+
+func (f answers) Read(ctx context.Context, a schema.Address, _ string) (Level, error) {
+	return f(ctx, a)
+}
+
+// flock are n addresses.
+func flock(name string, n int) []string {
+	var all []string
+	for i := range n {
+		all = append(all, fmt.Sprintf("%s%s%d", hub, name, i))
+	}
+	return all
+}
+
+func TestALayerThatListsTooMany(t *testing.T) {
+	const most = "lists more than 1,000 repositories"
+	s := deepTree(t)
+	s.repos[hub+"mid"]["standards/"+exceptions] = scopedTo("MM-01", "zz")
+	for name, leaf := range map[string]texts{
+		"children":   {up: parent(hub+"mid", flock("x", 1001)...)},
+		"submodules": {gitmodules: manySubmodules(1001)},
+		"both":       {up: parent(hub+"mid", flock("x", 501)...), gitmodules: manySubmodules(500)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s.repos[hub+"leaf"] = leaf
+			if got := unsureOf(t, s.from("mid")); !strings.HasSuffix(got, "could not be read: "+hub+"leaf: "+most) {
+				t.Errorf("error %s", got)
+			}
+			stopped(t, options(s, checkout(t, hub+"leaf", texts{up: parent(hub+"mid", flock("x", 501)...), gitmodules: manySubmodules(500)})), "leaf: "+most)
+		})
+	}
+	s.repos[hub+"leaf"] = texts{up: parent(hub+"mid", flock("x", 500)...), gitmodules: manySubmodules(500)}
+	if got := unsureOf(t, s.from("mid")); strings.Contains(got, most) || !strings.Contains(got, hub+"m0: it cannot be read") {
+		t.Errorf("error %s", got)
+	}
+}
+
+func manySubmodules(n int) string {
+	var b strings.Builder
+	for i := range n {
+		b.WriteString(submodule(fmt.Sprintf("m%d", i), fmt.Sprintf("p%d", i), fmt.Sprintf("../m%d", i)))
+	}
+	return b.String()
+}
+
+func TestTheLimitsOfAWalk(t *testing.T) {
+	// top lists 10 layers, and they list the rest.
+	wide := func(rest int, asked *int) (Options, answers) {
+		layers := flock("a", 10)
+		below := flock("b", rest)
+		dir := checkout(t, hub+"top", texts{up: parent("", layers...), "standards/a.md": "## OU-AA-01 (MUST) x\n", "standards/" + exceptions: scopedTo("OU-AA-01", "zz")})
+		f := answers(func(_ context.Context, a schema.Address) (Level, error) {
+			*asked++
+			for i, l := range layers {
+				if a.String() == l {
+					return Level{Files: Files{up: []byte(parent(hub+"top", below[i*rest/10:(i+1)*rest/10]...))}}, nil
+				}
+			}
+			if strings.HasSuffix(a.String(), "b7") { // one that failed counts too
+				return Level{}, fmt.Errorf("%s: it cannot be read", a)
+			}
+			return Level{Files: Files{}}, nil
+		})
+		return Options{Dir: dir, Source: f, Now: noon("2026-12-24")}, f
+	}
+	asked := 0
+	o, _ := wide(990, &asked)
+	if got := unsureOf(t, o); asked != 1000 || !strings.HasSuffix(got, "could not be read: "+hub+"b7: it cannot be read") {
+		t.Errorf("asked for %d, error %s", asked, got)
+	}
+	asked = 0
+	o, _ = wide(991, &asked)
+	if got := unsureOf(t, o); asked != 1000 || !strings.HasSuffix(got, "could not be read: the rest, after 1,000 repositories, "+hub+"b7: it cannot be read") {
+		t.Errorf("asked for %d, error %s", asked, got)
+	}
+	asked = 0
+	o, f := wide(100, &asked)
+	o.Source = answers(func(ctx context.Context, a schema.Address) (Level, error) {
+		if asked == 5 {
+			<-ctx.Done()
+			return Level{}, ctx.Err()
+		}
+		return f(ctx, a)
+	})
+	c := newResolver(o)
+	if c.walkLimit != 10*time.Minute {
+		t.Errorf("the limit is %s", c.walkLimit)
+	}
+	c.walkLimit = 3 * time.Second // enough for the first ones on a busy machine
+	r, err := c.run(t.Context(), o)
+	if r == nil || err == nil || asked != 5 || !strings.HasSuffix(err.Error(), "could not be read: the rest, after 3s") {
+		t.Errorf("asked for %d, error %v", asked, err)
+	}
+}
+
+// The walks of one check share the time.
+func TestTheTimeOfTwoWalks(t *testing.T) {
+	s := deepTree(t)
+	s.repos[hub+"top"]["standards/"+exceptions] = scopedTo("OU-AA-01", "zz")
+	s.repos[hub+"mid"]["standards/"+exceptions] = strings.Replace(scopedTo("MM-01", "zz"), "-001", "-002", 1)
+	o := s.from("mid")
+	o.Source = answers(func(ctx context.Context, a schema.Address) (Level, error) {
+		if a.Name() == "leaf" {
+			<-ctx.Done()
+		}
+		return s.Read(ctx, a, "")
+	})
+	c := newResolver(o)
+	c.walkLimit = 100 * time.Millisecond
+	_, err := c.run(t.Context(), o)
+	if err == nil || strings.Count(err.Error(), "could not be read: the rest, after 100ms") != 2 || slices.Contains(s.asked, hub+"side") {
+		t.Errorf("asked for %q, error %v", s.asked, err)
+	}
+}
+
+func TestAWalkKeepsNoFiles(t *testing.T) {
+	s := deepTree(t)
+	s.repos[hub+"under"][up] = parent(hub+"leaf", hub+"lowest.git") // its .gitmodules lists it too
+	s.repos[hub+"top"]["standards/"+exceptions] = scopedTo("OU-AA-01", "zz")
+	o := s.from("mid")
+	c := newResolver(o)
+	r, err := c.run(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, r.Problems, "scope zz")
+	if len(c.known) != 6 {
+		t.Errorf("%d are known", len(c.known))
+	}
+	if n := len(c.known["github.com/org/under"].children); n != 1 {
+		t.Errorf("%d children", n)
+	}
+	for name, n := range c.known {
+		if inChain := n.level.Name == "top" || n.level.Name == "mid"; (len(n.level.Files) > 0) != inChain {
+			t.Errorf("%s: %d files", name, len(n.level.Files))
+		}
+	}
+}
+
+func TestALongList(t *testing.T) {
+	s := deepTree(t)
+	s.repos[hub+"mid"]["standards/"+exceptions] = scopedTo("MM-01", "zz", "zy")
+	long := strings.Repeat("x", 5000)
+	s.repos[hub+"mid"][up] = parent(hub+"top", append(flock("gone", 11), hub+long)...)
+	got := unsureOf(t, s.from("mid"))
+	if !strings.HasPrefix(got, "mid: EX-2026-001: cannot check the scope: zz, zy were not found, and these repositories below mid could not be read: ") ||
+		!strings.HasSuffix(got, "gone9: it cannot be read, and 2 more") {
+		t.Errorf("error %s", got)
+	}
+	s.repos[hub+"mid"][up] = parent(hub+"top", hub+long)
+	if got = unsureOf(t, s.from("mid")); len(got) > 1500 || !strings.HasSuffix(got, "…") {
+		t.Errorf("%d bytes: %s", len(got), got)
+	}
+	var records strings.Builder
+	for n := range 12 {
+		records.WriteString(strings.Replace(scopedTo("MM-01", "zz"), "2026-001", fmt.Sprintf("2026-%03d", n+1), 1))
+	}
+	s.repos[hub+"mid"]["standards/"+exceptions] = records.String()
+	lines := strings.Split(unsureOf(t, s.from("mid")), "\n")
+	if len(lines) != 11 || lines[10] != "mid: the scopes of 2 more exceptions could not be checked" {
+		t.Errorf("%d lines, the last one %s", len(lines), lines[len(lines)-1])
+	}
+}
+
+func TestKey(t *testing.T) {
+	all := []schema.Address{{}}
+	for _, text := range []string{hub + "a", hub + "A", hub + "a.git", hub + "a/", hub + "a.git/", "https://GitHub.com/ORG/a", "https://github.com:443/org/a", "https://github.com:22/org/a",
+		"ssh://git@github.com/org/a", "ssh://github.com:22/org/a", "ssh://git@github.com:443/org/a", "git@github.com:org/a", "git@github.com:/org/a.git", "git@GITHUB.com:org/%61", hub + "%61", hub + "a%2Egit",
+		"https://h.example/a", "https://h.example/A", "https://H.example/a", "https://h.example/%61", "https://h.example/a%20b", "git@h.example:a%20b", "git@h.example:a", "ssh://me@h.example/a", "ssh://h.example:2222/a",
+		"https://h.example:2222/a", "https://h.example/a.git.git", "https://h.example/K", "https://h.example/k", hub + "K", hub + "k", hub + "é", hub + "%C3%A9", hub + "x/a", "https://h.example/x/a"} {
+		a, err := schema.ParseRemote(text, schema.Address{})
+		if err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		all = append(all, a)
+	}
+	pairs := 0
+	for _, a := range all {
+		for _, b := range all {
+			if got := key(a) != "" && key(a) == key(b); got != same(a, b) {
+				t.Errorf("%s and %s: %v by the key", a, b, got)
+			} else if got {
+				pairs++
+			}
+		}
+	}
+	if pairs < 2*len(all) {
+		t.Errorf("%d pairs are the same", pairs)
 	}
 }

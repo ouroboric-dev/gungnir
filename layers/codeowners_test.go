@@ -26,7 +26,6 @@ func TestCodeOwners(t *testing.T) {
 		"hierarchy.yam? @me":                      true,
 		"* @a\n/.ygg/ @b\n":                       true,
 		"/.ygg/\n* @a\n":                          true,
-		"\ufeff* @me":                             true,
 		"* @me # why\r\n":                         true,
 		"* @a\n!/.ygg/\n":                         true, // GitHub leaves out a line that it does not take
 		"* @a\n/.ygg/ team\n":                     true,
@@ -35,6 +34,26 @@ func TestCodeOwners(t *testing.T) {
 		"/.ygg/ @a\n*\n":                          false,
 		"# * @org/team":                           false,
 		"":                                        false,
+		"\ufeff* @me":                             false, // GitHub may take the mark for a part of the line, or not
+		"\ufeff\n* @me":                           false,
+		"/.ygg/\xe9/ @a":                          false,
+		"* @a\n/.ygg/\xe9/ @a":                    false,
+		"/.ygg/\xe9/ @a\n* @a":                    true,
+		"* @a\n/x\\ y/ @a":                        false,
+		"/x\\ y/ @a\n* @a":                        true,
+		"* @a # \\":                               true,
+		"* @a#b":                                  false,
+		"* @a\n* @b#c":                            true,
+		"* @me\r\n":                               true,
+		"* @a\t#b":                                true,
+		"/.ygg#/ @b\n":                            false,
+		"* @a\n/.ygg/#x\n":                        true,
+		"* me@localhost":                          false,
+		"* me@x..org":                             false,
+		"* me@x.org\u00a0":                        false,
+		"*\u00a0@me":                              false,
+		"*\v@me":                                  false,
+		"*\t@me":                                  true,
 		"standards/ @org/team":                    false,
 		"/guardrails/ @me":                        false,
 		"/.ygg/* @me":                             false, // one folder deep alone
@@ -93,11 +112,78 @@ func TestCodeOwners(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "CODEOWNERS")); err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, "CODEOWNERS", "* @org/team\n"+strings.Repeat("#\n", mostOwners/2))
+	write(t, dir, "CODEOWNERS", "* @org/team\n"+strings.Repeat("#", 3_000_000-len("* @org/team\n")))
 	if r := resolved(t, options(s, dir)); len(r.Problems) != 1 || r.Problems[0].Where != "CODEOWNERS" {
 		t.Errorf("a large file: %v", r.Problems)
 	}
+	write(t, dir, "CODEOWNERS", "* @org/team\n"+strings.Repeat("#", 3_000_000-len("* @org/team\n")-1))
+	expect(t, resolved(t, options(s, dir)).Problems)
 	// With no parent there is nothing to guard.
 	write(t, dir, up, parent(""))
 	expect(t, resolved(t, options(s, dir)).Problems)
+}
+
+// What the check cannot tell of an earlier place ends in the warning, though a later one covers the file.
+func TestCodeOwnersInDoubt(t *testing.T) {
+	const all = "* @org/team\n"
+	remove := func(t *testing.T, dir, path string) {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(dir, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(t *testing.T, dir, path string) {
+		t.Helper()
+		if err := os.Symlink("elsewhere", filepath.Join(dir, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		own    texts
+		change func(t *testing.T, dir string)
+		where  string // of the warning, if any
+	}{
+		"a link at .github":                          {texts{"CODEOWNERS": all}, func(t *testing.T, dir string) { link(t, dir, ".github") }, ".github"},
+		"a link at docs, after the file that counts": {texts{"CODEOWNERS": all}, func(t *testing.T, dir string) { link(t, dir, "docs") }, ""},
+		"a link at docs to a folder with the file": {texts{"elsewhere/CODEOWNERS": all, "CODEOWNERS": ""}, func(t *testing.T, dir string) {
+			remove(t, dir, "CODEOWNERS")
+			link(t, dir, "docs")
+		}, "docs"},
+		"a file at .github": {texts{"CODEOWNERS": all, ".github": ""}, func(*testing.T, string) {}, ""},
+		"a file that is not checked out": {texts{"CODEOWNERS": all, ".github/CODEOWNERS": all}, func(t *testing.T, dir string) {
+			gitIn(t, filepath.Join(dir, ".git"), nil, "--work-tree="+dir, "add", ".github/CODEOWNERS")
+			remove(t, dir, ".github")
+		}, ".github/CODEOWNERS"},
+		"a file whose removal is staged": {texts{"CODEOWNERS": all, ".github/CODEOWNERS": all}, func(t *testing.T, dir string) {
+			remove(t, dir, ".github")
+		}, ""},
+		"a submodule at .github": {texts{"CODEOWNERS": all}, func(t *testing.T, dir string) {
+			gitIn(t, filepath.Join(dir, ".git"), nil, "update-index", "--add", "--cacheinfo", submoduleMode+","+strings.Repeat("a", 40)+",.github")
+		}, ".github"},
+		"a submodule at .github that is checked out": {texts{"CODEOWNERS": all, ".github/CODEOWNERS": all}, func(t *testing.T, dir string) {
+			gitIn(t, filepath.Join(dir, ".git"), nil, "update-index", "--add", "--cacheinfo", submoduleMode+","+strings.Repeat("a", 40)+",.github")
+		}, ".github"},
+		"a folder that cannot be opened": {texts{"CODEOWNERS": all, ".github/x": ""}, func(t *testing.T, dir string) {
+			if os.Getuid() == 0 {
+				t.Skip("root opens every folder")
+			}
+			if err := os.Chmod(filepath.Join(dir, ".github"), 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, ".github"), 0o755) })
+		}, ".github/CODEOWNERS"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, own := threeLevels(t)
+			c.own[up] = own[up]
+			dir := checkout(t, hub+"leaf", c.own)
+			c.change(t, dir)
+			r := resolved(t, options(s, dir))
+			if c.where == "" {
+				expect(t, r.Problems)
+			} else if len(r.Problems) != 1 || r.Problems[0].String() != "leaf:"+c.where+": warning: no code owners entry for .ygg/guardrails/" {
+				t.Errorf("%v", r.Problems)
+			}
+		})
+	}
 }

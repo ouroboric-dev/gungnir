@@ -220,9 +220,9 @@ func TestTheErrorOfAScopeIsOneLine(t *testing.T) {
 	chain := exceptionChain("", text)
 	rules, _ := checkRules(chain)
 	_, err := checkExceptions(chain, rules, 1, func(int, []string) (map[string]bool, []string) { return nil, []string{nasty, "org/x"} }, noon("2026-12-12"))
-	line := "low: " + shown + ": cannot check the scope: %s was not found, and these repositories below low could not be read: " + shown + ", org/x"
-	if want := strings.ReplaceAll(line, "%s", shown) + "\n" + strings.ReplaceAll(line, "%s", "zz"); err == nil || err.Error() != want {
-		t.Errorf("error %v\nwant  %s", err, want)
+	line := "low: " + shown + ": cannot check the scope: " + shown + ", zz were not found, and these repositories below low could not be read: " + shown + ", org/x"
+	if err == nil || err.Error() != line {
+		t.Errorf("error %v\nwant  %s", err, line)
 	}
 }
 

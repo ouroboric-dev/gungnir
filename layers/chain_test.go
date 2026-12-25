@@ -29,8 +29,8 @@ func (s *tree) Read(_ context.Context, a schema.Address, commit string) (Level, 
 		if same(parse(s.t, address), a) {
 			l := Level{Files: Files{}, At: strings.Repeat("1", 40)}
 			for path, text := range texts {
-				if text == "a link" {
-					l.Odd = append(l.Odd, Odd{Path: path, What: Link})
+				if what, ok := map[string]What{"a link": Link, "another name": OtherName, "a plain file": PlainFile}[text]; ok {
+					l.Odd = append(l.Odd, Odd{Path: path, What: what})
 				} else {
 					l.Files[path] = []byte(text)
 				}
