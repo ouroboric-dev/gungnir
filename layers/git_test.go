@@ -461,13 +461,12 @@ func TestTheTimeLimit(t *testing.T) {
 	h := serve(t)
 	h.commit(t, "slow", layer("a: 1\n"))
 	h.hangs.Store(true)
-	s := newGitSource()
-	dir := t.TempDir()
-	if _, err := s.local(t.Context(), dir, "", "init", "-q", "--bare", "--template="); err != nil {
+	f := &layerFetch{gitSource: newGitSource(), dir: t.TempDir(), address: h.address(t, "slow")}
+	if _, err := f.local(t.Context(), "", "init", "-q", "--bare", "--template="); err != nil {
 		t.Fatal(err)
 	}
-	s.timeout = 3 * time.Second // of the fetch alone
-	if err := s.fetch(t.Context(), dir, h.address(t, "slow"), "HEAD"); err == nil || err.Error() != "git did not end within 3s" {
+	f.timeout = 3 * time.Second // of the fetch alone
+	if err := f.fetch(t.Context(), "HEAD"); err == nil || err.Error() != "git did not end within 3s" {
 		t.Errorf("error %v", err)
 	}
 	select {
@@ -480,8 +479,8 @@ func TestTheTimeLimit(t *testing.T) {
 func TestAFailureNamesTheRepository(t *testing.T) {
 	h := serve(t)
 	h.commit(t, "top", layer("a: 1\n"))
-	refused(t, newGitSource(), h.address(t, "gone"), "", "not found")
-	refused(t, newGitSource(), h.address(t, "top"), strings.Repeat("1", 40), "not our ref "+strings.Repeat("1", 40))
+	refused(t, newGitSource(), h.address(t, "gone"), "", "the host has no such repository, or does not show it")
+	refused(t, newGitSource(), h.address(t, "top"), strings.Repeat("1", 40), "the fetch failed")
 	h.fetches.Store(0)
 	for _, commit := range []string{"trunk", "--upload-pack=x", strings.Repeat("1", 39), strings.Repeat("A", 40), strings.Repeat("1", 40) + "\n"} {
 		refused(t, newGitSource(), h.address(t, "top"), commit, "is not the ID of a commit")
@@ -493,7 +492,7 @@ func TestAFailureNamesTheRepository(t *testing.T) {
 	tag := gitIn(t, h.dir("top"), strings.NewReader("object "+gitIn(t, h.dir("top"), nil, "rev-parse", "trunk")+"\ntype commit\ntag x\ntagger t <t@example.com> 1 +0000\n\n"), "mktag")
 	refused(t, newGitSource(), h.address(t, "top"), tag, tag+" is not the ID of a commit")
 	gitIn(t, h.dir("empty"), nil, "init", "-q", "--bare", "--template=")
-	refused(t, newGitSource(), h.address(t, "empty"), "", "HEAD")
+	refused(t, newGitSource(), h.address(t, "empty"), "", "the repository has no commit at its HEAD")
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	refused(t, newGitSource(), h.address(t, "top"), "", `"sh": executable file not found`)
@@ -618,7 +617,7 @@ func TestNothingRunsOn(t *testing.T) {
 			start := time.Now()
 			s := newGitSource()
 			s.timeout = 5 * time.Second
-			_, err := s.local(t.Context(), dir, "", "x")
+			_, err := s.run(t.Context(), call{dir: dir}, os.Environ(), "x")
 			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
 				t.Errorf("error %v", err)
 			}
@@ -666,15 +665,11 @@ func TestAFolderSaysItAll(t *testing.T) {
 	}
 }
 
-func TestTheHostsOwnWords(t *testing.T) {
+// The name of a file is text of the host.
+func TestTheNameOfAFileInAMessage(t *testing.T) {
 	h := serve(t)
-	h.front.Store(front(func(w http.ResponseWriter, _ *http.Request) bool {
-		w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
-		text := "ERR no\u202e such\n::error::x"
-		fmt.Fprintf(w, "001e# service=git-upload-pack\n0000%04x%s", len(text)+4, text)
-		return true
-	}))
-	refused(t, newGitSource(), h.address(t, "top"), "", `git fetch: remote error: no\u202e such`)
+	h.commit(t, "top", files(map[string]string{"standards/a\u202e.md": strings.Repeat("x", 1<<20+1)}))
+	refused(t, newGitSource(), h.address(t, "top"), "", `standards/a\u202e.md is larger than 1 MiB`)
 }
 
 func TestTheFetchTakesNoMore(t *testing.T) {
@@ -721,12 +716,12 @@ func TestTheFetchTakesNoMore(t *testing.T) {
 
 // git itself fails when a file does not come. This is for one that says no more than that the file is missing.
 func TestAFileThatDoesNotCome(t *testing.T) {
-	s, dir := newGitSource(), t.TempDir()
-	if _, err := s.local(t.Context(), dir, "", "init", "-q", "--bare", "--template="); err != nil {
+	f := &layerFetch{gitSource: newGitSource(), dir: t.TempDir()}
+	if _, err := f.local(t.Context(), "", "init", "-q", "--bare", "--template="); err != nil {
 		t.Fatal(err)
 	}
 	id := strings.Repeat("1", 40)
-	if _, err := s.objects(t.Context(), dir, []string{id}, []string{"standards/a.md"}, map[string]string{"standards/a.md": id}); err == nil || err.Error() != "the host did not send standards/a.md" {
+	if _, err := f.objects(t.Context(), []string{id}, []string{"standards/a.md"}, map[string]string{"standards/a.md": id}); err == nil || err.Error() != "the host did not send standards/a.md" {
 		t.Errorf("error %v", err)
 	}
 }
