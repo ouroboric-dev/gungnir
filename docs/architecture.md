@@ -202,7 +202,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `git_dir`, and `created` when the run made the repository. Its `state` is `pending`, `delivered` or `kept`; `kept`
   needs a `reason`. It MAY have `previous`, `address`, and `pushed` together with `pushed_at`. `ParseDelivery` refuses an
   unknown key, a second entry for one path, a commit id that is not whole, a relative `git_dir`, and an `address` that
-  holds a password or is a URL that cannot be read, without repeating the address. `Delivery.Encode` refuses what
+  holds a password, has a user part (it may be a token) and does not go over ssh, or is a URL that cannot be read. The
+  message never repeats the address. `Delivery.Encode` refuses what
   `ParseDelivery` would refuse.
 - The graph editor's two documents of a run (change graph-editor-watch, GW-T01), which no session returns.
   `ygg.run-view/v1` (`RunView`) is one run as the page shows it: the top line (`run`: status, state, lock, times,

@@ -94,6 +94,51 @@ func TestDeliveryRoundTrip(t *testing.T) {
 	}
 }
 
+// An address over http or https has no user part, since a token may stand there as the user name. Over ssh the user
+// name is how the host is reached, and only a password is refused. The secret in each address is "word".
+func TestDeliveryAddressUser(t *testing.T) {
+	const good = "https://host.example/odin.git"
+	for _, address := range []string{
+		"https://word@host.example/r.git",
+		"http://word@host.example/r.git",
+		"HTTPS://word@host.example/r.git",
+		"https://word:@host.example/r.git",
+		"https://@host.example/r.git",
+		"git+https://word@host.example/r.git",
+		"ext::https://word@host.example/r.git",
+		"https://word%40host.example/r.git",
+		"https://word%40x@host.example/r.git",
+		"https:///word@host.example/r.git",
+		"https:/word@host.example/r.git",
+		"ssh://git:word@host.example/r.git",
+		"SSH://git:word@host.example/r.git",
+		"ssh://git%3Aword@host.example/r.git",
+	} {
+		t.Run("refused "+address, func(t *testing.T) {
+			err := refused(t, changed(t, good, address), "repositories[1].address")
+			if err != nil && strings.Contains(strings.ReplaceAll(err.Error(), "password", ""), "word") {
+				t.Errorf("the message holds the secret: %v", err)
+			}
+		})
+	}
+	for _, address := range []string{
+		"ssh://git@host.example/r.git",
+		"SSH://git@host.example:22/r.git",
+		"git+ssh://git@host.example/r.git",
+		"git@host.example:owner/r.git",
+		"HTTPS://host.example:8443/r.git",
+		"https://host.example/a@b.git",
+		"https://host.example/a%40b.git",
+		"/srv/a@b.git",
+	} {
+		t.Run("accepted "+address, func(t *testing.T) {
+			if _, err := ParseDelivery(DeliveryFile, []byte(changed(t, good, address))); err != nil {
+				t.Errorf("ParseDelivery() = %v", err)
+			}
+		})
+	}
+}
+
 func TestDeliveryRefusals(t *testing.T) {
 	landed := `"landed": "` + commitB + `",
       "git_dir": "/work/demo/.git"`
