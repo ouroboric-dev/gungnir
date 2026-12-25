@@ -1,6 +1,7 @@
 package layers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,29 +18,56 @@ const mostChains = 1000
 // report gathers what the checks of many chains find, each thing once: a chain is checked for what its last repository
 // brings, and says again what the ones above it hold.
 type report struct {
-	problems []Problem
-	unsure   []string
-	said     map[Problem]bool
-	doubted  map[string]bool // the same for unsure
+	found   []Problem // without the end that a window gives
+	ends    []string  // of each of these
+	unsure  []string
+	said    map[Problem]int // the place in found
+	doubted map[string]bool // the same for unsure
 }
 
-func (r *report) add(problems ...Problem) {
+// window is what an entry in joining makes of the problems of a repository and of all below it.
+type window struct {
+	soft bool   // they are warnings
+	ends string // each message has this at its end
+}
+
+func (r *report) add(problems ...Problem) { r.addIn(window{}, problems...) }
+
+// addIn adds what is found in a window. A repository may be found again outside of it, and then counts as one there.
+func (r *report) addIn(w window, problems ...Problem) {
 	for _, p := range problems {
-		if !r.has(p) {
-			r.problems = append(r.problems, p)
-			p.Warning = false
-			r.said[p] = true
+		warning := p.Warning || w.soft
+		p.Warning = false
+		n, ok := r.said[p]
+		if !ok {
+			r.said[p] = len(r.found)
+			p.Warning = warning
+			r.found, r.ends = append(r.found, p), append(r.ends, w.ends)
+			continue
+		}
+		r.found[n].Warning = r.found[n].Warning && warning
+		if w.ends == "" {
+			r.ends[n] = ""
 		}
 	}
 }
 
 func (r *report) has(p Problem) bool {
 	p.Warning = false
-	return r.said[p]
+	_, ok := r.said[p]
+	return ok
 }
 
-func (r *report) addAll(f findings) {
-	r.add(f.problems...)
+func (r *report) problems() []Problem {
+	all := slices.Clone(r.found)
+	for n := range all {
+		all[n].Message += r.ends[n]
+	}
+	return all
+}
+
+func (r *report) addAll(w window, f findings) {
+	r.addIn(w, f.problems...)
 	for _, what := range f.unsure {
 		r.cannot(what)
 	}
@@ -123,12 +151,19 @@ func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed [
 			r.cannot("cannot check " + cutAt(n.err.Error(), 1000))
 		}
 	}
-	first := map[string]*node{} // the layer by which each repository was found first
+	type listing struct {
+		by *node
+		in window
+	}
+	first := map[string]listing{} // by which each repository was found first, but for one in joining
+	seen := map[string]bool{}
 	var below []*node
 	chains, ended := 0, false
-	var under func(line []*node)
-	under = func(line []*node) {
+	var under func(line []*node, in window)
+	under = func(line []*node, in window) {
 		by := line[len(line)-1]
+		joining, wrong := c.entries(by, now)
+		r.addIn(in, wrong...)
 		for _, listed := range by.children {
 			if ended || ctx.Err() != nil {
 				return
@@ -138,25 +173,33 @@ func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed [
 			if n != nil {
 				name = n.level.Name
 			}
-			say := func(format string, args ...any) {
-				r.add(Problem{Level: by.level.Name, Where: listed.where, Message: cutAt(fmt.Sprintf(format, args...), 1000)})
+			say := func(in window, format string, args ...any) {
+				r.addIn(in, Problem{Level: by.level.Name, Where: listed.where, Message: cutAt(fmt.Sprintf(format, args...), 1000)})
 			}
 			if n == by {
-				say("lists itself")
+				say(in, "lists itself")
 				continue
 			}
 			if n != nil && slices.Contains(line, n) {
-				say("lists %s, which is above it", name)
+				say(in, "lists %s, which is above it", name)
 				continue
 			}
 			if listed.key == "" || isClosed[listed.key] {
 				continue
 			}
-			before := first[listed.key]
-			if before == nil {
-				first[listed.key] = by
-			} else if before != by {
-				say("%s is listed twice, by %s and by %s", name, before.level.Name, by.level.Name)
+			until, isJoining := joining[listed.key]
+			if isJoining && n != nil && n.err == nil && linked(by, n) {
+				isJoining = false
+				r.addIn(in, joiningProblem(by, "%s names %s already; take the entry out", name, by.level.Name))
+			}
+			if before, ok := first[listed.key]; isJoining {
+			} else if !ok {
+				first[listed.key] = listing{by, in}
+			} else if before.by != by {
+				say(window{in.soft || before.in.soft, cmp.Or(in.ends, before.in.ends)}, "%s is listed twice, by %s and by %s", name, before.by.level.Name, by.level.Name)
+				if before.in.soft && !in.soft { // a third one is no better for it
+					first[listed.key] = listing{by, in}
+				}
 			}
 			if n == nil || n.err != nil {
 				continue
@@ -175,40 +218,58 @@ func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed [
 				r.cannot(c.notAll(line, c.late()))
 				return
 			}
-			if before == nil {
+			if !seen[listed.key] {
+				seen[listed.key] = true
 				below = append(below, n)
 			}
 			longer := append(slices.Clone(line), n)
-			r.add(checkLink(by, n)...)
-			r.add(checkHook(chain[len(chain)-1], by, n)...)
-			r.addAll(c.check(ctx, longer, now))
-			if len(line) == len(chain) {
-				c.checkPins(limited, line, n, listed, now, r)
+			inner, link := in, checkLink(by, n)
+			if isJoining && len(line) == len(chain) {
+				inner.soft = true
+				p := joiningProblem(by, "%s is not bound by %s until it names it; last day %s", name, by.level.Name, until)
+				p.Warning = true
+				r.add(p)
+			} else if isJoining { // the layer above did not agree to it, so nothing is softened
+				inner.ends = cmp.Or(in.ends, fmt.Sprintf(" (joining: %s lists %s until %s)", cut(by.level.Name), cut(name), until))
+				link[0].Message = fmt.Sprintf("%s is joining: %s lists it until %s, and it does not name %s yet", name, by.level.Name, until, by.level.Name)
+				r.addIn(in, link...)
+				link = nil
 			}
-			under(longer)
+			r.addIn(inner, link...)
+			r.addIn(inner, checkHook(chain[len(chain)-1], by, n)...)
+			r.addAll(inner, c.check(ctx, longer, now))
+			if len(line) == len(chain) {
+				c.checkPins(limited, line, n, listed, now, inner, r)
+			}
+			under(longer, inner)
 		}
 	}
-	under(chain)
+	under(chain, window{})
 	if limited.Err() != nil && !ended { // a walk or a read of the last check may have ended early
 		r.cannot(c.notAll(chain, c.late()))
 	}
 	return below
 }
 
+func linked(by, n *node) bool {
+	return n.hierarchy.Parent != nil && same(*n.hierarchy.Parent, by.level.Addr)
+}
+
 // checkLink checks that a repository names the layer that lists it.
 func checkLink(by, n *node) []Problem {
+	if linked(by, n) {
+		return nil
+	}
 	names := "no parent"
 	if p := n.hierarchy.Parent; p != nil {
-		if same(*p, by.level.Addr) {
-			return nil
-		}
 		names = p.String()
 	}
 	return []Problem{{Level: n.level.Name, Where: schema.HierarchyFile, Message: fmt.Sprintf("its hierarchy.yaml names %s; %s lists it", cutAt(names, 1000), by.level.Name)}}
 }
 
-// checkPins checks a submodule of the checked repository, the last one of the line, at the commits of the index too.
-func (c *resolver) checkPins(ctx context.Context, line []*node, head *node, listed child, now time.Time, r *report) {
+// checkPins checks a submodule of the checked repository, the last one of the line, at the commits of the index too. in is
+// the window of its head.
+func (c *resolver) checkPins(ctx context.Context, line []*node, head *node, listed child, now time.Time, in window, r *report) {
 	by := line[len(line)-1]
 	for _, m := range listed.modules {
 		if len(c.pins[m.path]) == 0 {
@@ -221,13 +282,13 @@ func (c *resolver) checkPins(ctx context.Context, line []*node, head *node, list
 			if ctx.Err() != nil {
 				r.cannot(c.notAll(line, c.late()))
 			} else {
-				c.checkPin(ctx, line, head, listed, commit, now, r)
+				c.checkPin(ctx, line, head, listed, commit, now, in, r)
 			}
 		}
 	}
 }
 
-func (c *resolver) checkPin(ctx context.Context, line []*node, head *node, listed child, commit string, now time.Time, r *report) {
+func (c *resolver) checkPin(ctx context.Context, line []*node, head *node, listed child, commit string, now time.Time, in window, r *report) {
 	at := fmt.Sprintf(" (at %s, which %s pins)", commit, line[len(line)-1].level.Name)
 	n := c.read(ctx, listed.addr, commit)
 	if n.err != nil {
@@ -235,6 +296,9 @@ func (c *resolver) checkPin(ctx context.Context, line []*node, head *node, liste
 		return
 	}
 	n.level.Name = head.level.Name
+	if linked(line[len(line)-1], n) {
+		in = window{} // this commit is bound
+	}
 	f := c.check(ctx, append(slices.Clone(line), n), now)
 	f.problems = append(checkLink(line[len(line)-1], n), f.problems...)
 	for i, p := range f.problems {
@@ -247,7 +311,7 @@ func (c *resolver) checkPin(ctx context.Context, line []*node, head *node, liste
 			f.unsure[i] += at
 		}
 	}
-	r.addAll(f)
+	r.addAll(in, f)
 }
 
 // readPins reads the commit of each submodule of the checked repository from the index: that of GIT_INDEX_FILE, when a

@@ -646,7 +646,7 @@ func TestTheTimeOfTheChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := []*node{c.known["github.com/org/top"]}
-	fresh := func() *report { return &report{said: map[Problem]bool{}, doubted: map[string]bool{}} }
+	fresh := func() *report { return &report{said: map[Problem]int{}, doubted: map[string]bool{}} }
 	c.walkEnd = time.Now()
 	r := fresh()
 	if below := c.checkBelow(t.Context(), line, nil, nil, noon("2026-12-24"), r); len(below) != 0 || fmt.Sprint(r.err()) != want {
