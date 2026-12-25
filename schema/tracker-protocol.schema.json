@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ouroboric-dev/gungnir/schema/tracker-protocol.schema.json",
   "title": "ygg.tracker-protocol/v1",
-  "description": "The tracker adapter protocol, version 1: one request and one answer for each of describe, get, list, add, update and delete.",
+  "description": "The tracker adapter protocol, versions 1 and 2: one request and one answer for each of describe, get, list, add, update and delete. Version 2 is version 1 with the settings in the target and the news about the adapter's copy in an answer. describe is version 1 alone.",
   "anyOf": [
     {"$ref": "#/$defs/request"},
     {"$ref": "#/$defs/answer"}
@@ -10,7 +10,21 @@
   "$defs": {
     "version": {
       "type": "integer",
+      "enum": [1, 2]
+    },
+    "version-1": {
+      "type": "integer",
       "const": 1
+    },
+    "line": {
+      "type": "string",
+      "description": "one line with no control character, and more than spaces",
+      "pattern": "^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]*[^\u0000-\u001f\u007f-\u009f\u2028\u2029 \u00a0\u1680\u2000-\u200a\u202f\u205f\u3000][^\u0000-\u001f\u007f-\u009f\u2028\u2029]*$"
+    },
+    "as-of": {
+      "type": "string",
+      "description": "RFC 3339 in UTC",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]+)?Z$"
     },
     "request": {
       "oneOf": [
@@ -20,7 +34,9 @@
         {"$ref": "#/$defs/request-add"},
         {"$ref": "#/$defs/request-update"},
         {"$ref": "#/$defs/request-delete"}
-      ]
+      ],
+      "if": {"properties": {"version": {"const": 2}}, "required": ["version"]},
+      "else": {"properties": {"target": {"properties": {"settings": false}}}}
     },
     "mapped-states": {
       "description": "Every state word of every stage of the project's stage map, each once. It tells an adapter which words are states and never which stage a word belongs to.",
@@ -35,14 +51,20 @@
       "additionalProperties": false,
       "properties": {
         "scope": {"$ref": "tracker-item.schema.json#/$defs/text"},
-        "url": {"$ref": "tracker-item.schema.json#/$defs/text"}
+        "url": {"$ref": "tracker-item.schema.json#/$defs/text"},
+        "settings": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {"$ref": "#/$defs/line"}
+        }
       }
     },
     "request-describe": {
       "type": "object",
       "required": ["version", "op"],
       "properties": {
-        "version": {"$ref": "#/$defs/version"},
+        "version": {"$ref": "#/$defs/version-1"},
         "target": {"$ref": "#/$defs/target"},
         "mapped_states": {"$ref": "#/$defs/mapped-states"},
         "op": {"const": "describe"}
@@ -156,14 +178,16 @@
         {"$ref": "#/$defs/answer-update"},
         {"$ref": "#/$defs/answer-delete"},
         {"$ref": "#/$defs/answer-failed"}
-      ]
+      ],
+      "if": {"properties": {"version": {"const": 2}}, "required": ["version"]},
+      "else": {"properties": {"not_sent": false, "stale": false, "as_of": false}}
     },
     "answer-describe": {
       "type": "object",
       "additionalProperties": false,
       "required": ["version", "op", "versions", "tracker", "fields", "can", "public"],
       "properties": {
-        "version": {"$ref": "#/$defs/version"},
+        "version": {"$ref": "#/$defs/version-1"},
         "op": {"const": "describe"},
         "versions": {
           "type": "array",
@@ -199,7 +223,10 @@
       "properties": {
         "version": {"$ref": "#/$defs/version"},
         "op": {"const": "get"},
-        "item": {"$ref": "#/$defs/item"}
+        "item": {"$ref": "#/$defs/item"},
+        "not_sent": {"$ref": "#/$defs/line"},
+        "stale": {"$ref": "#/$defs/line"},
+        "as_of": {"$ref": "#/$defs/as-of"}
       }
     },
     "answer-list": {
@@ -210,7 +237,10 @@
         "version": {"$ref": "#/$defs/version"},
         "op": {"const": "list"},
         "items": {"type": "array", "items": {"$ref": "#/$defs/item"}},
-        "left_out": {"type": "integer", "minimum": 0}
+        "left_out": {"type": "integer", "minimum": 0},
+        "not_sent": {"$ref": "#/$defs/line"},
+        "stale": {"$ref": "#/$defs/line"},
+        "as_of": {"$ref": "#/$defs/as-of"}
       }
     },
     "answer-add": {
@@ -220,7 +250,8 @@
       "properties": {
         "version": {"$ref": "#/$defs/version"},
         "op": {"const": "add"},
-        "item": {"$ref": "#/$defs/item"}
+        "item": {"$ref": "#/$defs/item"},
+        "not_sent": {"$ref": "#/$defs/line"}
       }
     },
     "answer-update": {
@@ -229,7 +260,8 @@
       "required": ["version", "op"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
-        "op": {"const": "update"}
+        "op": {"const": "update"},
+        "not_sent": {"$ref": "#/$defs/line"}
       }
     },
     "answer-delete": {
@@ -238,7 +270,8 @@
       "required": ["version", "op"],
       "properties": {
         "version": {"$ref": "#/$defs/version"},
-        "op": {"const": "delete"}
+        "op": {"const": "delete"},
+        "not_sent": {"$ref": "#/$defs/line"}
       }
     },
     "answer-failed": {
@@ -248,8 +281,11 @@
       "properties": {
         "version": {"$ref": "#/$defs/version"},
         "op": {"enum": ["describe", "get", "list", "add", "update", "delete"]},
-        "error": {"$ref": "#/$defs/error"}
-      }
+        "error": {"$ref": "#/$defs/error"},
+        "not_sent": {"$ref": "#/$defs/line"}
+      },
+      "if": {"properties": {"op": {"const": "describe"}}, "required": ["op"]},
+      "then": {"properties": {"version": {"const": 1}}}
     },
     "error": {
       "type": "object",

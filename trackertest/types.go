@@ -49,6 +49,13 @@ type LabelSetup interface {
 	Label(ctx context.Context, key string, word string) error
 }
 
+// SettingsSetup is a Setup whose adapter takes settings. A Setup may implement it; the case settings-refused is
+// skipped when it does not.
+type SettingsSetup interface {
+	// BadSettings returns settings that the adapter must refuse, at least one. It may return ErrUnsupported.
+	BadSettings(ctx context.Context) (map[string]string, error)
+}
+
 // SeedRequest asks a Setup for items.
 type SeedRequest struct {
 	Items     []SeedItem
@@ -90,6 +97,10 @@ const (
 	// FaultTransitionRefused makes the tracker refuse, by a rule of its own, every change of state of the seeded
 	// items until Cleanup.
 	FaultTransitionRefused FaultKind = "transition_refused"
+	// FaultNotSent makes a change stay in the adapter's copy and not reach the tracker, until Cleanup.
+	FaultNotSent FaultKind = "not_sent"
+	// FaultStale makes the adapter unable to bring its copy up to date for a read, until Cleanup.
+	FaultStale FaultKind = "stale"
 )
 
 // FaultPlan says what to change in a request to meet a fault: a nil Target keeps the seeded target, an empty

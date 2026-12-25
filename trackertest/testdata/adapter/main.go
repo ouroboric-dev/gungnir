@@ -23,11 +23,26 @@ import (
 
 var brokenRedirect bool
 
-// denied is the ability -deny claims false and refuses.
-var denied string
+// denied holds the abilities -deny claims false and refuses.
+var denied []string
+
+// copyNotSent and copyStale are what the sample tracker said about the adapter's copy in this run.
+var copyNotSent, copyStale bool
+
+// copyNews reads the two words of the sample tracker about the copy from each of its answers.
+type copyNews struct{}
+
+func (copyNews) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil {
+		copyNotSent = copyNotSent || resp.Header.Get("Sample-Not-Sent") != ""
+		copyStale = copyStale || resp.Header.Get("Sample-Stale") != ""
+	}
+	return resp, err
+}
 
 // client drops the Authorization header when it follows a redirect; -break=credential-redirect keeps it.
-var client = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+var client = &http.Client{Transport: copyNews{}, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("too many redirects")
 	}
@@ -42,19 +57,22 @@ var client = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Req
 func main() {
 	brk := flag.String("break", "", "the case to break")
 	answer := flag.String("answer", "", "none, garbage, schema, hang or env")
-	deny := flag.String("deny", "", "an ability to claim false and refuse: comment, edit, state, add or delete")
+	deny := flag.String("deny", "", "abilities to claim false and refuse, comma separated: comment, edit, state, add or delete")
 	denyBroken := flag.String("deny-broken", "", "an ability to claim false and still do")
 	record := flag.String("record", "", "a file to append each request to as one line")
 	own := flag.Bool("own-request", false, "decode the request into a type without mapped_states")
+	old := flag.Bool("old", false, "speak version 1 of the protocol alone")
 	flag.Parse()
 	abilities := []string{"comment", "edit", "state", "add", "delete"}
-	for _, v := range []string{*deny, *denyBroken} {
+	if *deny != "" {
+		denied = strings.Split(*deny, ",")
+	}
+	for _, v := range append(slices.Clone(denied), *denyBroken) {
 		if v != "" && !slices.Contains(abilities, v) {
 			fmt.Fprintf(os.Stderr, "unknown ability %q, want one of %s\n", v, strings.Join(abilities, ", "))
 			os.Exit(1)
 		}
 	}
-	denied = *deny
 	brokenRedirect = *brk == "credential-redirect"
 
 	in, err := io.ReadAll(os.Stdin)
@@ -106,19 +124,42 @@ func main() {
 		time.Sleep(10 * time.Minute)
 		return
 	}
+	versions := []int{1, 2}
+	if *old {
+		versions = []int{1}
+	}
+	if *brk == "describe" {
+		versions = []int{2}
+	}
 	var ans any
+	if why := refuse(req, *old, *brk); why != "" {
+		// A refusal has the version of its request, or version 1 when the adapter does not speak that one.
+		version := 1
+		if slices.Contains(versions, req.Version) || *brk == "version-echoed" {
+			version = req.Version
+		}
+		if *brk == "refused-writes" && req.Op == gungnir.TrackerOpUpdate {
+			updateOp(req, "") // does what it is about to refuse
+		}
+		write(gungnir.TrackerAnswer{Version: version, Op: req.Op, Error: &gungnir.TrackerError{
+			Kind: gungnir.TrackerErrorInvalid, Message: why,
+		}})
+		return
+	}
+	moveAlone := slices.Contains(denied, "edit") && slices.Contains(denied, "comment")
+	if *brk == "not-sent-unchanged" && req.Op == gungnir.TrackerOpUpdate &&
+		(req.Title == "trackertest not sent" || (moveAlone && req.State != "")) {
+		write(gungnir.TrackerAnswer{Version: req.Version, Op: req.Op, NotSent: "not sent"})
+		return
+	}
 	switch req.Op {
 	case gungnir.TrackerOpDescribe:
-		versions := []int{1}
-		if *brk == "describe" {
-			versions = []int{2}
-		}
 		tracker := "sample"
 		if *answer == "env" {
 			tracker = envNames()
 		}
 		can := gungnir.TrackerCan{Comment: true, Edit: true, State: true, Add: true, Delete: true}
-		for _, a := range []string{*deny, *denyBroken} {
+		for _, a := range append(slices.Clone(denied), *denyBroken) {
 			switch a {
 			case "comment":
 				can.Comment = false
@@ -150,9 +191,56 @@ func main() {
 			Kind: gungnir.TrackerErrorUnsupported, Message: "not supported",
 		}}
 	}
+	if a, ok := ans.(gungnir.TrackerAnswer); ok && req.Version == 2 && !*old {
+		a = withNews(a, *brk)
+		if copyStale && a.Op == gungnir.TrackerOpGet && a.Item != nil {
+			switch *brk {
+			case "stale-read-item":
+				a.Item.Key += "-other"
+			case "stale-read-error":
+				a = errAnswer(a.Op, gungnir.TrackerErrorUnreachable, "no copy to read")
+				a.Version = 2
+			}
+		}
+		ans = a
+	}
+	write(ans)
+}
+
+func write(ans any) {
 	if err := json.NewEncoder(os.Stdout).Encode(ans); err != nil {
 		os.Exit(1)
 	}
+}
+
+// refuse says why the adapter does not take the request's version or settings, or "". It takes one setting, copy,
+// with the value kept.
+func refuse(req gungnir.TrackerRequest, old bool, brk string) string {
+	if brk != "version-refused" && req.Version != 1 && (old || req.Version != 2 || req.Op == gungnir.TrackerOpDescribe) {
+		return "a version this adapter does not speak"
+	}
+	if req.Version != 2 || req.Target == nil || brk == "settings-refused" {
+		return ""
+	}
+	for name, value := range req.Target.Settings {
+		if name != "copy" || value != "kept" {
+			return "a setting this adapter does not take"
+		}
+	}
+	return ""
+}
+
+// withNews makes a an answer of version 2, with what the sample tracker said about the copy.
+func withNews(a gungnir.TrackerAnswer, brk string) gungnir.TrackerAnswer {
+	a.Version = 2
+	read := a.Op == gungnir.TrackerOpGet || a.Op == gungnir.TrackerOpList
+	if copyNotSent && brk != "not-sent" && (brk != "not-sent-on-read" || !read) {
+		a.NotSent = "the sample tracker did not take the copy"
+	}
+	if copyStale && read && a.Error == nil && brk != "stale-read" {
+		a.Stale = "the sample tracker gave no new copy"
+	}
+	return a
 }
 
 // ownRequest is a request type of an adapter that does not know mapped_states: every field of
@@ -253,7 +341,7 @@ func addOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	if req.Target == nil || req.Target.URL == "" {
 		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
 	}
-	if denied == "add" {
+	if slices.Contains(denied, "add") {
 		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "the adapter does not add")
 	}
 	token := os.Getenv("YGG_TRACKER_TOKEN")
@@ -289,8 +377,8 @@ func updateOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	if req.Target == nil || req.Target.URL == "" {
 		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
 	}
-	if (denied == "state" && req.State != "") || (denied == "edit" && (req.Title != "" || req.Body != nil)) ||
-		(denied == "comment" && req.Comment != "") {
+	if (slices.Contains(denied, "state") && req.State != "") || (slices.Contains(denied, "edit") && (req.Title != "" || req.Body != nil)) ||
+		(slices.Contains(denied, "comment") && req.Comment != "") {
 		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "the adapter does not do this part of update")
 	}
 	base := req.Target.URL + "/items/" + url.PathEscape(req.Key)
@@ -373,7 +461,7 @@ func deleteOp(req gungnir.TrackerRequest, brk string) gungnir.TrackerAnswer {
 	if req.Target == nil || req.Target.URL == "" {
 		return errAnswer(req.Op, gungnir.TrackerErrorInvalid, "no target url")
 	}
-	if denied == "delete" {
+	if slices.Contains(denied, "delete") {
 		return errAnswer(req.Op, gungnir.TrackerErrorUnsupported, "the adapter does not delete")
 	}
 	switch brk {

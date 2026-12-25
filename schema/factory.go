@@ -3,6 +3,7 @@ package schema
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -73,6 +74,36 @@ type FactoryTracker struct {
 	TokenEnv string `yaml:"token_env"`
 	// Token names the command that gives the credential, in place of TokenEnv; an entry never has both.
 	Token *CredentialSource `yaml:"token"`
+	// Settings is for the adapter, as text; optional and never a credential. Of its names ygg reads
+	// gungnir.TrackerSettingRun alone.
+	Settings map[string]string `yaml:"settings"`
+}
+
+var (
+	settingName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	// settingText is one line with no control character, and more than spaces; factory.schema.json says the same.
+	settingText = regexp.MustCompile(`^[^\x00-\x1f\x7f-\x{9f}\x{2028}\x{2029}]*[^\x00-\x1f\x7f-\x{9f}\x{2028}\x{2029}\p{Zs}][^\x00-\x1f\x7f-\x{9f}\x{2028}\x{2029}]*$`)
+)
+
+// checkSettings refuses a bad name or text of a tracker entry's settings before the schema does, to say where it is:
+// the schema library reports a bad name at a place that has nothing to do with it. A value that is no text is left to
+// the schema. The message never holds a value.
+func checkSettings(file string, doc any) error {
+	m, _ := doc.(map[string]any)
+	entries, _ := m["trackers"].([]any)
+	for i, e := range entries {
+		entry, _ := e.(map[string]any)
+		settings, _ := entry["settings"].(map[string]any)
+		for _, name := range slices.Sorted(maps.Keys(settings)) {
+			if !settingName.MatchString(name) {
+				return fmt.Errorf("%s: trackers[%d].settings: %q is not a setting name (a lower case letter, then lower case letters, digits and _)", file, i, name)
+			}
+			if v, ok := settings[name].(string); ok && !settingText.MatchString(v) {
+				return fmt.Errorf("%s: trackers[%d].settings.%s: want one line of text, not only spaces, with no control character", file, i, name)
+			}
+		}
+	}
+	return nil
 }
 
 // nameCredentialKeys adds to a schema refusal the dotted key of each fault under credentials, such as
@@ -403,6 +434,9 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 		return nil, err
 	}
 	if err := checkCaps(file, doc, ad); err != nil {
+		return nil, err
+	}
+	if err := checkSettings(file, doc); err != nil {
 		return nil, err
 	}
 	if err := validate(file, "factory.schema.json", doc); err != nil {
