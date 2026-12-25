@@ -543,6 +543,24 @@ as its `parent`.
   alias as all that it stands for: more than 10,000 values or more than 1 MiB of text is refused then too. `factory.yaml` and the other files are not read
   as strict YAML.
 
+- The package `layers` checks a chain of repositories, from the top layer down. A `Level` is one of them: the files that the
+  check reads, which are `standards/**/*.md`, `standards/**/*.yaml`, `.ygg/guardrails/hierarchy.yaml`, `.gitmodules` and
+  `.pre-commit-config.yaml`, and each odd path that stands where the check reads. No command uses the package yet.
+- One function judges the odd paths of a working tree and of a commit. A symbolic link is a problem at `standards`, `.ygg` and
+  `.ygg/guardrails`, below the first and the last, and at the two files. A submodule, or a folder that holds `.git`, is a
+  problem there too, but below `standards/` it is left out, unless it stands at `standards/urd`, or at or above the path of a
+  data file of a layer above. A plain file in the place of a folder that the check expects is a problem, and so are a folder in
+  the place of a file, an empty folder in the place of either, and a file that cannot be read. An empty folder is what a
+  submodule leaves that is not checked out.
+- Rules: a heading `## <ID> (MUST|SHOULD|MAY) <title>` in `standards/**/*.md`, outside fenced blocks, is a rule. An ID is there
+  once in the chain, and a prefix belongs to the highest layer that uses it. A `Tightens:` line, the first line with text
+  under the heading, names rules of a layer above, with no stronger word than the rule's own, or `none`.
+- Data: `standards/**/*.yaml` is read as strict YAML and merged from the top down, but for `standards/urd/exceptions.yaml`. A
+  list keeps every entry above, a mapping merges key by key, a scalar is equal, and a number moves only in its stricter
+  direction. The one direction that is known is that of `images.min_age_days` in `hvergelmir/baseline.yaml`, higher; it is in
+  a table in `layers/data.go`. `14` and `14.0` are equal, `14` and `"14"` are not, and `true` is no number. The merged data
+  (`Merged`) names the layer that set each value and each entry of a list. A value that is refused does not enter it.
+
 ## Depends on
 
 - Nothing.

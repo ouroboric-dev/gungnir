@@ -11,3 +11,10 @@ path = ["docs/**", "README.md", "AGENTS.md"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Bruno Guilhermo de Barros Valério"
 SPDX-License-Identifier = "CC-BY-4.0"
+
+# Copies of the standards of ouroboric-dev/ouroboric, which are CC BY 4.0 there.
+[[annotations]]
+path = ["layers/testdata/real/ouroboric/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Bruno Guilhermo de Barros Valério"
+SPDX-License-Identifier = "CC-BY-4.0"
