@@ -3,6 +3,7 @@
   name: Check the layers above this repository
   entry: layers check
   language: golang
+  language_version: 1.26.0
   stages: [pre-commit]
   pass_filenames: false
   always_run: true
