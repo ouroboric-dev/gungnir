@@ -1,7 +1,19 @@
 package gungnir
 
-// TrackerProtocolVersion is the version of the tracker adapter protocol.
+// TrackerProtocolVersion is the version of the tracker adapter protocol that every adapter speaks. describe is asked
+// in this version alone.
 const TrackerProtocolVersion = 1
+
+// TrackerProtocolVersionSettings is version 1 with settings in the target of a request and the news about the
+// adapter's copy of the tracker in an answer: NotSent, Stale and AsOf.
+const TrackerProtocolVersionSettings = 2
+
+// The one setting of an adapter that ygg reads too, and its value that says that the adapter starts containers, so
+// ygg hands it the engine.
+const (
+	TrackerSettingRun   = "run"
+	TrackerRunContainer = "container"
+)
 
 // TrackerTokenEnv is the environment variable the adapter reads its credential from.
 const TrackerTokenEnv = "YGG_TRACKER_TOKEN" //nolint:gosec // a variable name, not a credential
@@ -66,10 +78,14 @@ func (e *TrackerError) Error() string {
 }
 
 // TrackerTarget says where in the tracker a request points, as the operator's config names it: the scope is the
-// board, repository or path, the URL is the tracker's URL. A credential is never part of a request.
+// board, repository or path, the URL is the tracker's URL. A credential is never part of a request, and a setting is
+// never one.
 type TrackerTarget struct {
 	Scope string `json:"scope,omitempty"`
 	URL   string `json:"url,omitempty"`
+	// Settings is the entry's settings as the operator wrote them, in version 2 and not in a describe. An adapter that
+	// speaks version 2 refuses, with the error invalid, a setting it does not know and a value it does not take.
+	Settings map[string]string `json:"settings,omitempty"`
 }
 
 // TrackerCan says what the tracker lets the adapter do. An adapter answers the error unsupported, and changes
@@ -89,7 +105,8 @@ type TrackerCan struct {
 // It only tells the adapter which words are states, so that the adapter can tell a state from another word of the
 // tracker, such as a GitHub label. It never says which stage a word belongs to: ygg alone applies the map.
 // An adapter ignores a request field that it does not know. A future request field that an adapter must not
-// ignore needs a new protocol version; it is never added to version 1.
+// ignore needs a new protocol version; it is never added to version 1. A setting must not be ignored, so version 2 is
+// what this rule asks for.
 type TrackerRequest struct {
 	Version   int       `json:"version"`
 	Op        TrackerOp `json:"op"`
@@ -110,7 +127,8 @@ type TrackerRequest struct {
 	Target       *TrackerTarget `json:"target,omitempty"`        // every operation, optional
 }
 
-// TrackerAnswer is a tracker adapter's answer; each operation names its own fields.
+// TrackerAnswer is a tracker adapter's answer; each operation names its own fields. It has the version of its request,
+// or version 1 when the adapter does not speak that version.
 type TrackerAnswer struct {
 	Version  int               `json:"version"`
 	Op       TrackerOp         `json:"op"`
@@ -123,4 +141,10 @@ type TrackerAnswer struct {
 	Item     *TrackerWireItem  `json:"item,omitempty"`     // get, add
 	Items    []TrackerWireItem `json:"items,omitzero"`     // list: nil is left out, empty is written as []
 	LeftOut  int               `json:"left_out,omitempty"` // list: the items the adapter holds and could not give
+
+	// The news about the adapter's own copy of the tracker, in version 2 alone, each one line of text. An adapter with
+	// no copy of its own leaves them out.
+	NotSent string `json:"not_sent,omitempty"` // every answer: the copy holds a change that was not sent, and why
+	Stale   string `json:"stale,omitempty"`    // get, list without an error: a wanted pull did not happen, and why
+	AsOf    string `json:"as_of,omitempty"`    // get, list without an error: the last pull (RFC 3339, UTC), when none was made for this answer
 }

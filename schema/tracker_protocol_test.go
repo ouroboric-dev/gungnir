@@ -39,7 +39,11 @@ func TestValidateTrackerRequestRefusesAMissingVersion(t *testing.T) {
 		if err := ValidateTrackerRequest([]byte(missing)); !isValidation(err) {
 			t.Errorf("%s without version: %v", op, err)
 		}
-		for _, v := range []string{"2", `"1"`, "1.5"} {
+		versions := []string{"3", `"1"`, "1.5"}
+		if op == "describe" {
+			versions = append(versions, "2")
+		}
+		for _, v := range versions {
 			if err := ValidateTrackerRequest([]byte(strings.Replace(doc, "VER", v, 1))); !isValidation(err) {
 				t.Errorf("%s version %s: %v", op, v, err)
 			}
@@ -201,7 +205,11 @@ func TestValidateTrackerAnswerRefusesABadVersion(t *testing.T) {
 		if err := ValidateTrackerAnswer([]byte(missing)); !isValidation(err) {
 			t.Errorf("%s without version: %v", op, err)
 		}
-		for _, v := range []string{"2", `"1"`, "1.5"} {
+		versions := []string{"3", `"1"`, "1.5"}
+		if op == "describe" {
+			versions = append(versions, "2")
+		}
+		for _, v := range versions {
 			if err := ValidateTrackerAnswer([]byte(strings.Replace(doc, "VER", v, 1))); !isValidation(err) {
 				t.Errorf("%s version %s: %v", op, v, err)
 			}
@@ -492,6 +500,123 @@ func TestTrackerProtocolRootAcceptsEachDocument(t *testing.T) {
 			if err := root.Validate(v); err != nil {
 				t.Errorf("%s: %v", op, err)
 			}
+		}
+	}
+}
+
+func TestValidateTrackerRequestVersions(t *testing.T) {
+	const settings = `,"target":{"scope":"/srv/tracker","settings":{"run":"container","sync":" yes é "}}}`
+	for op, doc := range trackerRequests {
+		v1 := strings.Replace(doc, "VER", "1", 1)
+		v2 := strings.Replace(doc, "VER", "2", 1)
+		with := func(d, tail string) []byte { return []byte(strings.TrimSuffix(d, "}") + tail) }
+		if err := ValidateTrackerRequest(with(v1, settings)); !isValidation(err) {
+			t.Errorf("%s: version 1 with settings: %v", op, err)
+		}
+		if op == "describe" {
+			for _, d := range [][]byte{[]byte(v2), with(v2, settings)} {
+				if err := ValidateTrackerRequest(d); !isValidation(err) {
+					t.Errorf("%s: %v", d, err)
+				}
+			}
+			continue
+		}
+		for _, d := range [][]byte{[]byte(v2), with(v2, settings), with(v2, `,"target":{"scope":"s"}}`)} {
+			if err := ValidateTrackerRequest(d); err != nil {
+				t.Errorf("%s: %v", d, err)
+			}
+		}
+		for _, bad := range []string{`{}`, `null`, `[]`, `{"run":true}`, `{"run":1}`, `{"run":""}`, `{"run":{}}`, `{"run":" "}`, `{"run":"\u00a0\u3000"}`, `{"run":"a\u0000"}`, `{"run":"a\tb"}`, `{"run":"a\n"}`, `{"run":"a\u007f"}`, `{"run":"a\u009f"}`, `{"run":"a\u2028"}`, `{"Run":"host"}`, `{"pull-after":"5m"}`, `{"":"x"}`} {
+			if err := ValidateTrackerRequest(with(v2, `,"target":{"settings":`+bad+`}}`)); !isValidation(err) {
+				t.Errorf("%s: settings %s: %v", op, bad, err)
+			}
+		}
+	}
+	// What the Go types write validates, and a target without settings is written as before.
+	body := ""
+	req := gungnir.TrackerRequest{Version: gungnir.TrackerProtocolVersionSettings, Op: gungnir.TrackerOpAdd, ID: "a1", Title: "T", Body: &body, State: "open",
+		Target: &gungnir.TrackerTarget{Scope: "s", Settings: map[string]string{gungnir.TrackerSettingRun: gungnir.TrackerRunContainer}}}
+	data, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"settings":{"run":"container"}`) {
+		t.Errorf("settings are not written: %s", data)
+	}
+	if err := ValidateTrackerRequest(data); err != nil {
+		t.Errorf("%s: %v", data, err)
+	}
+	for _, s := range []map[string]string{nil, {}} {
+		got, err := json.Marshal(gungnir.TrackerTarget{Scope: "s", Settings: s})
+		if err != nil || string(got) != `{"scope":"s"}` {
+			t.Errorf("a target without settings: %s, %v", got, err)
+		}
+	}
+}
+
+func TestValidateTrackerAnswerChecksTheNewsOfTheCopy(t *testing.T) {
+	failed := func(op string) string {
+		return `{"version":VER,"op":"` + op + `","error":{"kind":"unreachable","message":"down"}}`
+	}
+	answers := map[string]string{}
+	for op, doc := range trackerAnswers {
+		answers[op] = doc
+		if op != "describe" {
+			answers[op+" failed"] = failed(op)
+		}
+	}
+	answers["describe failed"] = failed("describe")
+	check := func(doc, ver, field string) error {
+		return ValidateTrackerAnswer([]byte(strings.TrimSuffix(strings.Replace(doc, "VER", ver, 1), "}") + "," + field + "}"))
+	}
+	for name, doc := range answers {
+		describe := strings.HasPrefix(name, "describe")
+		read := name == "get" || name == "list"
+		if !describe {
+			if err := ValidateTrackerAnswer([]byte(strings.Replace(doc, "VER", "2", 1))); err != nil {
+				t.Errorf("%s of version 2: %v", name, err)
+			}
+		} else if err := ValidateTrackerAnswer([]byte(strings.Replace(doc, "VER", "2", 1))); !isValidation(err) {
+			t.Errorf("%s of version 2: %v", name, err)
+		}
+		for field, may := range map[string]bool{
+			`"not_sent":"the push failed"`:      !describe,
+			`"stale":"the agent is off"`:        read,
+			`"as_of":"2026-12-25T10:00:00Z"`:    read,
+			`"as_of":"2026-12-25T10:00:00.25Z"`: read,
+		} {
+			err := check(doc, "2", field)
+			if may && err != nil {
+				t.Errorf("%s: %s: %v", name, field, err)
+			}
+			if !may && !isValidation(err) {
+				t.Errorf("%s: %s is taken: %v", name, field, err)
+			}
+			if err := check(doc, "1", field); !isValidation(err) {
+				t.Errorf("%s of version 1: %s: %v", name, field, err)
+			}
+		}
+		for _, field := range []string{
+			`"not_sent":""`, `"not_sent":1`, `"not_sent":" "`, `"stale":"  "`, `"stale":"\u00a0\u2003"`,
+			`"not_sent":"a\u0000"`, `"not_sent":"a\tb"`, `"not_sent":"a\u001bb"`, `"stale":"a\u007f"`, `"stale":"a\u0080"`, `"stale":"a\u009fb"`, `"not_sent":"a\u0085"`, `"not_sent":"a\nb"`, `"stale":""`, `"stale":"a\rb"`, `"stale":"a\u2028b"`,
+			`"as_of":""`, `"as_of":"yesterday"`, `"as_of":"2026-12-25"`, `"as_of":"2026-12-25 10:00:00Z"`,
+			`"as_of":"2026-02-30T10:00:00Z"`, `"as_of":"2026-12-31T23:59:60Z"`, `"as_of":"2026-12-25T10:00:00+01:00"`, `"as_of":"2026-13-25T10:00:00Z"`, `"as_of":"2026-12-25T24:00:00Z"`, `"as_of":1`,
+		} {
+			if err := check(doc, "2", field); !isValidation(err) {
+				t.Errorf("%s: %s is taken: %v", name, field, err)
+			}
+		}
+	}
+	for _, a := range []gungnir.TrackerAnswer{
+		{Version: 2, Op: gungnir.TrackerOpList, Items: []gungnir.TrackerWireItem{}, Stale: "s", AsOf: "2026-12-25T10:00:00Z", NotSent: "n"},
+		{Version: 2, Op: gungnir.TrackerOpUpdate, NotSent: "n"},
+	} {
+		data, err := json.Marshal(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateTrackerAnswer(data); err != nil {
+			t.Errorf("%s: %v", data, err)
 		}
 	}
 }
