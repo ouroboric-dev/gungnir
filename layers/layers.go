@@ -20,6 +20,8 @@ type Level struct {
 	Files Files          // the regular files that the check reads (isRead)
 	Odd   []Odd          // everything else that was found where the check reads
 	At    string         // the commit; empty for a working tree
+
+	parsed *parsed // the rules, when their files are not kept
 }
 
 // Files holds the text of files by path from the repository's top, with / between the parts.

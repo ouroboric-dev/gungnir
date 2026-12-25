@@ -33,14 +33,60 @@ func (n *node) findHoles() {
 }
 
 // node reads a repository at its head, or gives the one that was read before. Those of the chain are there from the start,
-// so that the checked repository is always that of the working tree. Of any other one the files are not kept.
+// so that the checked repository is always that of the working tree. Of any other one the files are not kept, but for what
+// the checks of the tree below need.
 func (c *resolver) node(ctx context.Context, listed child) *node {
-	a := listed.addr
 	if n := c.known[listed.key]; n != nil {
 		return n
 	}
+	n := c.read(ctx, listed.addr, "")
+	if n.err == nil && c.below {
+		n.err = c.keep(n)
+	}
+	if n.err != nil || !c.below {
+		n.level.Files, n.level.Odd, n.level.parsed, n.bad = nil, nil, nil, nil
+	}
+	c.known[listed.key] = n
+	return n
+}
+
+// ruleSize is about what a rule or a finding takes besides its title or message.
+const ruleSize = 200
+
+// keep leaves of a repository what a check of it, or of one below it, needs: the data, and the rules in the place of the
+// text that holds them. One may be found again under another layer, so it does not end with its own check.
+func (c *resolver) keep(n *node) error {
+	rules, findings := parseRules(n.level)
+	for i := range rules { // a part of the text would keep all of it
+		r := &rules[i]
+		r.ID, r.Word, r.Title = strings.Clone(r.ID), strings.Clone(r.Word), strings.Clone(r.Title)
+		for t := range r.Tightens {
+			r.Tightens[t] = strings.Clone(r.Tightens[t])
+		}
+		c.kept += ruleSize + len(r.Title)
+	}
+	for i := range findings {
+		f := &findings[i]
+		f.Message, f.prefix = strings.Clone(f.Message), strings.Clone(f.prefix)
+		c.kept += ruleSize + len(f.Message)
+	}
+	n.level.parsed = &parsed{rules, findings}
+	files := Files{}
+	for _, path := range n.level.Files.inStandards(yamlExtension) {
+		files[path] = n.level.Files[path]
+		c.kept += len(files[path])
+	}
+	n.level.Files = files
+	if c.kept > c.mostKept {
+		return fmt.Errorf("%s: the data of the tree is larger than %d MiB", n.level.Addr, c.mostKept>>20)
+	}
+	return nil
+}
+
+// read reads a repository at a commit, or at its head.
+func (c *resolver) read(ctx context.Context, a schema.Address, commit string) *node {
 	n := &node{}
-	n.level, n.err = c.source.Read(ctx, a, "")
+	n.level, n.err = c.source.Read(ctx, a, commit)
 	n.level.Name, n.level.Addr = a.Name(), a
 	if n.err == nil {
 		n.hierarchy, n.err = hierarchyOf(n.level, a.String())
@@ -53,8 +99,6 @@ func (c *resolver) node(ctx context.Context, listed child) *node {
 	if n.err == nil {
 		n.findHoles()
 	}
-	n.level.Files, n.level.Odd, n.bad = nil, nil, nil
-	c.known[listed.key] = n
 	return n
 }
 
@@ -66,7 +110,8 @@ const mostRepositories = 1000
 // it was not asked for. The layers of the chain are not below it, whoever lists them. It ends when visit says false. At a
 // limit it ends too, and rest names what it did not come to.
 //
-// It reaches the hosts that the layer opens and no other, so that no repository further down chooses one.
+// It reaches the hosts that the layer opens and no other, so that no repository further down chooses one. Below the checked
+// repository it is that one which opens them, for a walk from a layer there too.
 func (c *resolver) walk(ctx context.Context, chain []*node, visit func(by *node, listed child, n *node, closed string) bool) (rest string) {
 	if c.walkEnd.IsZero() {
 		c.walkEnd = time.Now().Add(c.walkLimit)
@@ -109,7 +154,8 @@ func (c *resolver) walk(ctx context.Context, chain []*node, visit func(by *node,
 	if !list(from) {
 		return rest
 	}
-	hosts := hostsOf(from)
+	opens := chain[min(len(chain)-1, c.checked)]
+	hosts := hostsOf(opens)
 	for ; len(next) > 0; next = next[1:] {
 		by, listed := next[0].by, next[0].listed
 		var n *node
@@ -118,7 +164,7 @@ func (c *resolver) walk(ctx context.Context, chain []*node, visit func(by *node,
 			closed = fmt.Sprintf("%s: its address is relative to that of %s, which is not known", listed.name, by.level.Name)
 		} else if !hosts[host] {
 			closed = fmt.Sprintf(`%s: its host %s is not open to a check from %s: add "- %s" to hosts: in %s of %s`,
-				listed.addr, host, from.level.Name, host, schema.HierarchyFile, from.level.Name)
+				listed.addr, host, opens.level.Name, host, schema.HierarchyFile, opens.level.Name)
 		} else {
 			n = c.node(limited, listed)
 		}
@@ -126,7 +172,7 @@ func (c *resolver) walk(ctx context.Context, chain []*node, visit func(by *node,
 			return rest
 		}
 		if limited.Err() != nil {
-			return fmt.Sprintf("the rest, after %s", c.walkLimit)
+			return c.late()
 		}
 		if !visit(by, listed, n, closed) || n != nil && !list(n) {
 			return rest
@@ -154,10 +200,27 @@ func hostOf(a schema.Address) string {
 	return strings.ToLower(host)
 }
 
+// answer is what lookBelow found for a layer.
+type answer struct {
+	found  map[string]bool
+	twice  map[string]string
+	unread few
+}
+
 // lookBelow finds names among the repositories below the layers of a chain. A name that a layer lists counts, also when
-// that repository cannot be read.
+// that repository cannot be read. With the tree below, the checked repository and those below it look at the whole of
+// their tree, to tell of a name that two have.
 func (c *resolver) lookBelow(ctx context.Context, chain []*node) below {
-	return func(holder int, names []string) (map[string]bool, few) {
+	return func(holder int, names []string) (map[string]bool, map[string]string, few) {
+		var id strings.Builder // a layer is asked again for each repository below it
+		for _, n := range chain[:holder+1] {
+			fmt.Fprintf(&id, "%p ", n)
+		}
+		if a, ok := c.asked[id.String()]; ok {
+			return a.found, a.twice, a.unread
+		}
+		whole := c.below && holder >= c.checked
+		twice, by := map[string]string{}, map[string]schema.Address{}
 		found, missing := map[string]bool{}, map[string]bool{}
 		for _, name := range names {
 			missing[name] = true
@@ -171,18 +234,26 @@ func (c *resolver) lookBelow(ctx context.Context, chain []*node) below {
 			case n == nil:
 				found[listed.name] = true
 				delete(missing, listed.name)
+				if first, ok := by[listed.name]; !ok {
+					by[listed.name] = listed.addr
+				} else if whole && twice[listed.name] == "" && !same(first, listed.addr) {
+					twice[listed.name] = fmt.Sprintf("%s and %s", first, listed.addr)
+				}
 			case n.err != nil:
 				unread.add(n.err.Error())
 			default:
 				unread.addAll(n.holes)
 			}
-			return len(missing) > 0
+			return whole || len(missing) > 0
 		})
 		if rest != "" {
 			rest := few{[]string{rest}, 1}
 			rest.addAll(unread)
 			unread = rest
 		}
-		return found, unread
+		if n := chain[holder]; c.known[key(n.level.Addr)] == n { // one at a pin does not stay, and its place in memory may be used again
+			c.asked[id.String()] = answer{found, twice, unread}
+		}
+		return found, twice, unread
 	}
 }

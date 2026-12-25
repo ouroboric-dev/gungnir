@@ -17,7 +17,13 @@ type child struct {
 	name string
 	addr schema.Address // the zero value for a relative one in a repository whose own address is not known
 	key  string         // of the address
+
+	where   string // the file that lists it
+	modules []module
 }
+
+// module is a submodule: its name, and the path at which the index holds its commit.
+type module struct{ name, path string }
 
 // mostChildren is how many repositories one layer lists, those below standards/ too.
 const mostChildren = 1000
@@ -69,11 +75,14 @@ func withoutPort(a schema.Address) schema.Address {
 func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarchy) ([]child, []Problem, error) {
 	var children []child
 	var problems []Problem
-	listed := map[string]bool{}
-	add := func(a schema.Address, name string) {
-		if k := key(a); k == "" || !listed[k] {
-			listed[k] = true
-			children = append(children, child{name, a, k})
+	at := map[string]int{} // the place of each among the children
+	add := func(a schema.Address, name, where string, modules ...module) {
+		k := key(a)
+		if n, ok := at[k]; ok && k != "" {
+			children[n].modules = append(children[n].modules, modules...)
+		} else {
+			at[k] = len(children)
+			children = append(children, child{name, a, k, where, modules})
 		}
 	}
 	say := func(format string, args ...any) {
@@ -128,11 +137,11 @@ func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarch
 		if err != nil {
 			wrong("%s", err)
 		} else if !isBelow(at, standards) {
-			add(a, childName)
+			add(a, childName, gitmodules, module{strings.Clone(name), strings.Clone(at)})
 		}
 	}
 	for _, a := range h.Children {
-		add(a, a.Name())
+		add(a, a.Name(), schema.HierarchyFile)
 	}
 	return children, problems, nil
 }

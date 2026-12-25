@@ -676,7 +676,7 @@ as its `parent`.
 - **The link.** A layer that does not list the checked repository is a problem, with the line to add under `children:`. That line has an
   `https` address that ends in `.git`; for an `ssh` host with a port it keeps `ssh`. `--parent` makes another parent, or none, a problem.
   Only the link of the checked repository is looked at. One that is missing higher up is found by the check of that repository.
-- **Names of options** in messages are those of `Options.Flags`, `--repo` and `--parent` when it is empty.
+- **Names of options** in messages are those of `Options.Flags`; when it is empty, `--repo`, `--parent` and `--children`.
 - **Names.** A message names a repository by the last segment of its address, and by host and path when two of the chain share it.
 - **A scope** that names repositories starts a walk below the layer that holds the record: its children, their children, and so on, each at its
   head and read once. It ends when each name is listed somewhere, also by a repository that cannot be read itself. When a name is not found and
@@ -688,6 +688,23 @@ as its `parent`.
 - **The hosts of a walk** are the layer's own, those of the repositories that it lists itself, and those under `hosts:` in its own
   `hierarchy.yaml`. What a repository further down lists on another host is not asked for, and the message holds the line to add. The `hosts:` of
   another layer opens nothing for this walk. A port is part of the host; the usual one, 443 for `https` and 22 for `ssh`, is left out in `hosts:`.
+  In a check with `--children` the checked repository opens the hosts for the walks of the layers below it too.
+- **The tree below** (`Options.Children`, `--children`). The checked repository and then every repository below it, at every depth, each read once at its
+  head and checked against each chain by which it is found. Without the address of the checked repository the check stops. `Result.Below` holds those that
+  could be read, without their files. A problem is given once, for the repository whose file holds it:
+  - the repository names no parent, or another one than the layer that lists it;
+  - all that a check of its own files finds, where an exception that has expired is a warning;
+  - it is listed by two layers, a layer lists itself or one above it, or it is on a host that is not open, and then it is not in `Result.Below`;
+  - a scope names a name that two repositories below the holder have.
+- **What cannot be checked** below is an error beside the result, one line for each repository, and the others are checked. The limits of a walk hold,
+  with three more: 1,000 chains, 100 repositories in one chain, and 64 MiB of data and rules. Of a repository below, the check keeps these, not the
+  text. Beside a chain that is too long the others are checked. One layer is read for 2 minutes at most, above the checked repository too.
+- **The pins.** Each submodule that is a child of the checked repository is also checked at the commit that the index holds, when it is not that of
+  its head. Such a problem or error ends in `(at <commit>, which <layer> pins)`; what the head has too is given once, without it. What a pinned commit
+  lists is not followed. A commit in the index with no entry in `.gitmodules` is no submodule, and is not checked. A submodule with no commit in the
+  index is a problem. The index is that of `GIT_INDEX_FILE` in the hook of a commit; where that one may belong to another repository, the commits of
+  the own index are checked too.
+- **A hook of an umbrella** that runs the check on the folder of a submodule MUST unset `GIT_INDEX_FILE` first. The variable names the umbrella's index.
 - **Code owners.** A repository with a parent gets a warning when no owner stands behind `.ygg/guardrails/hierarchy.yaml`. The check reads the first
   of `.github/CODEOWNERS`, `CODEOWNERS` and `docs/CODEOWNERS`, as GitHub does, and the last line there that covers the file counts. What the check
   cannot tell gives the warning too: a link or a submodule in one of these places or at its folder, a folder that cannot be opened, a file that is

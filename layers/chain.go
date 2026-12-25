@@ -25,17 +25,18 @@ var ownerAndName = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
 // Options says what Resolve checks. A flag is nil when it was not given: an empty value is a wrong one, so that a hook
 // with --parent and nothing after it does not lose its lock without a word.
 type Options struct {
-	Dir    string  // any folder of the repository; "" is the current one
-	Repo   *string // the <owner>/<repository> that is checked
-	Parent *string // the one that must be its parent
-	Source Source  // nil is git
-	Now    time.Time
-	Flags  Flags // the zero value is that of the command layers
+	Dir      string  // any folder of the repository; "" is the current one
+	Repo     *string // the <owner>/<repository> that is checked
+	Parent   *string // the one that must be its parent
+	Source   Source  // nil is git
+	Now      time.Time
+	Children bool  // check every repository below too, and the commits of the index
+	Flags    Flags // the zero value is that of the command layers
 }
 
 // Flags are the names by which the messages call the options. A program that has no such option as Repo leaves it
 // empty, and the messages do not ask for it.
-type Flags struct{ Repo, Parent string }
+type Flags struct{ Repo, Parent, Children string }
 
 // give is the request for the name of the repository, before what else would help.
 func (f Flags) give(or string) string {
@@ -47,6 +48,7 @@ func (f Flags) give(or string) string {
 
 // Result is a chain that was read, and what the check found in it.
 type Result struct {
+	Below    []Level // with Children, the repositories below that could be read, each after the one that lists it
 	Chain    []Level // the last one is the working tree
 	Rules    []Rule  // in the order of the chain
 	Data     Merged
@@ -61,7 +63,7 @@ func Resolve(ctx context.Context, o Options) (*Result, error) {
 }
 
 func newResolver(o Options) *resolver {
-	c := &resolver{git: newGitSource(), source: o.Source, walkLimit: 10 * time.Minute, known: map[string]*node{}}
+	c := &resolver{git: newGitSource(), source: o.Source, walkLimit: 10 * time.Minute, mostKept: 64 << 20, known: map[string]*node{}, asked: map[string]answer{}}
 	if c.source == nil {
 		c.source = c.git
 	}
@@ -86,6 +88,13 @@ type resolver struct {
 
 	walkLimit time.Duration // of all the walks of one check together
 	walkEnd   time.Time     // is set by the first one
+
+	checked  int                 // the place in a chain of the repository that is checked
+	below    bool                // the tree below it is checked too
+	pins     map[string][]string // the commits of each of its submodules, by the path
+	kept     int                 // the bytes of the files that are kept of the tree below
+	mostKept int                 // the limit of that
+	asked    map[string]answer   // of lookBelow
 }
 
 // resolve is Resolve, with the error of a scope beside any other.
@@ -93,7 +102,7 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	var unknown error // why the address of the repository is not known
 	flags := o.Flags
 	if flags == (Flags{}) {
-		flags = Flags{Repo: "--repo", Parent: "--parent"}
+		flags = Flags{Repo: "--repo", Parent: "--parent", Children: "--children"}
 	}
 	var repo, wanted schema.Address
 	if o.Repo != nil {
@@ -136,6 +145,9 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 			return nil, nil, err
 		}
 	}
+	if o.Children && unknown != nil {
+		return nil, nil, fmt.Errorf("%s: %w", cmp.Or(flags.Children, "the repositories below"), unknown)
+	}
 	if hierarchy.Parent != nil && unknown != nil {
 		return nil, nil, unknown
 	}
@@ -150,23 +162,36 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	}
 	nameApart(chain)
 
-	r = &Result{Chain: chain}
-	nodes := make([]*node, len(chain))
-	var bad []Problem
+	line := make([]*node, len(chain))
 	for n, level := range chain {
-		nodes[n] = &node{level: level, hierarchy: hierarchies[n]}
-		if nodes[n].children, nodes[n].bad, err = c.children(ctx, level, hierarchies[n]); err != nil {
+		line[n] = &node{level: level, hierarchy: hierarchies[n]}
+		if line[n].children, line[n].bad, err = c.children(ctx, level, hierarchies[n]); err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", level.Name, err)
 		}
-		nodes[n].findHoles()
-		bad = append(bad, nodes[n].bad...)
+		line[n].findHoles()
 		if k := key(level.Addr); k != "" {
-			c.known[k] = nodes[n]
+			c.known[k] = line[n]
 		}
 	}
-	checked := len(chain) - 1
+	checked := len(line) - 1
+	c.checked, c.below = checked, o.Children
+	now := o.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	var tree []*node
+	var closed []closedChild
+	all := &report{said: map[Problem]bool{}, doubted: map[string]bool{}}
+	if o.Children {
+		if err := c.readPins(ctx, top, line[checked]); err != nil {
+			return nil, nil, err
+		}
+		tree, closed = c.readBelow(ctx, line, all)
+	}
+
+	name := line[checked].level.Name
 	say := func(format string, args ...any) {
-		r.Problems = append(r.Problems, Problem{Level: chain[checked].Name, Where: schema.HierarchyFile, Message: fmt.Sprintf(format, args...)})
+		all.add(Problem{Level: name, Where: schema.HierarchyFile, Message: fmt.Sprintf(format, args...)})
 	}
 	if o.Parent != nil && (hierarchy.Parent == nil || !same(*hierarchy.Parent, wanted)) {
 		found := "none"
@@ -175,34 +200,70 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 		}
 		say("the parent is %s, and %s wants %s", found, flags.Parent, wanted)
 	}
-	if checked > 0 && !lists(nodes[checked-1].children, chain[checked].Addr) {
-		upper := chain[checked-1].Name
+	if checked > 0 && !lists(line[checked-1].children, line[checked].level.Addr) {
+		upper := line[checked-1].level.Name
 		say(`names %s as its parent, and %s does not list %s: add the line "- %s" to children: in %s of %s, or add it there as a submodule`,
-			upper, upper, chain[checked].Name, asChild(chain[checked].Addr), schema.HierarchyFile, upper)
+			upper, upper, name, asChild(line[checked].level.Addr), schema.HierarchyFile, upper)
 	}
 	if hierarchy.Parent != nil {
-		found, err := c.checkOwners(ctx, top, chain[checked].Name)
+		found, err := c.checkOwners(ctx, top, name)
 		if err != nil {
 			return nil, nil, err
 		}
-		r.Problems = append(r.Problems, found...)
+		all.add(found...)
 	}
-	r.Problems = append(append(r.Problems, checkOdd(chain)...), bad...)
+	found := c.check(ctx, line, now)
+	all.addAll(found)
+	r = &Result{Chain: levelsOf(line), Rules: found.rules, Data: found.data}
+	if o.Children {
+		r.Below = shown(c.checkBelow(ctx, line, tree, closed, now, all))
+	}
+	r.Problems = all.problems
+	return r, all.err(), nil
+}
+
+// findings are what the check of one chain gives.
+type findings struct {
+	problems []Problem
+	unsure   []string // what could not be checked
+	rules    []Rule   // in the order of the chain
+	data     Merged
+}
+
+// check checks the files of a chain from the top down. What stands after the checked repository is there because that one
+// checks the tree below it.
+func (c *resolver) check(ctx context.Context, line []*node, now time.Time) findings {
+	chain := levelsOf(line)
+	var f findings
+	f.problems = checkOdd(chain)
+	for _, n := range line {
+		for _, p := range n.bad {
+			p.Level = n.level.Name
+			f.problems = append(f.problems, p)
+		}
+	}
 	byID, found := checkRules(chain)
-	r.Problems = append(r.Problems, found...)
+	f.problems = append(f.problems, found...)
 	for _, rule := range byID {
-		r.Rules = append(r.Rules, rule)
+		f.rules = append(f.rules, rule)
 	}
-	slices.SortFunc(r.Rules, func(a, b Rule) int { return a.order - b.order })
-	r.Data, found = checkData(chain)
-	r.Problems = append(r.Problems, found...)
-	now := o.Now
-	if now.IsZero() {
-		now = time.Now()
+	slices.SortFunc(f.rules, func(a, b Rule) int { return a.order - b.order })
+	f.data, found = checkData(chain)
+	f.problems = append(f.problems, found...)
+	found, unsure := checkExceptions(chain, byID, c.checked, c.lookBelow(ctx, line), now)
+	f.problems = append(f.problems, found...)
+	if unsure != nil {
+		f.unsure = strings.Split(unsure.Error(), "\n")
 	}
-	found, unsure = checkExceptions(chain, byID, checked, c.lookBelow(ctx, nodes), now)
-	r.Problems = append(r.Problems, found...)
-	return r, unsure, nil
+	return f
+}
+
+func levelsOf(nodes []*node) []Level {
+	var levels []Level
+	for _, n := range nodes {
+		levels = append(levels, n.level)
+	}
+	return levels
 }
 
 // onServer reads <owner>/<repository>, the value of a flag or a variable, as an address on a server.
