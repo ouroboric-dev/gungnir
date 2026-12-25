@@ -504,6 +504,34 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   longer a field of the role.
 - `workspace` (a name such as `example-studio`: `^[a-z][a-z0-9-]{0,31}$`, never `a` or `api`; `ValidWorkspace` holds the rule) names the workspace of the run dashboard; unset means none, and the factory check refuses any other value.
 
+## Layers
+
+A repository's place in the tree of layers (change layers-resolve-show-check). A layer is a repository that another names
+as its `parent`.
+
+- `.ygg/guardrails/hierarchy.yaml` (`schema.HierarchyFile`, `Hierarchy`, `hierarchy.schema.json`) holds `version: 1`. It MAY
+  hold `parent`, one address; `children`, a list of addresses; `joining`, a list of `repository` and `until`, a day; and
+  `hosts`, a list of host names, each with a port or without, and with no pattern. An address in `children` and a name in
+  `hosts` is there once. A file with no `parent` is that of the top of a tree. Any other key is refused, with the file and
+  the key in the message.
+- `LoadHierarchy` reads the file of a working tree. A missing file wraps `fs.ErrNotExist`. A link at `.ygg`, at
+  `.ygg/guardrails` or at the file, and a folder or another file that is not a regular one there, is refused, and never
+  counts as a missing file.
+- An address (`Address`, `ParseAddress`) is `https://<host>/<path>` or `ssh://[<user>@]<host>/<path>`. It is refused when it
+  has another form, a password, a user name with `https`, a query, a fragment, an empty path, an empty segment, a `.` or a
+  `..` segment (also written as `%2e`), white space or a control character. Host and user hold only letters, digits, `.`, `-`
+  and `_`, neither starts with `-`, and a host MAY end in a port. No message repeats an address.
+- `ParseRemote` reads an address of `.gitmodules` or of a remote. It MAY also have the form `git@<host>:<path>`, which is
+  kept as `ssh://git@<host>/<path>`, and a relative one is resolved against the address of the repository that holds it.
+- `Address.Same` says that two addresses name one repository: host and path agree. The scheme, the user, and a `.git` or a
+  `/` at the end do not count, nor does the case of the host, and on `github.com` that of the path. A port counts.
+- Strict YAML (`DecodeStrictYAML`): the file is refused when it is not UTF-8, does not parse, is larger than 1 MiB, or holds
+  a second document, a key twice, a key that is no string, a tag of any kind, an anchor, an alias, a merge key `<<` or a
+  number that is not finite. The message names the file, and the line where there is one. `DecodeLintConfig` is the same for
+  `.pre-commit-config.yaml`, but it resolves aliases. It refuses an alias inside its own anchor, and a file with more than
+  10,000 values or more than 1 MiB of text once its aliases are resolved. `factory.yaml` and the other files are not read
+  as strict YAML.
+
 ## Depends on
 
 - Nothing.
