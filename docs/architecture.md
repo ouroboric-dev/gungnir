@@ -610,11 +610,15 @@ as its `parent`.
   more than what is added. While a fetch runs, git shows the whole address that an `insteadOf` gives, its password too, in the arguments
   of its own https program, which every user of the machine may read.
 - A host must take git's protocol 2, or give a file by its ID in an older one. An ssh server that drops `GIT_PROTOCOL`, or a shared
-  connection that was opened without it, may lead to an error of the host.
+  connection that was opened without it, may lead to a message that says so.
+- An `insteadOf` that leads to `https::` or `ssh::` is refused. git takes such a word for the name of the program that fetches, and hands it
+  the rest unseen.
 - No git command of the package runs a hook, from a folder or from a setting, or `core.fsmonitor`, and those on what was fetched, and on the repository that is checked, read
   no setting of the operator. They may read a checked repository that belongs to another user. None gets the variables that tie git
   to a repository, but `GIT_INDEX_FILE` for the one call that reads the index, nor `CLAUDE_CODE_OAUTH_TOKEN`, `OPENROUTER_API_KEY` and
-  `YGG_TRACKER_TOKEN`. It gets every other variable. No message holds a password that stands in an address, or the error that a host sends.
+  `YGG_TRACKER_TOKEN`. It gets every other variable. No message holds a password that stands in an address.
+- **When a fetch fails,** the message is one of a few sentences of the check, or says to run `git ls-remote` with the address. No word of a host
+  is repeated: it stands in many of git's own lines, and a host over ssh can write any line it likes. The sentences are in `knownFailures`.
 - Rules: a heading `## <ID> (MUST|SHOULD|MAY) <title>` in `standards/**/*.md`, outside fenced blocks, is a rule. An ID is there
   once in the chain, and a prefix belongs to the highest layer that uses it. A `Tightens:` line, the first line with text
   under the heading, names rules of a layer above, with no stronger word than the rule's own, or `none`.

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +30,8 @@ type Source interface {
 }
 
 const (
+	wide = "its object names are SHA-256, and only a repository with SHA-1 names is read"
+
 	mostFiles    = 1000     // that the check reads
 	mostBytes    = 10 << 20 // of one fetch, of a list of names, and of the files together
 	longestPath  = 4096     // bytes; more is no path on Linux
@@ -50,12 +51,10 @@ type gitSource struct {
 func newGitSource() *gitSource { return &gitSource{timeout: commandLimit, blocks: mostBytes / 512} }
 
 var (
-	commitID   = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	wideID     = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	redirected = regexp.MustCompile(`The requested URL returned error: 30[0-9]`)
-	userInfo   = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s'"]*@`)
-
-	errWide = errors.New("its object names are SHA-256, and only a repository with SHA-1 names is read")
+	commitID     = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	wideID       = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	namesProgram = regexp.MustCompile(`(?i)^(https|ssh)::`)
+	userInfo     = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s'"]*@`)
 )
 
 // layerFetch is the fetch of one layer.
@@ -63,8 +62,7 @@ type layerFetch struct {
 	*gitSource
 	dir     string // the folder of the fetch; the repository is git/ in it
 	address schema.Address
-	ssh     string   // GIT_SSH_COMMAND for the fetch, or "" to leave it to git
-	secrets []string // what no message may hold
+	ssh     string // GIT_SSH_COMMAND for the fetch, or "" to leave it to git
 }
 
 func (s *gitSource) Read(ctx context.Context, a schema.Address, commit string) (level Level, err error) {
@@ -91,30 +89,23 @@ func (s *gitSource) Read(ctx context.Context, a schema.Address, commit string) (
 }
 
 // read is Read in a folder that stays.
-func (s *gitSource) read(ctx context.Context, dir string, a schema.Address, commit string) (_ Level, err error) {
+func (s *gitSource) read(ctx context.Context, dir string, a schema.Address, commit string) (Level, error) {
 	level := Level{Name: a.Name(), Addr: a, Files: Files{}}
 	what := commit
 	switch {
 	case commit == "":
 		what = "HEAD"
 	case wideID.MatchString(commit):
-		return level, errWide
+		return level, errors.New(wide)
 	case !commitID.MatchString(commit):
 		return level, fmt.Errorf("%q is not the ID of a commit", commit)
 	}
 	f := &layerFetch{gitSource: s, dir: dir, address: a}
-	defer func() {
-		if err != nil {
-			if text := f.clean(err.Error()); text != err.Error() {
-				err = errors.New(text)
-			}
-		}
-	}()
 	if _, err := f.local(ctx, "", "init", "-q", "--bare", "--template=", "--object-format=sha1"); err != nil {
 		return level, err
 	}
 	if err := f.prepare(ctx); err != nil {
-		return level, err
+		return level, errors.New(userInfo.ReplaceAllString(err.Error(), "$1")) // it may repeat a setting
 	}
 	if err := f.fetch(ctx, what); err != nil {
 		return level, err
@@ -328,18 +319,13 @@ func (f *layerFetch) prepare(ctx context.Context) error {
 		return err
 	}
 	to := strings.TrimSuffix(string(out), "\n")
+	if namesProgram.MatchString(to) {
+		return errors.New("git's settings turn this address into one that starts with https:: or ssh::, which the check does not take. Write it there without that word")
+	}
 	if rewritten && choosesTheHost(f.address.String(), rewrite, to) {
 		return fmt.Errorf("git's setting insteadOf = %q lets this address choose the host that a user or a password goes to. Write it for one host, and end both sides with a /", rewrite)
 	}
 	scheme, rest, _ := strings.Cut(to, "://")
-	if i := strings.LastIndex(rest, "@"); i >= 0 {
-		if _, password, ok := strings.Cut(rest[:i], ":"); ok {
-			f.secrets = append(f.secrets, password)
-			if plain, err := url.PathUnescape(password); err == nil {
-				f.secrets = append(f.secrets, plain)
-			}
-		}
-	}
 
 	var config strings.Builder
 	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
@@ -357,7 +343,8 @@ func (f *layerFetch) prepare(ctx context.Context) error {
 			user, _, _ = strings.Cut(host[:i], ":")
 			user, host = user+"@", host[i+1:]
 		}
-		if _, port, _ := strings.Cut(host, ":"); strings.Trim(port, "0123456789") == "" { // else no host, but a password with a / in it
+		_, port, _ := strings.Cut(host[strings.LastIndex(host, "]")+1:], ":") // an IPv6 host stands in brackets
+		if strings.Trim(port, "0123456789") == "" {                           // else no host, but a password with a / in it
 			fmt.Fprintf(&config, "[http \"%s\"]\n\tfollowRedirects = false\n\tpostBuffer = 1m\n", quote.Replace("https://"+strings.TrimPrefix(user, "@")+host+"/"+path))
 		}
 	}
@@ -399,13 +386,13 @@ func appendTo(path, text string) error {
 	return errors.Join(err, file.Close())
 }
 
-// sshCommand is the operator's ssh, chosen as git chooses it, with the options that keep it from asking and from lending the agent. It is "" for
-// a program that is not OpenSSH, which has no such options.
+// sshCommand is the operator's ssh, chosen as git chooses it, with the options that keep it from asking and from lending
+// the agent. It is "" for a program that is not OpenSSH, which has no such options.
 func sshCommand(command, path, variant string) string {
 	program := firstWord(command)
 	if command == "" {
 		program = cmp.Or(path, "ssh")
-		command = "'" + strings.ReplaceAll(program, "'", `'\''`) + "'"
+		command = inShell(program)
 	}
 	if variant == "" || variant == "auto" {
 		variant = strings.TrimSuffix(strings.ToLower(filepath.Base(program)), ".exe")
@@ -445,17 +432,6 @@ func firstWord(command string) string {
 	return word.String()
 }
 
-// clean takes the user and the password of each address out of a message.
-func (f *layerFetch) clean(text string) string {
-	text = userInfo.ReplaceAllString(text, "$1")
-	for _, secret := range f.secrets {
-		if secret != "" {
-			text = strings.ReplaceAll(text, secret, "***")
-		}
-	}
-	return text
-}
-
 // fetch fetches a commit without its files, or files by their IDs.
 func (f *layerFetch) fetch(ctx context.Context, what ...string) error {
 	c := call{dir: f.dir, gitDir: f.gitDir(), operator: true, words: filepath.Join(f.dir, "words")}
@@ -484,13 +460,56 @@ func (f *layerFetch) fetch(ctx context.Context, what ...string) error {
 		return errors.New("a fetch of more than 10 MiB")
 	case err == nil:
 		return walked
-	case redirected.MatchString(err.Error()):
-		return errors.New("the host redirects this address, and no redirect is followed. Write the address it leads to; often it is this one with .git at the end")
-	case strings.Contains(err.Error(), "mismatched algorithms"):
-		return errWide
+	}
+	if e := (*gitError)(nil); errors.As(err, &e) {
+		return fetchFailure(f.address, e.said)
 	}
 	return err
 }
+
+// reached is how git starts a line on a request that failed.
+const reached = `^fatal: unable to access '.*': `
+
+// knownFailures are the ways of a fetch to fail that are told in words of the check. No text of git's lines is repeated
+// but numbers, since a host's own words stand in many of them, and a host over ssh can write any line it likes. The first
+// form that is found counts.
+var knownFailures = []struct {
+	form *regexp.Regexp
+	say  string
+}{
+	{regexp.MustCompile(`(?m)The requested URL returned error: 30[0-9]$`), "the host redirects this address, and no redirect is followed. Write the address it leads to; often it is this one with .git at the end"},
+	{regexp.MustCompile(`(?m)^fatal: mismatched algorithms: `), wide},
+	{regexp.MustCompile(`(?m)^(?:fatal|error): (attempting to allocate [0-9]{1,20} over limit [0-9]{1,20})$`), "git needs more memory: $1"},
+	{regexp.MustCompile(`(?m)^fatal: transport '.*' not allowed$`), "git's settings lead this address to a transport that is not https or ssh"},
+	{regexp.MustCompile(`(?m)^fatal: Authentication failed for `), "the host does not take the user or the password that git's settings give"},
+	{regexp.MustCompile(`(?m)^fatal: (?:could not read (?:Username|Password) for |unable to get password from user$)`), "the host wants a user and a password, and git's settings give none"},
+	{regexp.MustCompile(`(?m)^fatal: repository '.*' not found$`), "the host has no such repository, or does not show it"},
+	{regexp.MustCompile(`(?m)The requested URL returned error: ([1-5][0-9]{2})$`), "the host answered with the HTTP status $1"},
+	{regexp.MustCompile(`(?m)` + reached + `.*(?:certificate|SSL peer)`), "the certificate of the host is not trusted"},
+	{regexp.MustCompile(`(?m)(?:` + reached + `|^ssh: )Could not resolve `), "the name of the host is not known"},
+	{regexp.MustCompile(`(?m)(?:` + reached + `|^ssh: connect to host ).*(?:timed out|Timeout was reached)`), "the host did not answer in time"},
+	{regexp.MustCompile(`(?m)(?:` + reached + `Failed to connect to |^ssh: connect to host )`), "no connection to the host"},
+	{regexp.MustCompile(`(?m)^Host key verification failed\.`), "the ssh key of the host is not known here, or it is another one than before"},
+	{regexp.MustCompile(`(?m)^[^ ]*: Permission denied \(`), "the host does not take the ssh key or the user"},
+	{regexp.MustCompile(`(?m)^error: cannot run .*: No such file or directory$`), "git cannot start the ssh program"},
+	{regexp.MustCompile(`(?m)^git: 'remote-https' is not a git command`), "the git of this machine has no https"},
+	{regexp.MustCompile(`(?m)^error: Server does not allow request for unadvertised object `), "the host does not give a file by its ID. It has to take git's protocol 2, and an ssh server the variable GIT_PROTOCOL"},
+	{regexp.MustCompile(`(?m)^fatal: couldn't find remote ref HEAD$`), "the repository has no commit at its HEAD"},
+	{regexp.MustCompile(`(?m)^fatal: fsck error in packed object$|^error: object [0-9a-f]{40}: `), "git's setting fsckObjects refuses an object of this repository"},
+}
+
+// fetchFailure tells why a fetch failed, from what git and its programs said on their standard error.
+func fetchFailure(a schema.Address, said string) error {
+	for _, known := range knownFailures {
+		if found := known.form.FindStringSubmatchIndex(said); found != nil {
+			return errors.New(string(known.form.ExpandString(nil, known.say, said, found)))
+		}
+	}
+	return fmt.Errorf("the fetch failed. To see what the host says, run: git ls-remote %s", inShell(a.String()))
+}
+
+// inShell writes a text as one word for a shell.
+func inShell(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
 
 // index lists the index of the repository whose top is at the folder, as ls-files -s -z does, for the paths or for all. It
 // is the one call that keeps GIT_INDEX_FILE: a hook has the index of the commit in the making there.
@@ -651,7 +670,7 @@ func (s *gitSource) run(ctx context.Context, c call, env []string, args ...strin
 				words.Close()
 			}
 		}
-		return nil, &gitError{command: commandOf(args), line: failure(said.String(), err), err: err}
+		return nil, &gitError{command: commandOf(args), line: failure(said.String(), err), said: said.String(), err: err}
 	}
 	return out.text.Bytes(), nil
 }
@@ -659,6 +678,7 @@ func (s *gitSource) run(ctx context.Context, c call, env []string, args ...strin
 // gitError is a git command that failed.
 type gitError struct {
 	command, line string
+	said          string // all of its standard error, up to 64 KiB
 	err           error
 }
 
@@ -697,25 +717,18 @@ func (c *capped) Write(b []byte) (int, error) {
 }
 
 // failure is the line that says what failed: git's own, else the last one, such as that of sh when there is no git, else
-// err. A line that the host sent starts with "remote: ".
+// err. It is for a call that reaches no host.
 func failure(words string, err error) string {
 	lines := strings.Split(strings.TrimSpace(words), "\n")
-	// What the host says is not repeated: it may hold line ends, and pass for words of git.
-	if slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "fatal: remote error: ") }) {
-		return "the host answered with an error"
-	}
-	lines = slices.DeleteFunc(lines, func(line string) bool { return strings.HasPrefix(line, "remote: ") })
-	// The first is what a git that checks each object says, before a line with "fatal: " that names none.
-	for _, start := range []string{"error: object ", "fatal: ", "error: "} {
+	for _, start := range []string{"fatal: ", "error: "} {
 		for _, line := range lines {
-			if strings.HasPrefix(line, start) {
-				_, line, _ = strings.Cut(line, ": ")
+			if line, ok := strings.CutPrefix(line, start); ok {
 				return line
 			}
 		}
 	}
-	if len(lines) > 0 && lines[len(lines)-1] != "" {
-		return lines[len(lines)-1]
+	if last := lines[len(lines)-1]; last != "" {
+		return last
 	}
 	return err.Error()
 }

@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -82,8 +83,8 @@ func TestTransports(t *testing.T) {
 	set(t, "url."+h.root+"/.insteadOf", "https://path.example/")
 	set(t, "url."+plain.URL+"/.insteadOf", "https://http.example/")
 	set(t, "url."+h.URL+"/.insteadOf", "https://https.example/")
-	for name, want := range map[string]string{"ext": "'ext' not allowed", "file": "'file' not allowed", "path": "'file' not allowed", "http": "'http' not allowed"} {
-		refused(t, newGitSource(), parse(t, "https://"+name+".example/org/top.git"), "", want)
+	for _, name := range []string{"ext", "file", "path", "http"} {
+		refused(t, newGitSource(), parse(t, "https://"+name+".example/org/top.git"), "", "git's settings lead this address to a transport that is not https or ssh")
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("a program ran")
@@ -156,8 +157,7 @@ func TestNobodyIsAsked(t *testing.T) {
 	unread := func(t *testing.T) {
 		t.Helper()
 		_, err := newGitSource().Read(t.Context(), a, "")
-		// The second is what a git says that knows credential.interactive.
-		if err == nil || !strings.Contains(err.Error(), "terminal prompts disabled") && !strings.Contains(err.Error(), "unable to get password from user") {
+		if err == nil || !strings.HasSuffix(err.Error(), ": the host wants a user and a password, and git's settings give none") {
 			t.Errorf("error %v", err)
 		}
 	}
@@ -513,7 +513,7 @@ func TestNoPasswordInAMessage(t *testing.T) {
 	h.commit(t, "top", layer("a: 1\n"))
 	host := strings.TrimPrefix(h.URL, "https://")
 	for name, address := range map[string]string{
-		"both": "https://me:hunter%40two@" + host, "token": "https://hunter-token@" + host, "twice": "https://me:hunter@two@" + host,
+		"both": "https://me:hunter%40two@" + host, "token": "https://hunter-token@" + host, "twice": "https://me:hunter@two@" + host, "helper": "https::https://me:hunter@" + host,
 		"slash": "https://127.0.0.1:hunter/two@" + host, "nowhere": "https://me:hunter@127.0.0.1:1", "ftp": "ftp://me:hunter@" + host,
 	} {
 		set(t, "url."+address+"/.insteadOf", "https://"+name+".example/")
@@ -527,13 +527,12 @@ func TestNoPasswordInAMessage(t *testing.T) {
 			t.Errorf("error %q", err)
 		}
 	}
-	for _, name := range []string{"both", "token", "twice", "slash", "nowhere", "ftp"} {
+	for _, name := range []string{"both", "token", "twice", "slash", "nowhere", "ftp", "helper"} {
 		check(name, "gone.git")
 	}
-	// A user name of ssh is no secret, and a common word: the message stays as it is.
 	set(t, "url.ssh://git@none.invalid/.insteadOf", "https://ssh.example/")
 	t.Setenv("GIT_SSH_COMMAND", "exit 1; :")
-	refused(t, newGitSource(), parse(t, "https://ssh.example/org/top.git"), "", "git fetch: Could not read from remote repository.")
+	refused(t, newGitSource(), parse(t, "https://ssh.example/org/top.git"), "", "https://ssh.example/org/top.git: the fetch failed")
 	h.front.Store(front(wantsPassword))
 	for _, name := range []string{"both", "token", "twice"} {
 		check(name, "top.git")
@@ -574,7 +573,7 @@ func TestVariablesOfTheCaller(t *testing.T) {
 	if l := readAt(t, h.address(t, "top"), ""); len(l.Files) != 5 {
 		t.Errorf("files %q", sortedKeys(l.Files))
 	}
-	refused(t, newGitSource(), h.address(t, "gone"), "", "git fetch: repository 'https://")
+	refused(t, newGitSource(), h.address(t, "gone"), "", "the host has no such repository, or does not show it")
 	for path, want := range map[string]int{"ours": 1, "OURS": 0, "our*": 0, ":(top)ours": 0} {
 		if out, err := newGitSource().index(t.Context(), checked, path); err != nil || strings.Count(string(out), "\x00") != want {
 			t.Errorf("%s: %q, %v", path, out, err)
@@ -591,7 +590,7 @@ func TestAFetchThatChecksObjects(t *testing.T) {
 	if l := readAt(t, h.address(t, "top"), ""); len(l.Files) != 5 {
 		t.Errorf("files %q", sortedKeys(l.Files))
 	}
-	refused(t, newGitSource(), h.address(t, "link"), "", "gitmodulesSymlink: .gitmodules is a symbolic link")
+	refused(t, newGitSource(), h.address(t, "link"), "", "git's setting fsckObjects refuses an object of this repository")
 }
 
 func TestAPostBufferForTheHost(t *testing.T) {
@@ -821,6 +820,187 @@ func TestWhoChoosesTheHost(t *testing.T) {
 	} {
 		if got := choosesTheHost(c.address, c.value, c.base+strings.TrimPrefix(c.address, c.value)); got != c.want {
 			t.Errorf("%+v: %t", c, got)
+		}
+	}
+}
+
+// git reads https:: before an address as the name of the program that fetches it, and takes the rest as it stands.
+func TestARewriteThatNamesAProgram(t *testing.T) {
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	host := strings.TrimPrefix(h.URL, "https://")
+	var asked atomic.Bool
+	h.front.Store(front(func(http.ResponseWriter, *http.Request) bool { asked.Store(true); return false }))
+	config := left(t, os.Getenv("GIT_CONFIG_GLOBAL"))
+	for _, r := range [][3]string{
+		{"url.https::https://x:TOK@.insteadOf", "https://", h.URL + "/org/top.git"},
+		{"url.https::https://x:TOK@" + host + "/.insteadOf", "https://h.example/", "https://h.example/org/top.git"},
+		{"url.HTTPS::https://" + host + "/.insteadOf", "https://h.example/", "https://h.example/org/top.git"},
+		{"url.ssh::ssh://" + host + "/.insteadOf", "https://h.example/", "https://h.example/org/top.git"},
+		{"url.https::.insteadOf", "", h.URL + "/org/top.git"},
+		{"remote." + h.URL + "/org/top.git.url", "https::" + h.URL + "/org/top.git", h.URL + "/org/top.git"},
+	} {
+		own := t.TempDir()
+		write(t, own, "config", config)
+		t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(own, "config"))
+		set(t, r[0], r[1])
+		refused(t, newGitSource(), parse(t, r[2]), "", "git's settings turn this address into one that starts with https:: or ssh::, which the check does not take. Write it there without that word")
+	}
+	if asked.Load() {
+		t.Error("the host was asked")
+	}
+}
+
+func TestNoRedirectOnIPv6(t *testing.T) {
+	listener, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 here")
+	}
+	other := serve(t)
+	var asked atomic.Bool
+	other.front.Store(front(func(http.ResponseWriter, *http.Request) bool { asked.Store(true); return false }))
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	var moved atomic.Bool
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if moved.Load() {
+			w.Header().Set("Location", other.URL+r.URL.String())
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+		h.Config.Handler.ServeHTTP(w, r)
+	}))
+	server.Listener.Close()
+	server.Listener = listener
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	host := listener.Addr().String()
+	config := left(t, os.Getenv("GIT_CONFIG_GLOBAL")) + "[http]\n\tsslVerify = false\n[url \"https://me:PW@" + host + "/\"]\n\tinsteadOf = https://six.example/\n"
+	a := parse(t, "https://six.example/org/top.git")
+	for _, key := range []string{"https://" + host, "https://me@" + host, "https://" + host + "/org/top.git", "https://me@" + host + "/org/top.git"} {
+		own := t.TempDir()
+		write(t, own, "config", config)
+		t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(own, "config"))
+		set(t, "http."+key+".followRedirects", "true")
+		moved.Store(false)
+		readAt(t, a, "")
+		moved.Store(true)
+		refused(t, newGitSource(), a, "", "the host redirects this address")
+	}
+	if asked.Load() {
+		t.Error("the second host was asked")
+	}
+}
+
+const failed = "the fetch failed. To see what the host says, run: git ls-remote '%s'"
+
+// No word of a host reaches a message, whether it comes in git's own line or, over ssh, on the standard error.
+func TestNoWordOfAHostInAMessage(t *testing.T) {
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	a := h.address(t, "top")
+	line := func(text string) string { return fmt.Sprintf("%04x%s", len(text)+4, text) }
+	const service = "001e# service=git-upload-pack\n0000"
+	for name, body := range map[string]string{
+		"an error":           service + line("ERR EVIL\nfatal: EVIL\n::error::EVIL"),
+		"a length":           service + "EVIL",
+		"a line":             service + line("version 2\n") + line("EVIL"),
+		"a format":           service + line("version 2\n") + line("ls-refs\n") + line("fetch=shallow filter\n") + line("object-format=EVIL\n") + "0000",
+		"an older protocol":  service + line("EVIL\n") + "0000",
+		"no protocol at all": "EVIL",
+	} {
+		h.front.Store(front(func(w http.ResponseWriter, _ *http.Request) bool {
+			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+			fmt.Fprint(w, body)
+			return true
+		}))
+		if _, err := newGitSource().Read(t.Context(), a, ""); err == nil || err.Error() != a.String()+": "+fmt.Sprintf(failed, a) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A good start, and then other words in the place of the names or of the files.
+	for _, command := range []string{"command=ls-refs", "command=fetch"} {
+		h.front.Store(front(func(w http.ResponseWriter, r *http.Request) bool {
+			body, err := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			if err != nil || !bytes.Contains(body, []byte(command)) {
+				return false
+			}
+			w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
+			fmt.Fprint(w, line("EVIL words\n")+"0000")
+			return true
+		}))
+		if _, err := newGitSource().Read(t.Context(), a, ""); err == nil || err.Error() != a.String()+": "+fmt.Sprintf(failed, a) {
+			t.Errorf("%s: %v", command, err)
+		}
+	}
+
+	over := parse(t, "ssh://git@h.example/it's/$(x)/top.git")
+	for _, says := range []string{"EVIL sentence", "fatal: EVIL", "remote: EVIL", "error: object 1: EVIL"} {
+		t.Setenv("GIT_SSH_COMMAND", program(t, filepath.Join(t.TempDir(), "ssh"), "echo '"+says+"' >&2; exit 1\n"))
+		if _, err := newGitSource().Read(t.Context(), over, ""); err == nil || err.Error() != over.String()+`: the fetch failed. To see what the host says, run: git ls-remote 'ssh://git@h.example/it'\''s/$(x)/top.git'` {
+			t.Errorf("%s: %v", says, err)
+		}
+	}
+	// It may choose one of the check's own sentences, and add nothing to it.
+	t.Setenv("GIT_SSH_COMMAND", program(t, filepath.Join(t.TempDir(), "ssh"), "echo \"fatal: unable to access 'EVIL': Could not resolve host: EVIL\" >&2; exit 1\n"))
+	if _, err := newGitSource().Read(t.Context(), over, ""); err == nil || err.Error() != over.String()+": the name of the host is not known" {
+		t.Errorf("error %v", err)
+	}
+}
+
+func TestWhatAFailedFetchSays(t *testing.T) {
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	says := func(a schema.Address, want string) {
+		t.Helper()
+		if _, err := newGitSource().Read(t.Context(), a, ""); err == nil || err.Error() != a.String()+": "+want {
+			t.Errorf("error %v\nwant  %s: %s", err, a, want)
+		}
+	}
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	says(parse(t, strings.Replace(closed.URL, "http:", "https:", 1)+"/org/top.git"), "no connection to the host")
+	says(h.address(t, "gone"), "the host has no such repository, or does not show it")
+	h.front.Store(front(func(w http.ResponseWriter, _ *http.Request) bool {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return true
+	}))
+	says(h.address(t, "top"), "the host answered with the HTTP status 503")
+	h.front.Store(front(wantsPassword))
+	says(h.address(t, "top"), "the host wants a user and a password, and git's settings give none")
+	config := left(t, os.Getenv("GIT_CONFIG_GLOBAL"))
+	set(t, "credential.helper", "!f() { echo username=me; echo password=hunter; }; f")
+	says(h.address(t, "top"), "the host does not take the user or the password that git's settings give")
+	write(t, filepath.Dir(os.Getenv("GIT_CONFIG_GLOBAL")), "config", strings.Replace(config, "sslCAInfo", "x", 1))
+	says(h.address(t, "top"), "the certificate of the host is not trusted")
+
+	// The lines of git 2.39 and 2.56, of curl and of ssh that no server on this machine brings about.
+	for line, want := range map[string]string{
+		"fatal: unable to access 'https://h/x/': Could not resolve host: h":                                              "the name of the host is not known",
+		"ssh: Could not resolve hostname h: Name or service not known\nfatal: Could not read from remote repository.":    "the name of the host is not known",
+		"ssh: connect to host h port 22: Connection refused\r\nfatal: Could not read from remote repository.":            "no connection to the host",
+		"fatal: unable to access 'https://h/x/': Failed to connect to h port 443 after 9 ms: Couldn't connect to server": "no connection to the host",
+		"ssh: connect to host h port 22: No route to host":                                                               "no connection to the host",
+		"ssh: connect to host h port 22: Connection timed out":                                                           "the host did not answer in time",
+		"fatal: unable to access 'https://h/x/': Failed to connect to h port 443 after 134000 ms: Connection timed out":  "the host did not answer in time",
+		"Host key verification failed.\r\nfatal: Could not read from remote repository.":                                 "the ssh key of the host is not known here, or it is another one than before",
+		"git@h: Permission denied (publickey).\r\nfatal: Could not read from remote repository.":                         "the host does not take the ssh key or the user",
+		"fatal: could not read Username for 'https://h': terminal prompts disabled":                                      "the host wants a user and a password, and git's settings give none",
+		"error: cannot run nossh: No such file or directory\nfatal: unable to fork":                                      "git cannot start the ssh program",
+		"git: 'remote-https' is not a git command. See 'git --help'.":                                                    "the git of this machine has no https",
+		"error: Server does not allow request for unadvertised object 1":                                                 "the host does not give a file by its ID. It has to take git's protocol 2, and an ssh server the variable GIT_PROTOCOL",
+		"fatal: couldn't find remote ref HEAD":                                                                           "the repository has no commit at its HEAD",
+		"fatal: attempting to allocate 209715300 over limit 67108864":                                                    "git needs more memory: attempting to allocate 209715300 over limit 67108864",
+		"remote: Could not resolve host":                                                                                 "",
+		"":                                                                                                               "",
+	} {
+		a := h.address(t, "top")
+		if want == "" {
+			want = fmt.Sprintf(failed, a)
+		}
+		if got := fetchFailure(a, line).Error(); got != want {
+			t.Errorf("%q: %s\nwant %s", line, got, want)
 		}
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -480,8 +479,8 @@ func TestTheTimeLimit(t *testing.T) {
 func TestAFailureNamesTheRepository(t *testing.T) {
 	h := serve(t)
 	h.commit(t, "top", layer("a: 1\n"))
-	refused(t, newGitSource(), h.address(t, "gone"), "", "not found")
-	refused(t, newGitSource(), h.address(t, "top"), strings.Repeat("1", 40), "git fetch: the host answered with an error")
+	refused(t, newGitSource(), h.address(t, "gone"), "", "the host has no such repository, or does not show it")
+	refused(t, newGitSource(), h.address(t, "top"), strings.Repeat("1", 40), "the fetch failed")
 	h.fetches.Store(0)
 	for _, commit := range []string{"trunk", "--upload-pack=x", strings.Repeat("1", 39), strings.Repeat("A", 40), strings.Repeat("1", 40) + "\n"} {
 		refused(t, newGitSource(), h.address(t, "top"), commit, "is not the ID of a commit")
@@ -493,7 +492,7 @@ func TestAFailureNamesTheRepository(t *testing.T) {
 	tag := gitIn(t, h.dir("top"), strings.NewReader("object "+gitIn(t, h.dir("top"), nil, "rev-parse", "trunk")+"\ntype commit\ntag x\ntagger t <t@example.com> 1 +0000\n\n"), "mktag")
 	refused(t, newGitSource(), h.address(t, "top"), tag, tag+" is not the ID of a commit")
 	gitIn(t, h.dir("empty"), nil, "init", "-q", "--bare", "--template=")
-	refused(t, newGitSource(), h.address(t, "empty"), "", "HEAD")
+	refused(t, newGitSource(), h.address(t, "empty"), "", "the repository has no commit at its HEAD")
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	refused(t, newGitSource(), h.address(t, "top"), "", `"sh": executable file not found`)
@@ -666,29 +665,9 @@ func TestAFolderSaysItAll(t *testing.T) {
 	}
 }
 
-func TestTheHostsOwnWords(t *testing.T) {
+// The name of a file is text of the host.
+func TestTheNameOfAFileInAMessage(t *testing.T) {
 	h := serve(t)
-	h.front.Store(front(func(w http.ResponseWriter, _ *http.Request) bool {
-		w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
-		text := "ERR no\u202e such\nerror: object x\nfatal: y\n::error::x"
-		fmt.Fprintf(w, "001e# service=git-upload-pack\n0000%04x%s", len(text)+4, text)
-		return true
-	}))
-	_, err := newGitSource().Read(t.Context(), h.address(t, "top"), "")
-	if want := h.address(t, "top").String() + ": git fetch: the host answered with an error"; err == nil || err.Error() != want {
-		t.Errorf("error %v\nwant  %s", err, want)
-	}
-	for words, want := range map[string]string{
-		"remote: no\nremote: fatal: nor this\n":        "exit status 1", // a host's lines alone
-		"remote: x\nssh: no route\nremote: y\n":        "ssh: no route",
-		"error: object 1: bad\nfatal: remote error: x": "the host answered with an error",
-	} {
-		if got := failure(words, errors.New("exit status 1")); got != want {
-			t.Errorf("%q: %s", words, got)
-		}
-	}
-	h.front.Store(front(func(http.ResponseWriter, *http.Request) bool { return false }))
-	// The name of a file is text of the host too.
 	h.commit(t, "top", files(map[string]string{"standards/a\u202e.md": strings.Repeat("x", 1<<20+1)}))
 	refused(t, newGitSource(), h.address(t, "top"), "", `standards/a\u202e.md is larger than 1 MiB`)
 }
