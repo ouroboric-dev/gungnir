@@ -21,6 +21,7 @@ var otherReaders = map[string]bool{
 	"factory": true, "graph": true, "graph-part": true, "pack": true, "leaves": true, "umbrella": true, "ledger-event": true,
 	"finding": true, "suite": true, "score": true, "models": true,
 	"library": true, "step": true, "guardrails": true, "baseline": true, "loop": true, "params": true,
+	"delivery": true,
 }
 
 func TestEveryContractHasItsSchema(t *testing.T) {

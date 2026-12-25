@@ -195,6 +195,15 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   error of a folder that does not load), the roles (each with its `reasoning`, `images` and `inactivity` where
   `factory.yaml` sets them) and the realms with their check ladders. It also carries the words of the graph
   contract as `about`, which is required.
+- Defines the delivery record of a run in a copy (change run-copy-and-single-repository, R1): `delivery.json`
+  (`DeliveryFile`, `Delivery`, `delivery.schema.json`), version 1, which Odin writes and no session returns. It holds the
+  run's id and the list `repositories`, which may be empty. Each entry has its `path` from the project (`.` for the
+  project itself, which an `umbrella` and a `single` have and a `leaf` has not), `kind`, `branch`, `base`, `landed` and
+  `git_dir`, and `created` when the run made the repository. Its `state` is `pending`, `delivered` or `kept`; `kept`
+  needs a `reason`. It MAY have `previous`, `address`, and `pushed` together with `pushed_at`. `ParseDelivery` refuses an
+  unknown key, a second entry for one path, a commit id that is not whole, a relative `git_dir`, and an `address` that
+  holds a password or is a URL that cannot be read, without repeating the address. `Delivery.Encode` refuses what
+  `ParseDelivery` would refuse.
 - The graph editor's two documents of a run (change graph-editor-watch, GW-T01), which no session returns.
   `ygg.run-view/v1` (`RunView`) is one run as the page shows it: the top line (`run`: status, state, lock, times,
   usage, the pause, the step at `position`), the pack the run pinned and whether it is still the same (`pack.state`:
@@ -206,7 +215,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   node in a run whose state is neither `running` nor `unknown`; `Decode` calls it. `ygg.run-list/v1` (`RunList`)
   is the runs of one project: each entry is a run (`graph`, `graph_version`, `status`, `state`, `created`,
   `updated`, `live`) or an `error` for a folder the list cannot read, never both (`oneOf`). Both schemas hold no
-  pixel and no word of the page. A run entry MAY carry `product`, `leaf`, `brief` and `cost_usd` (RD-T02); the
+  pixel and no word of the page. A run entry MAY carry `product`, `leaf`, `brief` and `cost_usd` (RD-T02), and
+  `undelivered`, the command that delivers a run that is done and not delivered (run-copy-T006); the
   `error` entry stays closed. `ygg.workspace-list/v1` (`WorkspaceList`) is the dashboard's workspaces, each with
   `name`, `running` and `total`. A date-time is checked by a `pattern`. A builder gives an empty array, never null, for every required
   list (a nil Go slice is written as `null`, which the schema refuses); tests hold the rule.

@@ -348,6 +348,7 @@ type RunListEntry struct {
 	Reference    *string    `json:"reference,omitempty"`
 	Title        *string    `json:"title,omitempty"`
 	Name         *string    `json:"name,omitempty"`
-	CostUSD      *float64   `json:"cost_usd,omitempty"` // optional, a run only: the run's cost, when known
+	CostUSD      *float64   `json:"cost_usd,omitempty"`    // optional, a run only: the run's cost, when known
+	Undelivered  *string    `json:"undelivered,omitempty"` // optional, a run only: the command that delivers the run, when it is done and not delivered
 	Error        string     `json:"error,omitempty"`
 }
