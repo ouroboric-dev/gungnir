@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ouroboric-dev/gungnir/schema"
@@ -164,15 +165,23 @@ func readTree(dir, name string) (Level, error) {
 	if err != nil {
 		return level, err
 	}
-	for _, path := range []string{standards, filepath.Dir(schema.GuardrailsFolder), gitmodules, lintConfig} {
+	for _, path := range atTop {
 		level.visit(dir, path)
-		for _, e := range entries {
-			if e.Name() != path && sameName(e.Name()) == path {
-				level.Odd = append(level.Odd, Odd{Path: e.Name(), What: OtherName})
-			}
+	}
+	for _, e := range entries {
+		if isNearTop(e.Name()) {
+			level.Odd = append(level.Odd, Odd{Path: e.Name(), What: OtherName})
 		}
 	}
 	return level, nil
+}
+
+// atTop is what the check reads at the top of a repository.
+var atTop = []string{standards, filepath.Dir(schema.GuardrailsFolder), gitmodules, lintConfig}
+
+// isNearTop reports whether a name at the top only looks like one of these.
+func isNearTop(name string) bool {
+	return !slices.Contains(atTop, name) && slices.Contains(atTop, sameName(name))
 }
 
 func (l *Level) visit(dir, path string) {
