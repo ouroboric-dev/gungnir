@@ -649,6 +649,38 @@ as its `parent`.
 - A problem is printed on one line. A character that does not print, such as a line end or an escape in a key or a path, is
   written as its number (`\u000a`), so that no text of a layer starts a line of its own in a CI log.
 
+### The chain
+
+`Resolve` reads the chain of a repository and makes every check of it.
+
+- **What is read.** `Dir` may be any folder of the repository. One that is in no repository is an error, because a repository with no
+  `hierarchy.yaml` passes as the top of its own tree. So is a folder in a submodule that is not checked out, and one whose nearest `.git`
+  is broken or has its working tree elsewhere: git would go on to the repository around it. The repository itself is read from its working tree, and each layer above at
+  its head, up to one with no `parent:`.
+- **What stops it, with no result:** a wrong flag, a folder in no repository, a `hierarchy.yaml` that is invalid, a link or behind
+  anything but regular folders, a layer that cannot be read, a ring of parents, and more than 100 repositories in the chain. Nothing is
+  checked against a part of a chain.
+- **A file that the check would read, or call a problem, and that is in the index and not in the working tree** stops it too: a sparse
+  checkout left it out, or it was deleted. A name at the top that only looks right counts, and so does a submodule where a layer above
+  has a data file. A removal on purpose counts once it is staged.
+- **Which index says what is tracked.** `GIT_INDEX_FILE`, when that file is there and stands directly in the repository's own git folder, as in the hook of a commit.
+  When it stands elsewhere, it may be that of another repository, and the repository's own index is asked too. One that cannot be read is an error.
+- **Its address** comes from `--repo`, else from `GITHUB_REPOSITORY` on the host of `GITHUB_SERVER_URL`, else from the remote `origin`.
+  A repository with a parent needs one. One without goes by the name of its folder when there is none. When the variables and `origin`
+  name two repositories, the address counts as not known, and so it does when `origin` has two addresses. A user name before an `https` host in `origin`, and a user with a password, are left out and never printed.
+- **Two addresses are the same** as `Address.Same` says, but here port 443 of `https` and port 22 of `ssh` do not count.
+- **The children of a layer** are the submodules of its `.gitmodules` that are not below `standards/`, and its `children:`. git itself
+  reads that file. One that does not parse is a problem, and so is a submodule with no name, no path, no address, two values for one of these,
+  or an address that is refused. The same holds for a name or a path that has a `..`, a path that is absolute, is the top or starts with
+  a `-`, and a path that another submodule has. A message shows 100 characters of a submodule's name.
+- **The link.** A layer that does not list the checked repository is a problem, with the line to add under `children:`. That line has an
+  `https` address that ends in `.git`; for an `ssh` host with a port it keeps `ssh`. `--parent` makes another parent, or none, a problem.
+  Only the link of the checked repository is looked at. One that is missing higher up is found by the check of that repository.
+- **Names of options** in messages are those of `Options.Flags`, `--repo` and `--parent` when it is empty.
+- **Names.** A message names a repository by the last segment of its address, and by host and path when two of the chain share it.
+- **A scope that cannot be checked** gives an error beside the result. For now a name of a scope is looked for only among the
+  repositories that the chain lists.
+
 ## Depends on
 
 - Nothing.

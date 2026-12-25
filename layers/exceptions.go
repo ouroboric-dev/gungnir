@@ -152,7 +152,7 @@ func checkExceptions(chain []Level, rules map[string]Rule, checked int, below be
 			case end < start:
 				add("expires before its date")
 			case end < today: // expires is the last day that it covers
-				covers := slices.Contains(names, "*") || slices.Contains(names, chain[checked].Name)
+				covers := slices.Contains(names, "*") || slices.Contains(names, chain[checked].repository())
 				if place >= checked || covers {
 					add("expired after %s", end)
 					problems[len(problems)-1].Warning = place != checked

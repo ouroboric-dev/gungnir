@@ -512,7 +512,7 @@ func fetchFailure(a schema.Address, said string) error {
 func inShell(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
 
 // index lists the index of the repository whose top is at the folder, as ls-files -s -z does, for the paths or for all. It
-// is the one call that keeps GIT_INDEX_FILE: a hook has the index of the commit in the making there.
+// and tracked are the calls that keep GIT_INDEX_FILE: a hook has the index of the commit in the making there.
 func (s *gitSource) index(ctx context.Context, top string, paths ...string) ([]byte, error) {
 	c, err := checkedRepository(top)
 	if err != nil {
@@ -524,20 +524,103 @@ func (s *gitSource) index(ctx context.Context, top string, paths ...string) ([]b
 	return s.git(ctx, c, append([]string{"ls-files", "-s", "-z", "--"}, paths...)...)
 }
 
-// origin is the address of the remote origin of the repository whose top is at the folder, or "" when it has none.
-func (s *gitSource) origin(ctx context.Context, top string) (string, error) {
+// listing is what one index holds, as ls-files -s -z prints it.
+type listing struct {
+	text      string
+	hook      bool // it is that of GIT_INDEX_FILE
+	elsewhere bool // and may belong to another repository
+}
+
+// tracked asks which paths are tracked. The index of GIT_INDEX_FILE alone answers when it stands beside the repository's
+// own: it is that of the commit in the making, and may hold a removal that the own index does not have yet. Any other may
+// belong to another repository, whose hook runs the check, and one that is not there says nothing, so the own index is
+// asked too. The paths are patterns.
+func (s *gitSource) tracked(ctx context.Context, top string, paths ...string) ([]listing, error) {
 	c, err := checkedRepository(top)
+	if err != nil {
+		return nil, err
+	}
+	c.env = []string{"GIT_LITERAL_PATHSPECS=0"}
+	args := append([]string{"ls-files", "-s", "-z", "--"}, paths...)
+	var all []listing
+	if file, ok := os.LookupEnv("GIT_INDEX_FILE"); ok {
+		hook := c
+		hook.env = append(slices.Clone(c.env), "GIT_INDEX_FILE="+file)
+		out, err := s.git(ctx, hook, args...)
+		if err != nil {
+			return nil, fmt.Errorf("the index that GIT_INDEX_FILE names cannot be read: %w", err)
+		}
+		text := string(out)
+		if out, err = s.git(ctx, c, "rev-parse", "--absolute-git-dir"); err != nil {
+			return nil, err
+		}
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(c.dir, file) // as git does
+		}
+		at, err := filepath.EvalSymlinks(filepath.Dir(file))
+		own, ownErr := filepath.EvalSymlinks(strings.TrimSuffix(string(out), "\n"))
+		elsewhere := err != nil || ownErr != nil || at != own
+		all = append(all, listing{text: text, hook: true, elsewhere: elsewhere})
+		if _, err := os.Stat(file); err == nil && !elsewhere {
+			return all, nil
+		}
+	}
+	out, err := s.git(ctx, c, args...)
+	return append(all, listing{text: string(out)}), err
+}
+
+// submoduleAt is the path of the submodule that stands at a path or at a folder above it, or "".
+func (s *gitSource) submoduleAt(ctx context.Context, top, path string) (string, error) {
+	// As a pattern a path does not stand for all that is below it, which may be very long.
+	var patterns []string
+	for ; path != "."; path = filepath.Dir(path) {
+		pattern := []byte(":(top,glob)")
+		for _, b := range []byte(path) {
+			if b != '/' {
+				pattern = append(pattern, '\\')
+			}
+			pattern = append(pattern, b)
+		}
+		patterns = append(patterns, string(pattern))
+	}
+	all, err := s.tracked(ctx, top, patterns...)
+	for _, l := range all {
+		for entry := range strings.SplitSeq(l.text, "\x00") {
+			if about, at, _ := strings.Cut(entry, "\t"); strings.HasPrefix(about, "160000 ") {
+				return at, err
+			}
+		}
+	}
+	return "", err
+}
+
+// topAt is the top of the working tree that git finds from a folder, itself or one above it.
+func (s *gitSource) topAt(ctx context.Context, dir string) (string, error) {
+	c, err := checkedRepository(dir)
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.git(ctx, c, "rev-parse", "--git-dir"); err != nil { // else a folder in no repository has no origin
-		return "", err
-	}
-	out, err := s.git(ctx, c, "config", "--get", "remote.origin.url")
-	if exitCode(err) == 1 {
-		return "", nil
-	}
+	out, err := s.git(ctx, c, "rev-parse", "--show-toplevel")
 	return strings.TrimSuffix(string(out), "\n"), err
+}
+
+// origin holds the addresses of the remote origin of the repository whose top is at the folder.
+func (s *gitSource) origin(ctx context.Context, top string) ([]string, error) {
+	c, err := checkedRepository(top)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.git(ctx, c, "rev-parse", "--git-dir"); err != nil { // else a folder in no repository has no origin
+		return nil, err
+	}
+	out, err := s.git(ctx, c, "config", "-z", "--get-all", "remote.origin.url")
+	if exitCode(err) == 1 {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
 }
 
 // checkedRepository is a call on the repository that is checked. The operator's own safe.directory is not read, so the
