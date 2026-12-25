@@ -538,9 +538,9 @@ A repository's place in the tree of layers (change layers-resolve-show-check). A
 as its `parent`.
 
 - `.ygg/guardrails/hierarchy.yaml` (`schema.HierarchyFile`, `Hierarchy`, `hierarchy.schema.json`) holds `version: 1`. It MAY
-  hold `parent`, one address; `children`, a list of addresses; `joining`, a list of `repository` and `until`, a day; and
-  `hosts`, a list of host names, each with a port or without, and with no pattern. A repository in `children`, one in
-  `joining` and a name in `hosts` is there once, in whichever spelling. A file with no `parent` is that of the top of a tree. Any other key is refused, with the file and
+  hold `parent`, one address; `children`, a list of addresses; `joining`, a list of `repository` and `until`, a day; `left`,
+  a list of addresses of repositories that are rightly gone from the list of a lower layer; and `hosts`, a list of host names, each with a port or without, and with no pattern. A repository in `children`, one in
+  `joining`, one in `left` and a name in `hosts` is there once, in whichever spelling. A file with no `parent` is that of the top of a tree. Any other key is refused, with the file and
   the key in the message.
 - `LoadHierarchy` reads the file of a working tree. A missing file or folder wraps `fs.ErrNotExist`, so the caller first
   shows that the folder is the top of a repository. A link at `.ygg`, at

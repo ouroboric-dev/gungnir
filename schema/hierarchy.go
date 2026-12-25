@@ -28,6 +28,7 @@ type Hierarchy struct {
 	Parent   *Address  // the layer directly above; nil at the top of a tree
 	Children []Address // the repositories below that are not submodules; no repository twice
 	Joining  []Joining // the children that are listed before they name this layer; no repository twice
+	Left     []Address // the repositories that rightly left a list of a lower layer; no repository twice
 	Hosts    []string  // the other hosts that a check from above may reach, each with a port or without
 }
 
@@ -89,6 +90,7 @@ func ParseHierarchy(file string, data []byte) (*Hierarchy, error) {
 			Repository string `yaml:"repository"`
 			Until      string `yaml:"until"`
 		} `yaml:"joining"`
+		Left  []string `yaml:"left"`
 		Hosts []string `yaml:"hosts"`
 	}
 	if err := decodeStrict(file, data, &raw); err != nil {
@@ -102,17 +104,11 @@ func ParseHierarchy(file string, data []byte) (*Hierarchy, error) {
 		}
 		h.Parent = &a
 	}
-	listed := map[string]int{}
-	for i, s := range raw.Children {
-		a, err := ParseAddress(s)
-		if err != nil {
-			return nil, fmt.Errorf("%s: children[%d]: %w", file, i, err)
-		}
-		if first, twice := listed[a.key()]; twice {
-			return nil, fmt.Errorf("%s: children[%d]: the same repository as children[%d]", file, i, first)
-		}
-		listed[a.key()] = i
-		h.Children = append(h.Children, a)
+	if h.Children, err = addresses(file, "children", raw.Children); err != nil {
+		return nil, err
+	}
+	if h.Left, err = addresses(file, "left", raw.Left); err != nil {
+		return nil, err
 	}
 	joining := map[string]int{}
 	for i, j := range raw.Joining {
@@ -317,4 +313,22 @@ func (a Address) String() string {
 		return a.scheme + "://" + a.user + "@" + a.host + "/" + a.path
 	}
 	return a.scheme + "://" + a.host + "/" + a.path
+}
+
+// addresses reads a list of addresses in which no repository is there twice.
+func addresses(file, key string, list []string) ([]Address, error) {
+	var all []Address
+	seen := map[string]int{}
+	for i, s := range list {
+		a, err := ParseAddress(s)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s[%d]: %w", file, key, i, err)
+		}
+		if first, twice := seen[a.key()]; twice {
+			return nil, fmt.Errorf("%s: %s[%d]: the same repository as %s[%d]", file, key, i, key, first)
+		}
+		seen[a.key()] = i
+		all = append(all, a)
+	}
+	return all, nil
 }
