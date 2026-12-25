@@ -112,27 +112,29 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	if err != nil {
 		return nil, nil, err
 	}
-	indexes, err := c.git.tracked(ctx, top, false, atTop...)
+	indexes, err := c.git.tracked(ctx, top, nearTop()...)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, index := range indexes {
-		gone := missing(own, index.text)
-		if len(gone) == 0 {
-			continue
+	places := make([]map[Odd]string, len(indexes))
+	for n, index := range indexes {
+		var files []string
+		files, places[n] = missing(own, index.text)
+		if err := index.notThere(own.Name, files); err != nil {
+			return nil, nil, err
 		}
-		more := ""
-		if len(gone) > 1 {
-			more = fmt.Sprintf(" (and %d more)", len(gone)-1)
-		}
-		return nil, nil, fmt.Errorf("%s: %s: is in %s and not in the working tree: bring it back, or stage its removal%s", own.Name, gone[0], index.name, more)
 	}
-	if (hierarchy.Parent != nil || o.Parent != nil) && unknown != nil {
+	if hierarchy.Parent != nil && unknown != nil {
 		return nil, nil, unknown
 	}
 	chain, hierarchies, err := c.above(ctx, own, hierarchy)
 	if err != nil {
 		return nil, nil, err
+	}
+	for n, index := range indexes { // which places matter depends on the data of the layers above
+		if err := index.notThere(own.Name, problemsAmong(places[n], chain[:len(chain)-1])); err != nil {
+			return nil, nil, err
+		}
 	}
 	nameApart(chain)
 
@@ -311,44 +313,96 @@ func hierarchyOf(level Level, name string) (*schema.Hierarchy, error) {
 	return &schema.Hierarchy{}, nil
 }
 
-// missing are the paths of the index that the check would read, or call a problem, and that it did not find in the working
-// tree: a sparse checkout leaves files out, and one may have been deleted. Without them the check would pass for less than
-// the repository holds. What stands behind a link, or behind what cannot be read, is a problem already.
-func missing(own Level, index string) []string {
-	seen, hidden := map[string]bool{}, map[string]bool{}
-	for path := range own.Files {
-		seen[path] = true
-	}
+// missing are the paths of an index that the check did not find in the working tree: files, which it would read, and what
+// may be a problem where it stands, with the path that shows it. A sparse checkout leaves files out, and one may have been
+// deleted. Without them the check would pass for less than the repository holds. What stands behind a link, a name that is
+// not read or what cannot be read is a problem already.
+func missing(own Level, index string) (files []string, odd map[Odd]string) {
+	found, odd := map[string]What{}, map[Odd]string{}
 	for _, o := range own.Odd {
-		seen[o.Path] = o.What != EmptyFolder && o.What != Folder
-		hidden[o.Path] = o.What == Link || o.What == Unreadable
+		found[o.Path] = o.What
 	}
-	var gone []string
+	seen := map[string]bool{}
 	for entry := range strings.SplitSeq(index, "\x00") {
 		about, path, ok := strings.Cut(entry, "\t")
-		if !ok || seen[path] {
+		if _, read := own.Files[path]; !ok || read || seen[path] {
 			continue
 		}
 		seen[path] = true // a conflict has a path up to three times
-		at := path
-		for at != "." && !hidden[at] {
-			at = filepath.Dir(at)
-		}
-		if at != "." {
-			continue
-		}
-		odd := Odd{Path: path, What: PlainFile}
+		what := PlainFile
 		switch mode, _, _ := strings.Cut(about, " "); mode {
 		case "160000":
-			odd.What = Submodule
+			what = Submodule
 		case "120000":
-			odd.What = Link
+			what = Link
 		}
-		if odd.What == PlainFile && isRead(path) || len(checkOdd([]Level{{Odd: []Odd{odd}}})) > 0 {
-			gone = append(gone, path)
+		plain := what == PlainFile
+		var here []Odd
+		hidden := false
+		for at := path; at != "."; at, what = filepath.Dir(at), Folder {
+			if isNearTop(at) || sameName(at) == misplaced {
+				what = OtherName
+			}
+			if there, ok := found[at]; ok {
+				hidden = hidden || there == Link || there == Unreadable || there == OtherName
+				if there != Folder && there != EmptyFolder || what == Folder || what == Submodule {
+					continue // it is judged as it was found
+				}
+			}
+			if at == path || what == OtherName || isRead(at) {
+				here = append(here, Odd{Path: at, What: what})
+			}
+		}
+		switch {
+		case hidden:
+		case plain && isRead(path):
+			files = append(files, path)
+		default:
+			for _, o := range here {
+				if odd[o] == "" {
+					odd[o] = path
+				}
+			}
 		}
 	}
-	return gone
+	return files, odd
+}
+
+// problemsAmong are the paths whose odd places are a problem at the bottom of a chain.
+func problemsAmong(odd map[Odd]string, above []Level) []string {
+	var chain []Level
+	for _, l := range above {
+		chain = append(chain, Level{Name: l.Name, Files: l.Files})
+	}
+	own, byPlace := Level{}, map[string]string{} // no other level has the name ""
+	for o, path := range odd {
+		own.Odd, byPlace[o.Path] = append(own.Odd, o), path
+	}
+	paths := map[string]bool{}
+	for _, p := range checkOdd(append(chain, own)) {
+		if p.Level == own.Name {
+			paths[byPlace[p.Where]] = true
+		}
+	}
+	return sortedKeys(paths)
+}
+
+// notThere is the error for what an index holds and the working tree does not.
+func (l listing) notThere(name string, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	in, help := "the index", "bring it back, or stage its removal"
+	if l.hook {
+		in = "the index that GIT_INDEX_FILE names"
+	}
+	if l.elsewhere {
+		help = "bring it back, stage its removal, or unset GIT_INDEX_FILE"
+	}
+	if more := len(paths) - 1; more > 0 {
+		help += fmt.Sprintf(" (and %d more)", more)
+	}
+	return fmt.Errorf("%s: %s: is in %s and not in the working tree: %s", name, paths[0], in, help)
 }
 
 // above reads the layers above a repository, and returns the whole chain from the top down.

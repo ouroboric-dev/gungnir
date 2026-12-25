@@ -184,6 +184,18 @@ func isNearTop(name string) bool {
 	return !slices.Contains(atTop, name) && slices.Contains(atTop, sameName(name))
 }
 
+// nearTop is a pattern of git for each name at the top that the check reads, or that only looks like one.
+func nearTop() []string {
+	var patterns []string
+	for _, name := range atTop {
+		patterns = append(patterns, ":(top,icase)"+name)
+		if name, ok := strings.CutSuffix(name, yamlExtension); ok {
+			patterns = append(patterns, ":(top,icase)"+name+".yml")
+		}
+	}
+	return patterns
+}
+
 func (l *Level) visit(dir, path string) {
 	at := filepath.Join(dir, path)
 	unreadable := func(reason string) { l.Odd = append(l.Odd, Odd{path, Unreadable, reason}) }

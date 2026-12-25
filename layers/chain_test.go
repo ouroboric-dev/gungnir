@@ -427,8 +427,6 @@ func TestIdentity(t *testing.T) {
 			t.Errorf("chain %+v, problems %v", r.Chain, r.Problems)
 		}
 		o.Parent = new("org/mid")
-		stopped(t, o, "GITHUB_REPOSITORY names ")
-		o.Repo = new("org/leaf")
 		expect(t, resolved(t, o).Problems, "the parent is none, and --parent wants")
 	}
 	o := options(s, checkout(t, hub+"leaf", own))
@@ -718,6 +716,7 @@ func TestAFileThatIsOnlyInTheIndex(t *testing.T) {
 	own["standards/deep/er/d.md"] = ""
 	own["standards/logo.svg"], own[".ygg/other.yaml"], own[schema.GuardrailsFolder+"/other.yaml"] = "x", "x", "x"
 	own[gitmodules], own[lintConfig] = submodule("x", "y", hub+"x"), "repos: []\n"
+	s.repos[hub+"top"]["standards/hvergelmir/pins.yaml"] = "a: 1\n"
 	start := func(t *testing.T) (string, func(...string)) {
 		dir := checkout(t, hub+"leaf", own)
 		in := func(args ...string) {
@@ -774,6 +773,10 @@ func TestAFileThatIsOnlyInTheIndex(t *testing.T) {
 		dir, _ := start(t)
 		write(t, dir, "standards/deep/.git", "gitdir: x\n")
 		stopped(t, options(s, dir), "leaf: standards/deep/er/d.md"+end)
+		dir, _ = start(t)
+		remove(t, dir, "standards/c.md")
+		write(t, dir, "standards/c.md/.git", "gitdir: x\n")
+		stopped(t, options(s, dir), "leaf: standards/c.md"+end)
 	})
 	t.Run("another thing in its place", func(t *testing.T) {
 		dir, _ := start(t)
@@ -814,16 +817,46 @@ func TestAFileThatIsOnlyInTheIndex(t *testing.T) {
 		}
 		in("update-index", "--add", "--cacheinfo", submoduleMode+","+strings.Repeat("1", 40)+",standards/sub")
 		in("update-index", "--add", "--cacheinfo", submoduleMode+","+strings.Repeat("1", 40)+",standards/sub.yml")
+		in("update-index", "--add", "--cacheinfo", submoduleMode+","+strings.Repeat("1", 40)+",standards/sub.md")
 		expect(t, resolved(t, options(s, dir)).Problems)
 	})
 	// These are a problem when they are there, so they must not go unseen when they are not.
-	for path, mode := range map[string]string{"standards/x.yml": "100644", "standards/link": linkMode, "standards/link.md": linkMode, ".ygg/hierarchy.yaml": "100644"} {
+	for path, mode := range map[string]string{"standards/x.yml": "100644", "standards/link": linkMode, "standards/link.md": linkMode, ".ygg/hierarchy.yaml": "100644",
+		"Standards/a.md": "100644", "STANDARDS": submoduleMode, ".YGG/x": "100644", ".GitModules": "100644", ".pre-commit-config.yml": "100644", ".Pre-Commit-Config.YML/x": "100644",
+		".ygg/Hierarchy.yml/x": "100644", "standards/hvergelmir": submoduleMode, "standards/hvergelmir/pins.yaml/x": "100644"} {
 		t.Run(path, func(t *testing.T) {
 			dir, in := start(t)
+			if strings.HasPrefix(path, "standards/hvergelmir") { // where the top has a file, and this one none
+				in("update-index", "--force-remove", "standards/"+baseline)
+				remove(t, dir, "standards/hvergelmir")
+			}
 			in("update-index", "--add", "--cacheinfo", mode+","+strings.Repeat("1", 40)+","+path)
 			stopped(t, options(s, dir), "leaf: "+path+end)
 		})
 	}
+	t.Run("a problem that is there", func(t *testing.T) {
+		dir, in := start(t)
+		in("update-index", "--force-remove", "standards/"+baseline)
+		remove(t, dir, "standards/"+baseline) // the folder stays, as git leaves it for a submodule
+		in("update-index", "--add", "--cacheinfo", submoduleMode+","+strings.Repeat("1", 40)+",standards/hvergelmir")
+		write(t, dir, "Standards/a.md", "")
+		in("update-index", "--add", "--cacheinfo", "100644,"+strings.Repeat("1", 40)+",Standards/hvergelmir/pins.yaml")
+		expect(t, resolved(t, options(s, dir)).Problems, "leaf:standards/hvergelmir: is an empty folder", "leaf:Standards: the check does not read this name")
+
+		dir, in = start(t)
+		in("update-index", "--force-remove", lintConfig)
+		remove(t, dir, lintConfig)
+		write(t, dir, lintConfig+"/y", "")
+		in("update-index", "--add", "--cacheinfo", "100644,"+strings.Repeat("1", 40)+","+lintConfig+"/x")
+		expect(t, resolved(t, options(s, dir)).Problems, "leaf:"+lintConfig+": is a folder, where the check expects a file")
+
+		dir, _ = start(t)
+		s.repos[hub+"top"]["standards/Hvergelmir/baseline.yaml"] = "a: 1\n"
+		defer delete(s.repos[hub+"top"], "standards/Hvergelmir/baseline.yaml")
+		if r := resolved(t, options(s, dir)); len(r.Problems) == 0 || r.Problems[0].Level != "top" {
+			t.Errorf("problems %v", r.Problems)
+		}
+	})
 }
 
 // A hook has the index of a commit in GIT_INDEX_FILE. That of another repository says nothing of this one.
@@ -854,7 +887,7 @@ func TestTheIndexOfAHook(t *testing.T) {
 	unset(t, "GIT_INDEX_FILE")
 	gitIn(t, filepath.Join(other, ".git"), nil, "--work-tree="+other, "add", "-A", other)
 	t.Setenv("GIT_INDEX_FILE", theirs)
-	stopped(t, options(s, dir), "leaf: standards/theirs.md: is in the index that GIT_INDEX_FILE names and not in the working tree")
+	stopped(t, options(s, dir), "leaf: standards/theirs.md: is in the index that GIT_INDEX_FILE names and not in the working tree: bring it back, stage its removal, or unset GIT_INDEX_FILE")
 
 	// The hook of "git commit -a" has a removal in an index beside the repository's own, which still holds the file.
 	unset(t, "GIT_INDEX_FILE")
@@ -868,6 +901,16 @@ func TestTheIndexOfAHook(t *testing.T) {
 	expect(t, resolved(t, options(s, dir)).Problems)
 	t.Setenv("GIT_INDEX_FILE", ".git/next") // from the top of the working tree, as git reads it
 	expect(t, resolved(t, options(s, filepath.Join(dir, "standards"))).Problems)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(gitDir, "none")) // which says nothing
+	stopped(t, options(s, dir), gone)
+	write(t, dir, "standards/c.md", "")
+	in("add", "standards/c.md")
+	if err := os.Remove(filepath.Join(dir, "standards/c.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Resolve(t.Context(), options(s, dir)); err == nil || !strings.HasSuffix(err.Error(), "names and not in the working tree: bring it back, or stage its removal") {
+		t.Errorf("error %v", err)
+	}
 	// One in the .git of the repository around a submodule is another repository's too.
 	write(t, gitDir, "modules/x", "")
 	t.Setenv("GIT_INDEX_FILE", ".git/modules/none")

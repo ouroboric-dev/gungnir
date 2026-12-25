@@ -525,19 +525,22 @@ func (s *gitSource) index(ctx context.Context, top string, paths ...string) ([]b
 }
 
 // listing is what one index holds, as ls-files -s -z prints it.
-type listing struct{ name, text string }
+type listing struct {
+	text      string
+	hook      bool // it is that of GIT_INDEX_FILE
+	elsewhere bool // and may belong to another repository
+}
 
 // tracked asks which paths are tracked. The index of GIT_INDEX_FILE alone answers when it stands beside the repository's
 // own: it is that of the commit in the making, and may hold a removal that the own index does not have yet. Any other may
-// belong to another repository, whose hook runs the check, so the own index is asked too.
-func (s *gitSource) tracked(ctx context.Context, top string, patterns bool, paths ...string) ([]listing, error) {
+// belong to another repository, whose hook runs the check, and one that is not there says nothing, so the own index is
+// asked too. The paths are patterns.
+func (s *gitSource) tracked(ctx context.Context, top string, paths ...string) ([]listing, error) {
 	c, err := checkedRepository(top)
 	if err != nil {
 		return nil, err
 	}
-	if patterns {
-		c.env = []string{"GIT_LITERAL_PATHSPECS=0"}
-	}
+	c.env = []string{"GIT_LITERAL_PATHSPECS=0"}
 	args := append([]string{"ls-files", "-s", "-z", "--"}, paths...)
 	var all []listing
 	if file, ok := os.LookupEnv("GIT_INDEX_FILE"); ok {
@@ -547,7 +550,7 @@ func (s *gitSource) tracked(ctx context.Context, top string, patterns bool, path
 		if err != nil {
 			return nil, fmt.Errorf("the index that GIT_INDEX_FILE names cannot be read: %w", err)
 		}
-		all = append(all, listing{"the index that GIT_INDEX_FILE names", string(out)})
+		text := string(out)
 		if out, err = s.git(ctx, c, "rev-parse", "--absolute-git-dir"); err != nil {
 			return nil, err
 		}
@@ -556,12 +559,14 @@ func (s *gitSource) tracked(ctx context.Context, top string, patterns bool, path
 		}
 		at, err := filepath.EvalSymlinks(filepath.Dir(file))
 		own, ownErr := filepath.EvalSymlinks(strings.TrimSuffix(string(out), "\n"))
-		if err == nil && ownErr == nil && at == own {
+		elsewhere := err != nil || ownErr != nil || at != own
+		all = append(all, listing{text: text, hook: true, elsewhere: elsewhere})
+		if _, err := os.Stat(file); err == nil && !elsewhere {
 			return all, nil
 		}
 	}
 	out, err := s.git(ctx, c, args...)
-	return append(all, listing{"the index", string(out)}), err
+	return append(all, listing{text: string(out)}), err
 }
 
 // submoduleAt is the path of the submodule that stands at a path or at a folder above it, or "".
@@ -578,7 +583,7 @@ func (s *gitSource) submoduleAt(ctx context.Context, top, path string) (string, 
 		}
 		patterns = append(patterns, string(pattern))
 	}
-	all, err := s.tracked(ctx, top, true, patterns...)
+	all, err := s.tracked(ctx, top, patterns...)
 	for _, l := range all {
 		for entry := range strings.SplitSeq(l.text, "\x00") {
 			if about, at, _ := strings.Cut(entry, "\t"); strings.HasPrefix(about, "160000 ") {
