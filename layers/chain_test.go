@@ -35,15 +35,36 @@ func (s *tree) Read(_ context.Context, a schema.Address, commit string) (Level, 
 	s.asked = append(s.asked, a.String())
 	for address, texts := range s.repos {
 		if same(parse(s.t, address), a) {
-			return levelOf(texts, strings.Repeat("1", 40)), nil
+			l := levelOf(texts, strings.Repeat("1", 40))
+			if texts[lintConfig] == "" {
+				l.withHook()
+			}
+			return l, nil
 		}
 	}
 	return Level{}, fmt.Errorf("%s: it cannot be read", a)
 }
 
+// withHook gives a level that has none a lint config with the right hook under the parent that it names.
+func (l *Level) withHook() {
+	_, after, named := strings.Cut(string(l.Files[up]), "\nparent: ")
+	if _, ok := l.Files[lintConfig]; ok || !named {
+		return
+	}
+	address, _, _ := strings.Cut(after, "\n")
+	args := "[]"
+	if at, ok := strings.CutPrefix(address, hub[:len(hub)-len("org/")]); ok {
+		args = "[--parent, " + at + "]"
+	}
+	l.Files[lintConfig] = []byte(hooked(args))
+}
+
 func levelOf(texts map[string]string, commit string) Level {
 	l := Level{Files: Files{}, At: commit}
 	for path, text := range texts {
+		if text == "no file" {
+			continue
+		}
 		if what, ok := map[string]What{"a link": Link, "another name": OtherName, "a plain file": PlainFile}[text]; ok {
 			l.Odd = append(l.Odd, Odd{Path: path, What: what})
 		} else {

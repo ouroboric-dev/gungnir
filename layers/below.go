@@ -180,6 +180,7 @@ func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed [
 			}
 			longer := append(slices.Clone(line), n)
 			r.add(checkLink(by, n)...)
+			r.add(checkHook(chain[len(chain)-1], by, n)...)
 			r.addAll(c.check(ctx, longer, now))
 			if len(line) == len(chain) {
 				c.checkPins(limited, line, n, listed, now, r)

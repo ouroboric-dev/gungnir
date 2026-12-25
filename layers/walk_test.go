@@ -281,7 +281,11 @@ func TestAWalkIsGivenUp(t *testing.T) {
 type answers func(ctx context.Context, a schema.Address) (Level, error)
 
 func (f answers) Read(ctx context.Context, a schema.Address, _ string) (Level, error) {
-	return f(ctx, a)
+	l, err := f(ctx, a)
+	if err == nil {
+		l.withHook()
+	}
+	return l, err
 }
 
 // flock are n addresses.

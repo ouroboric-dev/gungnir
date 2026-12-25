@@ -186,6 +186,7 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 		if err := c.readPins(ctx, top, line[checked]); err != nil {
 			return nil, nil, err
 		}
+		line[checked].hook = readHook(line[checked].level)
 		tree, closed = c.readBelow(ctx, line, all)
 	}
 
