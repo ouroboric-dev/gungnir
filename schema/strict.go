@@ -14,12 +14,13 @@ import (
 
 const (
 	maxStrictSize   = 1 << 20 // 1 MiB: of a file, and of the text of a lint config once its aliases are resolved
-	maxStrictValues = 10_000  // of a lint config, once its aliases are resolved
+	maxStrictValues = 10_000  // of a file; an alias counts as all that it stands for
 )
 
 // DecodeStrictYAML reads one YAML document as decodeYAML does, and refuses what another reader could take differently
 // (change layers-resolve-show-check, R7): a file that is not UTF-8 or is larger than 1 MiB, a second document, a key
-// twice, a key that is no string, a tag of any kind, an anchor, an alias, a merge key and a number that is not finite.
+// twice, a key that is no string, a tag of any kind, an anchor, an alias, a merge key, a number that is not finite and
+// more than 10,000 values.
 func DecodeStrictYAML(file string, data []byte) (any, error) {
 	return decodeChecked(file, data, false)
 }
@@ -38,9 +39,15 @@ func decodeChecked(file string, data []byte, aliases bool) (_ any, err error) {
 	if !utf8.Valid(data) {
 		return nil, fmt.Errorf("%s: not UTF-8", file)
 	}
-	var doc yaml.Node
-	if err := yaml.NewDecoder(bytes.NewReader(data)).Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
+	// Decoding into a node compares no keys. decodeYAML compares each key of a mapping with every other, so nothing
+	// may reach it that is not held to the limits: neither a large mapping nor a second document.
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var doc, extra yaml.Node
+	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%s: holds more than one YAML document", file)
 	}
 	w := strictWalk{lines: yamlLines(data), aliases: aliases, open: map[*yaml.Node]bool{}}
 	for _, n := range doc.Content {
@@ -48,13 +55,13 @@ func decodeChecked(file string, data []byte, aliases bool) (_ any, err error) {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
 	}
-	return decodeYAML(file, data) // which refuses a second document
+	return decodeYAML(file, data)
 }
 
 // strictWalk walks a document as a reader sees it, with each alias resolved.
 type strictWalk struct {
 	lines        [][]rune
-	aliases      bool                // anchors and aliases are allowed, and the two limits hold
+	aliases      bool                // anchors and aliases are allowed
 	values, size int                 // what was seen so far
 	open         map[*yaml.Node]bool // the lists and mappings around the current value
 }
@@ -64,8 +71,8 @@ func refuseAt(n *yaml.Node, format string, args ...any) error {
 }
 
 func (w *strictWalk) value(n *yaml.Node) error {
-	if w.values++; w.aliases && w.values > maxStrictValues {
-		return refuseAt(n, "more than 10,000 values, once the aliases are resolved")
+	if w.values++; w.values > maxStrictValues {
+		return refuseAt(n, "more than 10,000 values")
 	}
 	at := n
 	n, err := w.resolve(n)

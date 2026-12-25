@@ -58,8 +58,9 @@ func validate(file, schemaName string, doc any) error {
 	return nil
 }
 
-// userInAddress finds what stands before the @ of an address, where a password may be.
-var userInAddress = regexp.MustCompile(`://[^/\s]*@`)
+// userInAddress finds what stands before the @ of an address, where a password may be. After a colon it goes past a /,
+// which a password may hold. An @ in the path of an address with no colon before it stays.
+var userInAddress = regexp.MustCompile(`://([^/\s]*:\S*|[^/\s]*)@`)
 
 // hidePasswords takes the user and the password out of each address in an error's text, such as a key that is not known.
 func hidePasswords(err error) error {

@@ -45,7 +45,20 @@ var strictRefusals = []struct {
 	{name: "bytes that are not UTF-8", text: "a: \"\xff\"\n", at: "UTF-8"},
 	{name: "UTF-16", text: "\xff\xfea\x00:\x00 \x001\x00", at: "UTF-8"},
 	{name: "1 MiB and a byte", text: "a: 1\n#" + strings.Repeat("x", 1<<20-5), at: "1 MiB"},
+	{name: "10,001 values", text: "[" + strings.Repeat("1,", 9999) + "1]", at: "10,000 values"}, // the list is a value too
+	{name: "1 MiB of keys", text: manyKeys(1 << 20), at: "10,000 values"},
+	{name: "1 MiB of keys in a second document", text: "a: 1\n---\n" + manyKeys(1<<20-10), at: "more than one"},
 	{name: "text that does not parse", text: "a: [\n", at: "line"},
+}
+
+// manyKeys is a mapping of at most size bytes. The YAML library compares each key of a mapping with every other, so the
+// limit on the values must stop the reading before that.
+func manyKeys(size int) string {
+	var b strings.Builder
+	for i := 0; b.Len() < size-16; i++ {
+		fmt.Fprintf(&b, "k%d: 1\n", i)
+	}
+	return b.String()
 }
 
 // decodes asks for the JSON form of what a reader returns.
@@ -115,14 +128,15 @@ func TestLintConfigYAML(t *testing.T) {
 		{"a tag with no name, on the line after its anchor", "a: &k # why\n  ! 1\n", "line 1"},
 		{"a tag with no name, after other line ends", "\ufeffa: \"x\u2028y\"\r\nb: ! 1\r\n", "line"},
 		{"aliases that grow", grows, "10,000"},
-		{"10,001 values", list(10000), "10,000"},
 		{"a long text many times", "a: &a " + strings.Repeat("x", 1<<19) + "\nb: [*a, *a]\n", "1 MiB"},
 	} {
 		t.Run(c.name, func(t *testing.T) { refusesYAML(t, DecodeLintConfig, c.text, c.at) })
 	}
-	got, err := DecodeLintConfig("f.yaml", []byte(list(9999))) // the list is a value too
-	if err != nil || reflect.ValueOf(got).Len() != 9999 {
-		t.Errorf("10,000 values: err = %v", err)
+	for name, read := range map[string]func(string, []byte) (any, error){"strict": DecodeStrictYAML, "lint config": DecodeLintConfig} {
+		got, err := read("f.yaml", []byte(list(9999)))
+		if err != nil || reflect.ValueOf(got).Len() != 9999 {
+			t.Errorf("%s: 10,000 values: err = %v", name, err)
+		}
 	}
 }
 
@@ -138,7 +152,7 @@ func inTime(t *testing.T, read func()) {
 }
 
 func TestStrictYAMLOfOneLongLine(t *testing.T) {
-	line := "[" + strings.Repeat("1,", 1<<19-2) + "1]"
+	line := "[" + strings.Repeat("1,", 9900) + strings.Repeat("x", 1_000_000) + "]"
 	inTime(t, func() {
 		if _, err := DecodeStrictYAML("f.yaml", []byte(line)); err != nil {
 			t.Error(err)

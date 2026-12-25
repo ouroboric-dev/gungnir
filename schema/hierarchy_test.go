@@ -117,6 +117,9 @@ func TestHierarchyRefuses(t *testing.T) {
 	// An address with a password, written as a key: the key is named, without the password.
 	const key = `"https://me:word@host/a"`
 	refusesHierarchy(t, "version: 1\n"+key+": x\n", "://…@host/a")
+	refusesHierarchy(t, "version: 1\n\"https://me:wo/word@host/a\": x\n", "'https://…@host/a'")
+	refusesHierarchy(t, "version: 1\n\"https://me:w@o/word@host/a\": x\n", "'https://…@host/a'")
+	refusesHierarchy(t, "version: 1\n\"https://host/@scope/x\": x\n", "'https://host/@scope/x'")
 	_, err := ParseHierarchy(hierarchyName, []byte("version: 1\n"+key+": x\n"))
 	if invalid := (*jsonschema.ValidationError)(nil); !errors.As(err, &invalid) {
 		t.Errorf("%v no longer holds the error of the schema, which a caller may ask for", err)
@@ -126,10 +129,10 @@ func TestHierarchyRefuses(t *testing.T) {
 }
 
 func TestHierarchyOfManyChildren(t *testing.T) {
-	var b strings.Builder
+	var b strings.Builder // almost as many as a file may hold, in almost as many bytes: a pair costs the most then
 	b.WriteString("version: 1\nchildren: [")
-	for i := 0; b.Len() < 1<<20-40; i++ {
-		fmt.Fprintf(&b, "https://h/%d,", i)
+	for i := range 9900 {
+		fmt.Fprintf(&b, "https://github.com/%s/%d,", strings.Repeat("O", 80), i)
 	}
 	text := b.String()
 	inTime(t, func() {
@@ -137,7 +140,15 @@ func TestHierarchyOfManyChildren(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	refusesHierarchy(t, text+"ssh://h/7]\n", "children[7]")
+	refusesHierarchy(t, text+"ssh://github.com/"+strings.Repeat("o", 80)+"/7]\n", "children[7]")
+}
+
+// A list of values of the wrong kind gives one short message, and not one for each of them.
+func TestHierarchyOfManyWrongChildren(t *testing.T) {
+	_, err := ParseHierarchy(hierarchyName, []byte("version: 1\nchildren: ["+strings.Repeat("1,", 1<<19-20)+"1]\n"))
+	if err == nil || !strings.Contains(err.Error(), "10,000 values") || len(err.Error()) > 200 {
+		t.Errorf("err = %.200v", err)
+	}
 }
 
 // refusedAddresses are refused as an address of hierarchy.yaml, before anything could hand one to git.
