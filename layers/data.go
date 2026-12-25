@@ -48,7 +48,7 @@ func checkData(chain []Level) (Merged, []Problem) {
 			if data == nil { // an empty file holds nothing
 				continue
 			}
-			below := own(data, level.Name)
+			below := own(data, level.Name, true)
 			if merged[rel] == nil {
 				merged[rel] = below
 				continue
@@ -144,20 +144,23 @@ func merge(rel, key string, below, above *Value) *Value {
 	return above
 }
 
-// own is a value of a file that one layer sets as a whole.
-func own(data any, layer string) *Value {
+// own is a value of a file that one layer sets as a whole. compared says that a list in it is compared with another: only
+// the entries of such a list need their text, and a list in a list is no such one.
+func own(data any, layer string, compared bool) *Value {
 	v := &Value{Layer: layer}
 	switch data := data.(type) {
 	case map[string]any:
 		v.Map = map[string]*Value{}
 		for k, e := range data {
-			v.Map[k] = own(e, layer)
+			v.Map[k] = own(e, layer, compared)
 		}
 	case []any:
 		v.List = []*Value{}
 		for _, e := range data {
-			entry := own(e, layer)
-			entry.text = jsonText(e)
+			entry := own(e, layer, false)
+			if compared {
+				entry.text = jsonText(e)
+			}
 			v.List = append(v.List, entry)
 		}
 	default:

@@ -17,10 +17,13 @@ var (
 	strength      = map[string]int{"MUST": 3, "SHOULD": 2, "MAY": 1}
 	findID        = regexp.MustCompile(ruleID)
 	looksLikeRule = regexp.MustCompile(`^#{1,6}` + space + `+[A-Z]{2,}(-[A-Z0-9]+)+\b`)
+	startsLikeID  = regexp.MustCompile(`^[A-Z]{2,}(?:-[A-Z0-9]+)+\b`)        // of a line that fold returns
+	startsWithID  = regexp.MustCompile(`^[A-Z]{2,}(?:-[A-Z]{2,}-\d|-\d{2})`) // the same in capitals: "Read-only" is none
+	likeTightens  = regexp.MustCompile(`^TIGHTENS` + space + `*:`)           // the same
 	ruleHeading   = regexp.MustCompile(`^## (` + ruleID + `) \((MUST|SHOULD|MAY)\) (\S.*)$`)
-	fenceLine     = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 	tightensLine  = regexp.MustCompile(`^Tightens:` + space + `*(.*?)` + space + `*$`)
 	tightensBody  = regexp.MustCompile(`^(none|` + ruleID + `(?: \([^)]*\))?(?:, ` + ruleID + `(?: \([^)]*\))?)*)$`)
+	onlySpace     = regexp.MustCompile(`^` + space + `*$`)
 	inBrackets    = regexp.MustCompile(` \([^)]*\)`)
 	lineEnds      = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 )
@@ -33,7 +36,8 @@ type Rule struct {
 	Where           string // its file and line
 }
 
-// parseRules reads the rule headings of one level: "## <ID> (MUST|SHOULD|MAY) <title>", outside fenced blocks.
+// parseRules reads the rule headings of one level: "## <ID> (MUST|SHOULD|MAY) <title>", outside fenced blocks. A heading
+// that a reader takes for a rule and that is not in that form is a problem, and so is a Tightens line out of its place.
 func parseRules(level Level) ([]Rule, []Problem) {
 	var rules []Rule
 	var problems []Problem
@@ -44,43 +48,42 @@ func parseRules(level Level) ([]Rule, []Problem) {
 			continue
 		}
 		lines := strings.Split(lineEnds.Replace(strings.TrimPrefix(string(data), "\ufeff")), "\n")
-		fence := ""
-		for i, line := range lines {
-			m := ""
-			if found := fenceLine.FindStringSubmatch(line); found != nil {
-				m = found[1]
-			}
-			if fence != "" {
-				if m != "" && m[0] == fence[0] && len(m) >= len(fence) && strings.TrimSpace(line) == m {
-					fence = ""
+		where := func(at int) string { return fmt.Sprintf("%s:%d", path, at+1) }
+		say := func(at int, message string) {
+			problems = append(problems, Problem{Level: level.Name, Where: where(at), Message: message})
+		}
+		inRule, tightensAt := false, -1 // the Tightens line in its place under the last rule heading
+		for _, l := range readMarkdown(lines, say) {
+			line := lines[l.at]
+			if l.heading == 0 || l.heading > 2 {
+				if inRule && l.at != tightensAt && likeTightens.MatchString(strings.ToUpper(fold(l.text))) {
+					say(l.at, "a Tightens line stands right under its rule heading, in the form 'Tightens: none' or 'Tightens: <ID>[ (<text>)], ...'")
 				}
+			}
+			if l.heading == 0 {
 				continue
 			}
-			if m != "" {
-				fence = m
-				continue
-			}
-			if !looksLikeRule.MatchString(line) {
-				continue
-			}
-			where := fmt.Sprintf("%s:%d", path, i+1)
+			inRule = inRule && l.heading > 2
 			h := ruleHeading.FindStringSubmatch(line)
 			if h == nil {
-				problems = append(problems, Problem{Level: level.Name, Where: where,
-					Message: fmt.Sprintf("rule heading does not parse: %q (want '## <ID> (MUST|SHOULD|MAY) <title>')", line)})
+				if text := fold(l.text); looksLikeRule.MatchString(line) || startsLikeID.MatchString(text) || startsWithID.MatchString(strings.ToUpper(text)) {
+					say(l.at, fmt.Sprintf("rule heading does not parse: %q (want '## <ID> (MUST|SHOULD|MAY) <title>')", line))
+				}
 				continue
 			}
 			var tightens []string
-			if j := nextContent(lines, i+1); j >= 0 {
-				if t := tightensLine.FindStringSubmatch(lines[j]); t == nil {
-				} else if !tightensBody.MatchString(t[1]) {
-					problems = append(problems, Problem{Level: level.Name, Where: fmt.Sprintf("%s:%d", path, j+1),
-						Message: fmt.Sprintf("Tightens line does not parse: %q (want 'Tightens: none' or 'Tightens: <ID>[ (<text>)], ...')", lines[j])})
-				} else if t[1] != "none" {
-					tightens = findID.FindAllString(inBrackets.ReplaceAllString(t[1], ""), -1)
+			inRule, tightensAt = true, -1
+			if j := nextContent(lines, l.at+1); j >= 0 {
+				if t := tightensLine.FindStringSubmatch(lines[j]); t != nil {
+					tightensAt = j
+					if !tightensBody.MatchString(t[1]) {
+						say(j, fmt.Sprintf("Tightens line does not parse: %q (want 'Tightens: none' or 'Tightens: <ID>[ (<text>)], ...')", lines[j]))
+					} else if t[1] != "none" {
+						tightens = findID.FindAllString(inBrackets.ReplaceAllString(t[1], ""), -1)
+					}
 				}
 			}
-			rules = append(rules, Rule{ID: h[1], Word: h[2], Title: h[3], Tightens: tightens, Level: level.Name, Where: where})
+			rules = append(rules, Rule{ID: h[1], Word: h[2], Title: h[3], Tightens: tightens, Level: level.Name, Where: where(l.at)})
 		}
 	}
 	return rules, problems
@@ -100,7 +103,7 @@ func invalidUTF8(data []byte) int {
 
 func nextContent(lines []string, start int) int {
 	for i := start; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) != "" {
+		if !onlySpace.MatchString(lines[i]) {
 			return i
 		}
 	}

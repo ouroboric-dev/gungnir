@@ -1,8 +1,12 @@
 package layers
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 )
 
 // level is a level in memory. The paths are relative to standards/.
@@ -109,5 +113,147 @@ func TestRules(t *testing.T) {
 	rules, _ := checkRules([]Level{level("top", files{"a.md": must}), level("low", files{"b.md": "\n## YG-AA-01 (MUST) y z\n\nTightens: OU-AA-01 (why)\n"})})
 	if r := rules["YG-AA-01"]; r.ID != "YG-AA-01" || r.Word != "MUST" || r.Title != "y z" || strings.Join(r.Tightens, " ") != "OU-AA-01" || r.Level != "low" || r.Where != "standards/b.md:2" {
 		t.Errorf("YG-AA-01 = %+v", r)
+	}
+}
+
+// A heading that a reader sees as a rule is a rule or a problem, and never nothing. The script passes most of these in
+// silence.
+func TestAHeadingThatOnlyLooksLikeARule(t *testing.T) {
+	const parse = "rule heading does not parse"
+	for name, text := range map[string]string{
+		"a space before":            " ## OU-AA-01 (MUST) x",
+		"three spaces before":       "   ## OU-AA-01 (MUST) x",
+		"bold":                      "## **OU-AA-01** (MUST) x",
+		"underlined":                "## __OU-AA-01__ (MUST) x",
+		"code":                      "## `OU-AA-01` (MUST) x",
+		"a link":                    "## [OU-AA-01](https://x/y) (MUST) x",
+		"a link at its end":         "## OU-1[x](https://x/y) (MUST) x",
+		"half a link":               "## [OU](u)-AA-01 (MUST) x",
+		"a zero-width space":        "## O\u200bU-AA-01 (MUST) x",
+		"a soft hyphen":             "## OU\u00ad-AA-01 (MUST) x",
+		"another hyphen":            "## OU\u2011AA\u201001 (MUST) x",
+		"a minus":                   "## OU\u2212AA\u221201 (MUST) x",
+		"full width":                "## \uff2f\uff35\uff0dAA-01 (MUST) x",
+		"Cyrillic":                  "## \u041eU-\u0410\u0410-01 (MUST) x",
+		"Greek":                     "## \u039fU-\u0391\u0391-01 (MUST) x",
+		"an accent":                 "## O\u0301U-AA-01 (MUST) x",
+		"Arabic digits":             "## OU-AA-\u0660\u0661 (MUST) x",
+		"lower case":                "## ou-aa-01 (must) x",
+		"lower case, two parts":     "## rr-13 (must) x",
+		"an entity":                 "## OU&#45;AA&hyphen;01 (MUST) x",
+		"an escape":                 "## OU\\-AA\\-01 (MUST) x",
+		"a comment":                 "## <!-- x -->OU-<!-- y -->AA-01 (MUST) x",
+		"a tag":                     "## <b>OU</b>-AA-01 (MUST) x",
+		"quotes":                    "## \u201cOU-AA-01\u201d (MUST) x",
+		"a tab":                     "##\tOU-AA-01 (MUST) x",
+		"underlined with =":         "OU-AA-01 (MUST) x\n===",
+		"underlined with -":         "OU-AA-01 (MUST)\nx\n  ---",
+		"in a quote":                "> ## OU-AA-01 (MUST) x",
+		"in a quote, underlined":    "> OU-AA-01 (MUST) x\n> ---",
+		"in a list item":            "- ## OU-AA-01 (MUST) x",
+		"in a numbered item":        "12. ## OU-AA-01 (MUST) x",
+		"below a list item":         "- a\n\n    ## OU-AA-01 (MUST) x",
+		"in an item in an item":     "1. a\n   - b\n\n     ## OU-AA-01 (MUST) x",
+		"in a quote in an item":     "- > ## OU-AA-01 (MUST) x",
+		"after a lazy line":         "- a\nb\n    \n    ## OU-AA-01 (MUST) x",
+		"after an empty item":       "-\n\n  OU-AA-01 (MUST) x\n---",
+		"in HTML":                   "<h2>OU-AA-01 (MUST) x</h2>",
+		"after no fence":            "``` a`b\n## OU-AA-1 (MUST) x",
+		"after a fence in an item":  "- ```\n  a\n  ```\n\n## OU-AA-1 (MUST) x\n\n- ```\n  a\n  ```",
+		"after a comment":           "<!--\n```\n-->\n\n## OU-AA-1 (MUST) x\n\n<!--\n```\n-->",
+		"after a comment on a line": "<!-- a -->\n## OU-AA-1 (MUST) x",
+		"after pre":                 "<pre>\n\n~~~\n</pre>\n## OU-AA-1 (MUST) x\n<PRE>\n~~~\n</PRE>",
+		"after a div":               "<div>\n```\n\n## OU-AA-1 (MUST) x\n\n<div>\n```\n",
+		"after a tag on its line":   "<x-y a=\"b\">\n```\n\n## OU-AA-1 (MUST) x\n\n</x-y>\n```\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, problems := checkRules([]Level{level("top", map[string]string{"a.md": text + "\n"})})
+			expect(t, problems, parse)
+		})
+	}
+	// What no reader takes for a rule heading.
+	for name, text := range map[string]string{
+		"a word with a hyphen":        "## One-way in\n## Read-only\n### Spec-driven work\n## The rule OU-AA-01\n## PR-friendly\n## step-1",
+		"code by its indentation":     "a\n\n    ## OU-AA-1 (MUST) x",
+		"code in a list item":         "- a\n\n      ## OU-AA-1 (MUST) x",
+		"a fence in a list item":      "- ```md\n  ## OU-AA-1 (MUST) x\n  ```\n1. a\n\n   ~~~\n   ## OU-AA-1 (MUST) x\n   ~~~",
+		"a fence in a quote":          "> ```md\n> ## OU-AA-1 (MUST) x\n> ```",
+		"a shorter end, a text at it": "````\n```\n## OU-AA-1 (MUST) x\n```` a\n## OU-AA-1 (MUST) x\n    ````\n## OU-AA-1 (MUST) x\n````",
+		"no list in a paragraph":      "a\n2. ## OU-AA-1 (MUST) x",
+		"a tag in a paragraph":        "a\n<x>\n```\n## OU-AA-1 (MUST) x\n```",
+		"a line in a paragraph":       "a\nOU-AA-01 (MUST) x\n\n---\n\nOU-AA-01 is a rule.",
+		"no space after #":            "#OU-AA-01 (MUST) x",
+		"a table":                     "OU-AA-01 | x\n--- | ---\n",
+		"breaks and front matter":     "---\ntitle: x\n---\n\n* * *\n\n- - -\n",
+	} {
+		t.Run("no heading: "+name, func(t *testing.T) {
+			_, problems := checkRules([]Level{level("top", map[string]string{"a.md": text + "\n"})})
+			expect(t, problems)
+		})
+	}
+	for name, c := range map[string]struct{ text, want string }{
+		"at the end":          {"a\n\n```sh\n## OU-AA-01 (MUST) x\n", "top:standards/a.md:3: this fenced block has no end, so what follows is not read"},
+		"at the end, a quote": {"> ~~~\n> a", "a.md:1: this fenced block has no end"},
+		"with its list item":  {"- ```\n  a\n\n## OU-AA-01 (MUST) x", "a.md:1: this fenced block has no end"},
+		"too deep":            {strings.Repeat("> ", 101) + "a", "a.md:1: more than 100 lists and quotes in one another"},
+	} {
+		t.Run("a fence with no end, or no bottom: "+name, func(t *testing.T) {
+			_, problems := checkRules([]Level{level("top", map[string]string{"a.md": c.text + "\n"})})
+			expect(t, problems, c.want)
+		})
+	}
+}
+
+func TestATightensLineOutOfItsPlace(t *testing.T) {
+	const top, want = "## OU-AA-01 (MUST) x\n", "low:standards/b.md:3: a Tightens line stands right under its rule heading, in the form 'Tightens: none' or 'Tightens: <ID>[ (<text>)], ...'"
+	for name, text := range map[string]string{
+		"indented":                           "\n  Tightens: OU-AA-01",
+		"indented as code":                   "\n    Tightens: OU-AA-01",
+		"bold":                               "\n**Tightens:** OU-AA-01",
+		"lower case":                         "\ntightens: OU-AA-01",
+		"a space before the colon":           "\nTightens : OU-AA-01",
+		"another colon":                      "\nTightens\uff1a OU-AA-01",
+		"after a line that only looks empty": "\u200b\nTightens: OU-AA-01",
+		"after a text":                       "a\nTightens: OU-AA-01",
+		"in a list":                          "\n- Tightens: OU-AA-01",
+		"in a quote":                         "\n> Tightens: OU-AA-01",
+		"twice":                              "Tightens: OU-AA-01\nTightens: OU-AA-01",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, problems := checkRules([]Level{level("top", map[string]string{"a.md": top}), level("low", map[string]string{"b.md": "## YG-AA-01 (MUST) y\n" + text + "\n"})})
+			expect(t, problems, want)
+		})
+	}
+	for name, text := range map[string]string{
+		"after lines with nothing but spaces": "## YG-AA-01 (MUST) y\n \u00a0\t\n\x1c\nTightens: OU-AA-01\n",
+		"no line of it":                       "# How\n\n**Tightens:** names rules.\n\n## YG-AA-01 (MUST) y\n\nIt tightens: a.\n\n```\nTightens: x\n```\n\n## More\n\nTightens: a word\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			rules, problems := checkRules([]Level{level("top", map[string]string{"a.md": top}), level("low", map[string]string{"b.md": text})})
+			expect(t, problems)
+			if rules["YG-AA-01"].ID == "" {
+				t.Error("no rule")
+			}
+		})
+	}
+}
+
+// The text of a layer stands in the messages. It starts no line, where GitHub would take ::error:: as a command, and
+// sends nothing to a terminal.
+func TestAProblemIsOneLine(t *testing.T) {
+	const nasty = "a\n::error::b\r\x1b[31m\u202e\u2028\x7f"
+	quoted, err := json.Marshal(nasty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted = bytes.ReplaceAll(quoted, []byte("\x7f"), []byte(`\u007f`)) // YAML refuses the character itself
+	low := level("low", map[string]string{"x.yaml": string(quoted) + ": [2]\n", nasty + ".md": "## OU-AA-01\x1b[31m\u202e x\n"})
+	low.Odd = []Odd{{Path: "standards/" + nasty, What: Link}}
+	problems := problemsOf(level("top", map[string]string{"x.yaml": string(quoted) + ": [" + string(quoted) + "]\n"}), low)
+	expect(t, problems, `low:standards/a\u000a::error::b\u000d\u001b[31m\u202e\u2028\u007f: is a symbolic link`, "rule heading does not parse", `x.yaml: a\u000a::error::b\u000d\u001b[31m\u202e\u2028\u007f: drops a\u000a::error::b`)
+	for _, p := range append(problems, Problem{Level: "l", Where: "w\xff", Message: "\t"}) {
+		if s := p.String(); strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) || !utf8.ValidString(s) {
+			t.Errorf("%q", s)
+		}
 	}
 }

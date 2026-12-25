@@ -3,9 +3,11 @@
 package layers
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/ouroboric-dev/gungnir/schema"
 )
@@ -36,7 +38,21 @@ func (p Problem) String() string {
 	if p.Warning {
 		kind = "warning: "
 	}
-	return p.Level + ":" + p.Where + ": " + kind + p.Message
+	return onOneLine(p.Level + ":" + p.Where + ": " + kind + p.Message)
+}
+
+// onOneLine writes each character that does not print as its number, since names and text of a layer stand in a problem:
+// none may start a line, where GitHub reads ::error:: as a command, or reach a terminal as a control character.
+func onOneLine(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToValidUTF8(s, "\ufffd") {
+		if unicode.IsPrint(r) {
+			b.WriteRune(r)
+		} else {
+			fmt.Fprintf(&b, `\u%04x`, r)
+		}
+	}
+	return b.String()
 }
 
 const (
@@ -46,6 +62,7 @@ const (
 	lintConfig    = ".pre-commit-config.yaml"
 	markdown      = ".md"
 	yamlExtension = ".yaml"
+	largest       = 1 << 20 // bytes of a file; the strict YAML reader has the same limit
 )
 
 // isRead reports whether the check reads a file at the path.

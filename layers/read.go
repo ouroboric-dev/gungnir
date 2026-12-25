@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ouroboric-dev/gungnir/schema"
 )
@@ -63,7 +64,28 @@ func checkOdd(chain []Level) []Problem {
 	for file := range files {
 		expect(file)
 	}
+	near := map[string]string{} // the right path by its sameName
+	known := func(file string) {
+		if name := sameName(file); near[name] == "" {
+			near[name] = file
+		}
+	}
+	for file := range files {
+		known(file)
+	}
+	for limit := range higherIsStricter {
+		known(standards + "/" + limit[0])
+	}
 	for _, level := range chain {
+		notRead := func(path string) {
+			right := near[sameName(path)]
+			if right == "" {
+				right = rightName(path)
+			}
+			if right != path && !files[path] {
+				problems = append(problems, Problem{Level: level.Name, Where: path, Message: "the check does not read this name: write " + right})
+			}
+		}
 		for _, o := range level.Odd {
 			below := isBelow(o.Path, standards)
 			place := below || files[o.Path] || folders[o.Path] || isBelow(o.Path, schema.GuardrailsFolder)
@@ -79,13 +101,46 @@ func checkOdd(chain []Level) []Problem {
 			}
 			if place {
 				problems = append(problems, Problem{Level: level.Name, Where: o.Path, Message: o.message()})
+			} else if o.What == PlainFile {
+				notRead(o.Path)
 			}
 		}
-		for _, file := range level.Files.inStandards(yamlExtension) { // the levels below are held to it
+		data := level.Files.inStandards(yamlExtension)
+		for _, file := range data {
+			notRead(file)
+		}
+		for _, file := range data { // the levels below are held to it
 			expect(file)
+			known(file)
 		}
 	}
 	return problems
+}
+
+// sameName is one name for the paths that a person may take for one another: in another case, or with .yml for .yaml.
+func sameName(path string) string {
+	path = strings.ToLower(path)
+	if name, ok := strings.CutSuffix(path, ".yml"); ok {
+		return name + yamlExtension
+	}
+	return path
+}
+
+// rightName is the path that the check reads for a file of standards/ whose extension only looks like Markdown or YAML,
+// and the path itself for any other file.
+func rightName(path string) string {
+	extension := filepath.Ext(path)
+	name := strings.TrimSuffix(path, extension)
+	if !isBelow(path, standards) {
+		return path
+	}
+	switch strings.ToLower(extension) {
+	case ".md", ".markdown", ".mdx":
+		return name + markdown
+	case ".yaml", ".yml":
+		return name + yamlExtension
+	}
+	return path
 }
 
 // readTree reads a level from the working tree whose top is dir. It follows no link and opens nothing but regular files.
@@ -131,7 +186,11 @@ func (l *Level) visit(dir, path string) {
 		switch path {
 		case gitmodules, lintConfig:
 		case filepath.Dir(schema.GuardrailsFolder): // nothing else in .ygg is read
-			l.visit(dir, schema.GuardrailsFolder)
+			for _, e := range entries {
+				if at := path + "/" + e.Name(); strings.EqualFold(at, schema.GuardrailsFolder) {
+					l.visit(dir, at)
+				}
+			}
 		default:
 			for _, e := range entries {
 				l.visit(dir, path+"/"+e.Name())
@@ -141,6 +200,8 @@ func (l *Level) visit(dir, path string) {
 		l.Odd = append(l.Odd, Odd{Path: path, What: PlainFile})
 	case !info.Mode().IsRegular():
 		unreadable("not a regular file") // to open a pipe would wait for ever
+	case info.Size() > largest:
+		unreadable("larger than 1 MiB")
 	default:
 		data, err := os.ReadFile(at)
 		if err != nil {

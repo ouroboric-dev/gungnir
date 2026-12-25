@@ -3,8 +3,11 @@ package layers
 import (
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/ouroboric-dev/gungnir/schema"
 )
 
 const (
@@ -145,10 +148,12 @@ func TestMergedNamesTheLayer(t *testing.T) {
 	walk = func(at string, v *Value) {
 		switch {
 		case v.Map != nil:
+			lines = append(lines, at+": mapping "+v.Layer)
 			for _, k := range sortedKeys(v.Map) {
 				walk(at+"."+k, v.Map[k])
 			}
 		case v.List != nil:
+			lines = append(lines, at+": list "+v.Layer)
 			for i, e := range v.List {
 				walk(fmt.Sprintf("%s[%d]", at, i), e)
 			}
@@ -161,18 +166,57 @@ func TestMergedNamesTheLayer(t *testing.T) {
 		}
 	}
 	walk("", merged[baseline])
-	want := `.empty.later = 1 low
+	want := `: mapping top
+.empty: mapping top
+.empty.later = 1 low
+.guarded: list top
 .guarded[0] = "a" top
 .guarded[1] = 14 top
 .guarded[2] = "b" mid
 .guarded[3] = "14" mid
 .guarded[4] = "c" low
+.images: mapping top
 .images.max = 5 top
 .images.min_age_days = 21 mid
 .mode = "strict" top
+.new: mapping mid
+.new.k: list mid
 .new.k[0] = "x" mid
+.new.k[1]: mapping mid
 .new.k[1].y = "z" mid`
 	if got := strings.Join(lines, "\n"); got != want {
 		t.Errorf("merged:\n%s\nwant:\n%s", got, want)
 	}
+}
+
+// A list in a list in a list costs what its text costs, and not the text of each of them.
+func TestDataNestedLists(t *testing.T) {
+	const depth = 9990
+	text := "a: " + strings.Repeat("[", depth) + strings.Repeat("]", depth) + "\n"
+	data, err := schema.DecodeStrictYAML("x.yaml", []byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	v := own(data, "top", true)
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > 20<<20 {
+		t.Errorf("%d bytes for a file of %d", used, len(text))
+	}
+	kept := 0
+	var walk func(v *Value)
+	walk = func(v *Value) {
+		kept += len(v.text)
+		for _, e := range v.List {
+			walk(e)
+		}
+	}
+	walk(v.Map["a"])
+	if kept > len(text) {
+		t.Errorf("keeps %d bytes of text for a file of %d", kept, len(text))
+	}
+	low := "a: [" + strings.Repeat("[", depth-1) + "1" + strings.Repeat("]", depth-1) + "]\n"
+	_, problems := checkData(dataChain("x.yaml", text, low))
+	expect(t, problems, "a: drops [[")
 }

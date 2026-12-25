@@ -72,7 +72,11 @@ func TestAFileThatCannotBeRead(t *testing.T) {
 			dir := t.TempDir()
 			write(t, dir, "standards/"+baseline, text)
 			write(t, dir, "standards/z.yaml", "a: 2\n")
-			expect(t, problemsOf(top, readLevel(t, dir, "low")), "low:standards/hvergelmir/baseline.yaml: does not parse: ", "low:standards/z.yaml: a: no direction")
+			want := "does not parse: "
+			if len(text) > 1<<20 {
+				want = "cannot be read: larger than 1 MiB"
+			}
+			expect(t, problemsOf(top, readLevel(t, dir, "low")), "low:standards/hvergelmir/baseline.yaml: "+want, "low:standards/z.yaml: a: no direction")
 		})
 	}
 	t.Run("Markdown that is not UTF-8", func(t *testing.T) {
@@ -80,6 +84,16 @@ func TestAFileThatCannotBeRead(t *testing.T) {
 		write(t, dir, "standards/b.md", "# B \xff\xfe\n## OU-AA-01 (MUST) x\n")
 		write(t, dir, "standards/c.md", "## OU-AA-01 (MUST) x\n")
 		expect(t, problemsOf(top, readLevel(t, dir, "low")), "low:standards/b.md: cannot be read: not UTF-8 (byte 4)", "low:standards/c.md:1: duplicate rule ID")
+	})
+	t.Run("Markdown of 1 MiB, and of a byte more", func(t *testing.T) {
+		dir := t.TempDir()
+		write(t, dir, "standards/b.md", strings.Repeat("x", 1<<20))
+		write(t, dir, "standards/c.md", strings.Repeat("x", 1<<20+1))
+		low := readLevel(t, dir, "low")
+		expect(t, problemsOf(top, low), "low:standards/c.md: cannot be read: larger than 1 MiB")
+		if _, read := low.Files["standards/c.md"]; read || len(low.Files["standards/b.md"]) != 1<<20 {
+			t.Error("the size was not asked first")
+		}
 	})
 	// Opening a pipe would wait for ever, so it is not opened.
 	for _, path := range []string{"standards/b.md", "standards/b.yaml", ".gitmodules", ".pre-commit-config.yaml", ".ygg/guardrails/hierarchy.yaml"} {
@@ -257,4 +271,40 @@ func TestASubmoduleInStandards(t *testing.T) {
 	x := level("mid", map[string]string{"x/y.yaml": "a: 1\n"})
 	expect(t, checkOdd([]Level{{Name: "top"}, x, sub}), "low:standards/x: is a submodule")
 	expect(t, checkOdd([]Level{sub, x}))
+}
+
+// A name that the check does not read, and that a person would take for one that it reads.
+func TestANearName(t *testing.T) {
+	top := level("top", map[string]string{baseline: "images: {min_age_days: 14}\n", "Deep/Data.yaml": "a: 1\n"})
+	for path, right := range map[string]string{
+		"standards/hvergelmir/baseline.yml":  "standards/hvergelmir/baseline.yaml",
+		"standards/hvergelmir/Baseline.yaml": "standards/hvergelmir/baseline.yaml",
+		"standards/Hvergelmir/BASELINE.YML":  "standards/hvergelmir/baseline.yaml",
+		"standards/deep/data.yaml":           "standards/Deep/Data.yaml",
+		"standards/urd/Exceptions.yaml":      "standards/urd/exceptions.yaml",
+		"standards/new.yml":                  "standards/new.yaml",
+		"standards/new.YAML":                 "standards/new.yaml",
+		"standards/a.MD":                     "standards/a.md",
+		"standards/a.markdown":               "standards/a.md",
+		"standards/deep/a.mdx":               "standards/deep/a.md",
+		".ygg/guardrails/hierarchy.yml":      ".ygg/guardrails/hierarchy.yaml",
+		".ygg/guardrails/Hierarchy.yaml":     ".ygg/guardrails/hierarchy.yaml",
+		".ygg/Guardrails/hierarchy.yaml":     ".ygg/guardrails/hierarchy.yaml",
+	} {
+		t.Run(path, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, path, "{}\n")
+			expect(t, problemsOf(top, readLevel(t, dir, "low")), "low:"+path+": the check does not read this name: write "+right)
+		})
+	}
+	dir := t.TempDir()
+	for _, path := range []string{"standards/Deep/Data.yaml", "standards/a.txt", "standards/yml", "standards/a.md.bak", ".ygg/factory.yaml", ".ygg/guardrails/other.yaml", ".ygg/x/hierarchy.yml"} {
+		write(t, dir, path, "a: 1\n")
+	}
+	expect(t, problemsOf(top, readLevel(t, dir, "low")))
+	// Two layers may spell a name in two ways, and a third then has the choice.
+	mid := level("mid", map[string]string{"deep/data.yaml": "a: 1\n"})
+	expect(t, problemsOf(top, mid, level("low", map[string]string{"deep/data.yaml": "a: 1\n"})), "mid:standards/deep/data.yaml: the check does not read this name")
+	// The top of a chain has no layer above it to compare with, but the baseline has a known name.
+	expect(t, problemsOf(level("top", map[string]string{"hvergelmir/Baseline.yaml": "a: 1\n"})), "write standards/hvergelmir/baseline.yaml")
 }
