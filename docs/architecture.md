@@ -107,11 +107,18 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Describes the agent adapters: package `agent` holds `Spec` (name, how to make the adapter, whether it reads images, is
   paid, runs local models, runs only in a sandbox, its firewall hosts and the JSON schema of its `options:`), `Registry` (the list of specs), `Hosts` and
   `ResolveLocal`, which reads a `local/<name>` model from the model list. The adapters live in gleipnir.
+- Says what a role reaches through a gateway (change credential-gateway-claude-code): `Spec.Gateway` gives a
+  `GatewayNeed` (the provider and the full model names a session of the role may ask for), or an error that names the
+  models the adapter knows. `Registry.Gateway` gives nil for an adapter without the function and for a local model.
 - Defines the model list of the local models: `models.schema.json`, `ParseModels` (the schema, then the checks it cannot make:
   one DNS label for the server name, a port that is not 8080, clean absolute folders, plain `args` keys and values) and
   `Preset`, which writes llama-server's preset INI. The `models:` section of `factory.yaml` holds `file`, the path of that
   list. `SandboxSpec.Models` (`ModelServer`: network, name, port) lets a sandbox reach the shared model server; `Validate`
   checks it with `ValidModelHost` and `ValidModelNetwork`.
+- `SandboxSpec.Gateway` (`Gateway`: network, name, port; change credential-gateway-claude-code) lets a sandbox reach the
+  gateway through which its session reaches its provider, alone or beside `Models`. `Validate` holds it to the model
+  server's forms, and refuses a gateway that shares its network or its name with the model server, and, beside a
+  gateway, a service with the name of either: the firewall opens a name's ports on every address the name has.
 - Defines `Tracker`, and the `Board`, `Card` and `Column` it returns: six columns in reading order, a board that is
   checked (no unknown column, no task twice, a blocked card says why).
 - Defines the tracker work item (`TrackerItem`, `tracker-item.schema.json`, `ygg.tracker-item/v1`) and its revision
@@ -506,6 +513,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   leaf's rules beside it. Which realms a session gets, and reading their files, is Odin's.
 - `Task.Output` names the contract a session returns, and `Result.Submitted` holds the output document of the last
   accepted `submit`; when that call named a draft file, the adapter reads the file from the workspace. An adapter that hands outputs back through `ygg-submit` implements `Submitter`.
+- `Task.Gateway` (`SessionGateway`: the gateway's address and the session's placeholder, or nil) says how a session
+  reaches its provider. Its `String` and `GoString` hide both, so a task printed with `%v`, `%+v` or `%#v` holds neither.
 - `Task.Images` lists PNG files in the session's working folder (relative paths, no `..`; `Task.CheckImages` refuses the rest).
   An adapter that reads images implements `ImageReader`; one that does not implement it reads none. A task with images
   goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `factory.yaml`
