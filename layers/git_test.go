@@ -730,3 +730,20 @@ func TestAFileThatDoesNotCome(t *testing.T) {
 		t.Errorf("error %v", err)
 	}
 }
+
+// Git takes the buffer for a request at once, and many operators have set a large one.
+func TestALargePostBuffer(t *testing.T) {
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	config, err := os.OpenFile(os.Getenv("GIT_CONFIG_GLOBAL"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintln(config, "[http]\n\tpostBuffer = 524288000")
+	if err := config.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if l := readAt(t, h.address(t, "top"), ""); len(l.Files) != 5 {
+		t.Errorf("files %q", sortedKeys(l.Files))
+	}
+}

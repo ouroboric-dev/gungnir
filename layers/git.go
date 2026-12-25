@@ -290,6 +290,7 @@ func (s *gitSource) git(ctx context.Context, dir, in string, most int, local boo
 		"-c", "protocol.version=2", // an older one gives no file by its ID
 		"-c", "fetch.unpackLimit=1", "-c", "transfer.unpackLimit=1", // one pack for each fetch, which the limit then holds for
 		"-c", "core.bigFileThreshold=1m", // a larger file is never whole in git's memory
+		"-c", "http.postBuffer=1m", // git's own size; it takes the whole buffer at once, under the limit on memory below
 		"-c", "maintenance.auto=false", "-c", "gc.auto=0"}, args...)...) // nothing goes on in the background
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1",
