@@ -16,10 +16,41 @@ import (
 type child struct {
 	name string
 	addr schema.Address // the zero value for a relative one in a repository whose own address is not known
+	key  string         // of the address
 }
 
+// mostChildren is how many repositories one layer lists, those below standards/ too.
+const mostChildren = 1000
+
 func lists(children []child, a schema.Address) bool {
-	return slices.ContainsFunc(children, func(c child) bool { return same(c.addr, a) })
+	k := key(a)
+	return k != "" && slices.ContainsFunc(children, func(c child) bool { return c.key == k })
+}
+
+// key is one text for all addresses that are the same, and "" for one that is not known, which is the same as none.
+func key(a schema.Address) string {
+	if a == (schema.Address{}) {
+		return ""
+	}
+	_, _, host, path := split(a)
+	if decoded, err := url.PathUnescape(path); err == nil {
+		path = decoded
+	}
+	path = strings.TrimSuffix(strings.TrimSuffix(path, "/"), ".git")
+	if host = lower(host); host == "github.com" {
+		path = lower(path)
+	}
+	return host + "/" + path
+}
+
+// lower lowers A to Z alone, as Address.Same does.
+func lower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
 
 // same is Address.Same, but the port that a scheme has anyway does not count.
@@ -38,9 +69,11 @@ func withoutPort(a schema.Address) schema.Address {
 func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarchy) ([]child, []Problem, error) {
 	var children []child
 	var problems []Problem
+	listed := map[string]bool{}
 	add := func(a schema.Address, name string) {
-		if !lists(children, a) {
-			children = append(children, child{name, a})
+		if k := key(a); k == "" || !listed[k] {
+			listed[k] = true
+			children = append(children, child{name, a, k})
 		}
 	}
 	say := func(format string, args ...any) {
@@ -52,11 +85,17 @@ func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarch
 	} else if err != nil {
 		return nil, nil, err
 	}
+	if len(submodules)+len(h.Children) > mostChildren {
+		return nil, nil, errors.New("lists more than 1,000 repositories")
+	}
 	holder := map[string]string{} // the submodule at each path
 	for _, name := range sortedKeys(submodules) {
 		if name == "" {
 			say("holds a submodule with no name")
 			continue
+		}
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
 		}
 		values, bad := submodules[name], false
 		wrong := func(format string, args ...any) {
@@ -85,7 +124,7 @@ func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarch
 		} else {
 			holder[at] = name
 		}
-		a, childName, err := childAddress(values["url"][0], level.Addr)
+		a, childName, err := childAddress(strings.Clone(values["url"][0]), level.Addr) // not to keep all that git printed
 		if err != nil {
 			wrong("%s", err)
 		} else if !isBelow(at, standards) {
@@ -102,11 +141,34 @@ func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarch
 func leadsUp(p string) bool { return slices.Contains(strings.Split(p, "/"), "..") }
 
 // cut shortens a name that a message repeats.
-func cut(name string) string {
-	if r := []rune(name); len(r) > 100 {
-		return string(r[:100]) + "…"
+func cut(name string) string { return cutAt(name, 100) }
+
+func cutAt(text string, most int) string {
+	if r := []rune(text); len(r) > most {
+		return string(r[:most]) + "…"
 	}
-	return name
+	return text
+}
+
+// few holds the first ten of a list, which a repository may make as long as it likes, and how long it is.
+type few struct {
+	first []string
+	count int
+}
+
+func (f *few) add(text string) { f.addAll(few{[]string{cutAt(text, 1000)}, 1}) }
+
+func (f *few) addAll(more few) {
+	f.first = append(f.first, more.first[:min(len(more.first), 10-len(f.first))]...)
+	f.count += more.count
+}
+
+func (f few) String() string {
+	text := strings.Join(f.first, ", ")
+	if more := f.count - len(f.first); more > 0 {
+		text += fmt.Sprintf(", and %d more", more)
+	}
+	return text
 }
 
 // childAddress reads the address of a submodule in the repository at base. Where base is not known, a relative address
@@ -158,33 +220,6 @@ func (s *gitSource) submodules(ctx context.Context, text []byte) (map[string]map
 		all[name][rest] = append(all[name][rest], value)
 	}
 	return all, nil
-}
-
-// listedBelow finds names among the repositories that the levels of a chain list. What a repository outside the chain
-// lists is not known, so it counts as unread. The walk below a layer (T008) takes its place.
-func listedBelow(chain []Level, children [][]child) below {
-	return func(holder int, names []string) (map[string]bool, []string) {
-		found := map[string]bool{}
-		var unread []string
-		for n := holder; n < len(chain); n++ {
-			next := schema.Address{}
-			if n+1 < len(chain) {
-				next = chain[n+1].Addr
-			}
-			for _, c := range children[n] {
-				found[c.name] = true
-				if c.addr == (schema.Address{}) {
-					unread = append(unread, c.name)
-				} else if !same(c.addr, next) {
-					unread = append(unread, hostAndPath(c.addr))
-				}
-			}
-			if !lists(children[n], next) { // what follows in the chain is not below this level
-				break
-			}
-		}
-		return found, unread
-	}
 }
 
 // split takes an address apart as it is written: <scheme>://[<user>@]<host>/<path>, or git@<host>:<path>, whose path is

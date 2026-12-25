@@ -26,11 +26,11 @@ type tree struct {
 func (s *tree) Read(_ context.Context, a schema.Address, commit string) (Level, error) {
 	s.asked = append(s.asked, a.String())
 	for address, texts := range s.repos {
-		if parse(s.t, address).Same(a) {
+		if same(parse(s.t, address), a) {
 			l := Level{Files: Files{}, At: strings.Repeat("1", 40)}
 			for path, text := range texts {
-				if text == "a link" {
-					l.Odd = append(l.Odd, Odd{Path: path, What: Link})
+				if what, ok := map[string]What{"a link": Link, "another name": OtherName, "a plain file": PlainFile}[text]; ok {
+					l.Odd = append(l.Odd, Odd{Path: path, What: what})
 				} else {
 					l.Files[path] = []byte(text)
 				}
@@ -79,6 +79,9 @@ func checkout(t *testing.T, origin string, own texts) string {
 	dir := filepath.Join(t.TempDir(), "folder")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(codeOwnerFiles, func(path string) bool { _, ok := own[path]; return ok }) {
+		write(t, dir, "CODEOWNERS", "* @org/team\n") // else each check of a repository with a parent warns
 	}
 	for path, text := range own {
 		write(t, dir, path, text)
@@ -585,7 +588,6 @@ func TestABadGitmodules(t *testing.T) {
 	}
 }
 
-// Until the walk of T008 is there, a scope is known only as far as the chain itself lists repositories.
 func TestChainWithAScopeThatCannotBeChecked(t *testing.T) {
 	s, own := threeLevels(t)
 	mid := s.repos[hub+"mid"]
@@ -611,7 +613,7 @@ func TestChainWithAScopeThatCannotBeChecked(t *testing.T) {
 	mid[up] = parent(hub+"top", hub+"leaf", hub+"side")
 	mid[gitmodules] = submodule("x", "y", "../side.git")
 	mid["standards/"+exceptions] = scoped("[leaf, side, zz]")
-	const want = "mid: EX-2026-001: cannot check the scope: zz was not found, and these repositories below mid could not be read: github.com/org/side"
+	const want = "mid: EX-2026-001: cannot check the scope: zz was not found, and these repositories below mid could not be read: https://github.com/org/side.git: it cannot be read"
 	r, err := Resolve(t.Context(), options(s, dir))
 	if err == nil || err.Error() != want || r == nil || len(r.Problems) != 0 || names(r.Chain) != "top > mid > leaf" {
 		t.Errorf("result %+v, error %v", r, err)

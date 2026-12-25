@@ -678,8 +678,21 @@ as its `parent`.
   Only the link of the checked repository is looked at. One that is missing higher up is found by the check of that repository.
 - **Names of options** in messages are those of `Options.Flags`, `--repo` and `--parent` when it is empty.
 - **Names.** A message names a repository by the last segment of its address, and by host and path when two of the chain share it.
-- **A scope that cannot be checked** gives an error beside the result. For now a name of a scope is looked for only among the
-  repositories that the chain lists.
+- **A scope** that names repositories starts a walk below the layer that holds the record: its children, their children, and so on, each at its
+  head and read once. It ends when each name is listed somewhere, also by a repository that cannot be read itself. When a name is not found and
+  something below could not be read, the scope cannot be checked, which gives an error beside the result. The error names each such repository and
+  why, the first ten of them. A `.gitmodules` with a problem counts, since it may lack a name, and so does a link or a name that only looks right in the place of
+  that file or of `hierarchy.yaml`. The holder of the record and the layers above it are not below it, whoever lists them.
+- **The limits of a walk.** A layer lists at most 1,000 repositories, those below `standards/` too; more is an error. One walk comes to at most 1,000
+  repositories, with those that failed, and all walks of one check end after 10 minutes. What is left then counts as not read, and never as looked at.
+- **The hosts of a walk** are the layer's own, those of the repositories that it lists itself, and those under `hosts:` in its own
+  `hierarchy.yaml`. What a repository further down lists on another host is not asked for, and the message holds the line to add. The `hosts:` of
+  another layer opens nothing for this walk. A port is part of the host; the usual one, 443 for `https` and 22 for `ssh`, is left out in `hosts:`.
+- **Code owners.** A repository with a parent gets a warning when no owner stands behind `.ygg/guardrails/hierarchy.yaml`. The check reads the first
+  of `.github/CODEOWNERS`, `CODEOWNERS` and `docs/CODEOWNERS`, as GitHub does, and the last line there that covers the file counts. What the check
+  cannot tell gives the warning too: a link or a submodule in one of these places or at its folder, a folder that cannot be opened, a file that is
+  tracked and not checked out, one of 3,000,000 bytes or more or with a byte order mark, and, unless a later line covers the file, a line with a `\`,
+  with a pattern that is no UTF-8, or that covers the file and has an owner that is no `@<user>`, `@<organisation>/<team>` or address of mail.
 
 ## Depends on
 

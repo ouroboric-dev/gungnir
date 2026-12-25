@@ -30,9 +30,9 @@ func exceptionChain(top, low string) []Level {
 }
 
 // inTree is a tree with helheim-go, odin and gleipnir below each layer, and voluspa below the first too.
-func inTree(holder int, names []string) (map[string]bool, []string) {
+func inTree(holder int, names []string) (map[string]bool, few) {
 	found := map[string]bool{"helheim-go": true, "odin": true, "gleipnir": true, "voluspa": holder == 0}
-	return found, nil
+	return found, few{}
 }
 
 func noon(day string) time.Time {
@@ -179,9 +179,9 @@ func TestScope(t *testing.T) {
 		return checkExceptions(chain, rules, 1, below, noon(today))
 	}
 	star := changed(t, "[helheim-go, odin, gleipnir]", `["*"]`)
-	problems, err := run(exceptionChain(strings.NewReplacer("RR-13", "OU-AA-01", "-001", "-002").Replace(star), star), func(int, []string) (map[string]bool, []string) {
+	problems, err := run(exceptionChain(strings.NewReplacer("RR-13", "OU-AA-01", "-001", "-002").Replace(star), star), func(int, []string) (map[string]bool, few) {
 		t.Error("asked for the names below a layer whose scopes are all *")
-		return nil, nil
+		return nil, few{}
 	})
 	expect(t, problems)
 	if err != nil {
@@ -191,9 +191,9 @@ func TestScope(t *testing.T) {
 	// It is asked once for each layer, for all of its names.
 	var asked []string
 	second := strings.NewReplacer("-001", "-002", "helheim-go", "voluspa").Replace(record)
-	problems, err = run(exceptionChain("", record+second), func(holder int, names []string) (map[string]bool, []string) {
+	problems, err = run(exceptionChain("", record+second), func(holder int, names []string) (map[string]bool, few) {
 		asked = append(asked, string(rune('0'+holder))+" "+strings.Join(names, " "))
-		return map[string]bool{"odin": true, "helheim-go": true, "voluspa": true, "gleipnir": true}, []string{"org/private"}
+		return map[string]bool{"odin": true, "helheim-go": true, "voluspa": true, "gleipnir": true}, few{[]string{"org/private"}, 1}
 	})
 	expect(t, problems)
 	if err != nil || !slices.Equal(asked, []string{"1 gleipnir helheim-go odin voluspa"}) {
@@ -201,8 +201,8 @@ func TestScope(t *testing.T) {
 	}
 
 	// A name that is not found is in doubt when a repository could not be read. The rest is still reported.
-	problems, err = run(exceptionChain("", typo+strings.Replace(second, "  why: y\n", "", 1)), func(int, []string) (map[string]bool, []string) {
-		return map[string]bool{"odin": true, "helheim-go": true, "gleipnir": true}, []string{"org/private", "org/gone"}
+	problems, err = run(exceptionChain("", typo+strings.Replace(second, "  why: y\n", "", 1)), func(int, []string) (map[string]bool, few) {
+		return map[string]bool{"odin": true, "helheim-go": true, "gleipnir": true}, few{[]string{"org/private", "org/gone"}, 2}
 	})
 	expect(t, problems, "EX-2026-002: missing field why")
 	want := "low: EX-2026-001: cannot check the scope: odinn was not found, and these repositories below low could not be read: org/private, org/gone\n" +
@@ -219,10 +219,10 @@ func TestTheErrorOfAScopeIsOneLine(t *testing.T) {
 	text := strings.NewReplacer("EX-2026-001", quoted, "helheim-go, odin, gleipnir", quoted+", zz").Replace(record)
 	chain := exceptionChain("", text)
 	rules, _ := checkRules(chain)
-	_, err := checkExceptions(chain, rules, 1, func(int, []string) (map[string]bool, []string) { return nil, []string{nasty, "org/x"} }, noon("2026-12-12"))
-	line := "low: " + shown + ": cannot check the scope: %s was not found, and these repositories below low could not be read: " + shown + ", org/x"
-	if want := strings.ReplaceAll(line, "%s", shown) + "\n" + strings.ReplaceAll(line, "%s", "zz"); err == nil || err.Error() != want {
-		t.Errorf("error %v\nwant  %s", err, want)
+	_, err := checkExceptions(chain, rules, 1, func(int, []string) (map[string]bool, few) { return nil, few{[]string{nasty, "org/x"}, 2} }, noon("2026-12-12"))
+	line := "low: " + shown + ": cannot check the scope: " + shown + ", zz were not found, and these repositories below low could not be read: " + shown + ", org/x"
+	if err == nil || err.Error() != line {
+		t.Errorf("error %v\nwant  %s", err, line)
 	}
 }
 

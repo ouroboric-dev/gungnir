@@ -57,10 +57,18 @@ type Result struct {
 // error is printed beside the problems, and the exit code is 1 with a problem, else 2. With any other error the Result
 // is nil and the exit code 2. Each line of an error is safe to print.
 func Resolve(ctx context.Context, o Options) (*Result, error) {
-	c := &resolver{git: newGitSource(), source: o.Source}
+	return newResolver(o).run(ctx, o)
+}
+
+func newResolver(o Options) *resolver {
+	c := &resolver{git: newGitSource(), source: o.Source, walkLimit: 10 * time.Minute, known: map[string]*node{}}
 	if c.source == nil {
 		c.source = c.git
 	}
+	return c
+}
+
+func (c *resolver) run(ctx context.Context, o Options) (*Result, error) {
 	r, unsure, err := c.resolve(ctx, o)
 	switch {
 	case ctx.Err() != nil:
@@ -72,8 +80,12 @@ func Resolve(ctx context.Context, o Options) (*Result, error) {
 }
 
 type resolver struct {
-	git    *gitSource // for the repository that is checked, and to read a .gitmodules
-	source Source     // of the layers
+	git    *gitSource       // for the repository that is checked, and to read a .gitmodules
+	source Source           // of the layers
+	known  map[string]*node // what was read, by the key of its address
+
+	walkLimit time.Duration // of all the walks of one check together
+	walkEnd   time.Time     // is set by the first one
 }
 
 // resolve is Resolve, with the error of a scope beside any other.
@@ -139,14 +151,18 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	nameApart(chain)
 
 	r = &Result{Chain: chain}
-	children := make([][]child, len(chain))
+	nodes := make([]*node, len(chain))
 	var bad []Problem
 	for n, level := range chain {
-		var found []Problem
-		if children[n], found, err = c.children(ctx, level, hierarchies[n]); err != nil {
-			return nil, nil, err
+		nodes[n] = &node{level: level, hierarchy: hierarchies[n]}
+		if nodes[n].children, nodes[n].bad, err = c.children(ctx, level, hierarchies[n]); err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", level.Name, err)
 		}
-		bad = append(bad, found...)
+		nodes[n].findHoles()
+		bad = append(bad, nodes[n].bad...)
+		if k := key(level.Addr); k != "" {
+			c.known[k] = nodes[n]
+		}
 	}
 	checked := len(chain) - 1
 	say := func(format string, args ...any) {
@@ -159,10 +175,17 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 		}
 		say("the parent is %s, and %s wants %s", found, flags.Parent, wanted)
 	}
-	if checked > 0 && !lists(children[checked-1], chain[checked].Addr) {
+	if checked > 0 && !lists(nodes[checked-1].children, chain[checked].Addr) {
 		upper := chain[checked-1].Name
 		say(`names %s as its parent, and %s does not list %s: add the line "- %s" to children: in %s of %s, or add it there as a submodule`,
 			upper, upper, chain[checked].Name, asChild(chain[checked].Addr), schema.HierarchyFile, upper)
+	}
+	if hierarchy.Parent != nil {
+		found, err := c.checkOwners(ctx, top, chain[checked].Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		r.Problems = append(r.Problems, found...)
 	}
 	r.Problems = append(append(r.Problems, checkOdd(chain)...), bad...)
 	byID, found := checkRules(chain)
@@ -177,7 +200,7 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	if now.IsZero() {
 		now = time.Now()
 	}
-	found, unsure = checkExceptions(chain, byID, checked, listedBelow(chain, children), now)
+	found, unsure = checkExceptions(chain, byID, checked, c.lookBelow(ctx, nodes), now)
 	r.Problems = append(r.Problems, found...)
 	return r, unsure, nil
 }
