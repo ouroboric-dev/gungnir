@@ -1,12 +1,9 @@
 package schema
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 
 	"github.com/ouroboric-dev/gungnir"
-	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 // ParseSuite parses a hidden suite's tests/manifest.json. A manifest that fails the schema or Validate
@@ -35,19 +32,17 @@ func ParseScore(data []byte) (gungnir.Score, error) {
 	return s, nil
 }
 
-// parseJSON validates one JSON document against the named schema, then decodes it into v without
-// unknown fields and without a second document.
+// parseJSON validates one JSON document against the named schema, then decodes the document that the schema judged into
+// v, without unknown fields.
 func parseJSON(what, schemaName string, data []byte, v any) error {
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	doc, err := readJSON(data)
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	if err := validate(what, schemaName, doc); err != nil {
 		return err
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
+	if err := decodeJudged(doc, v); err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	return nil
