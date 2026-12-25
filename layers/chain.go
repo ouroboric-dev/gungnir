@@ -74,6 +74,7 @@ func Resolve(ctx context.Context, o Options) (*Result, error) {
 type resolver struct {
 	git    *gitSource // for the repository that is checked, and to read a .gitmodules
 	source Source     // of the layers
+	known  []*node    // what was read
 }
 
 // resolve is Resolve, with the error of a scope beside any other.
@@ -139,15 +140,16 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	nameApart(chain)
 
 	r = &Result{Chain: chain}
-	children := make([][]child, len(chain))
+	nodes := make([]*node, len(chain))
 	var bad []Problem
 	for n, level := range chain {
-		var found []Problem
-		if children[n], found, err = c.children(ctx, level, hierarchies[n]); err != nil {
+		nodes[n] = &node{level: level, hierarchy: hierarchies[n]}
+		if nodes[n].children, nodes[n].bad, err = c.children(ctx, level, hierarchies[n]); err != nil {
 			return nil, nil, err
 		}
-		bad = append(bad, found...)
+		bad = append(bad, nodes[n].bad...)
 	}
+	c.known = slices.Clone(nodes)
 	checked := len(chain) - 1
 	say := func(format string, args ...any) {
 		r.Problems = append(r.Problems, Problem{Level: chain[checked].Name, Where: schema.HierarchyFile, Message: fmt.Sprintf(format, args...)})
@@ -159,10 +161,13 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 		}
 		say("the parent is %s, and %s wants %s", found, flags.Parent, wanted)
 	}
-	if checked > 0 && !lists(children[checked-1], chain[checked].Addr) {
+	if checked > 0 && !lists(nodes[checked-1].children, chain[checked].Addr) {
 		upper := chain[checked-1].Name
 		say(`names %s as its parent, and %s does not list %s: add the line "- %s" to children: in %s of %s, or add it there as a submodule`,
 			upper, upper, chain[checked].Name, asChild(chain[checked].Addr), schema.HierarchyFile, upper)
+	}
+	if hierarchy.Parent != nil {
+		r.Problems = append(r.Problems, checkOwners(top, chain[checked].Name)...)
 	}
 	r.Problems = append(append(r.Problems, checkOdd(chain)...), bad...)
 	byID, found := checkRules(chain)
@@ -177,7 +182,7 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	if now.IsZero() {
 		now = time.Now()
 	}
-	found, unsure = checkExceptions(chain, byID, checked, listedBelow(chain, children), now)
+	found, unsure = checkExceptions(chain, byID, checked, c.lookBelow(ctx, nodes), now)
 	r.Problems = append(r.Problems, found...)
 	return r, unsure, nil
 }

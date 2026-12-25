@@ -678,8 +678,16 @@ as its `parent`.
   Only the link of the checked repository is looked at. One that is missing higher up is found by the check of that repository.
 - **Names of options** in messages are those of `Options.Flags`, `--repo` and `--parent` when it is empty.
 - **Names.** A message names a repository by the last segment of its address, and by host and path when two of the chain share it.
-- **A scope that cannot be checked** gives an error beside the result. For now a name of a scope is looked for only among the
-  repositories that the chain lists.
+- **A scope** that names repositories starts a walk below the layer that holds the record: its children, their children, and so on, each at its
+  head and read once. It ends when each name is listed somewhere, also by a repository that cannot be read itself. When a name is not found and
+  something below could not be read, the scope cannot be checked, which gives an error beside the result. The error names each such repository and
+  why. A `.gitmodules` with a problem counts, since it may lack a name.
+- **The hosts of a walk** are the layer's own, those of the repositories that it lists itself, and those under `hosts:` in its own
+  `hierarchy.yaml`. What a repository further down lists on another host is not asked for, and the message holds the line to add. The `hosts:` of
+  another layer opens nothing for this walk.
+- **Code owners.** A repository with a parent gets a warning when no owner stands behind `.ygg/guardrails/hierarchy.yaml`. The check reads the first
+  of `.github/CODEOWNERS`, `CODEOWNERS` and `docs/CODEOWNERS`, as GitHub does, and the last line there that covers the file counts. A line with an
+  owner of a form that GitHub does not take is left out.
 
 ## Depends on
 

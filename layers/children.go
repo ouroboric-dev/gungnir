@@ -160,33 +160,6 @@ func (s *gitSource) submodules(ctx context.Context, text []byte) (map[string]map
 	return all, nil
 }
 
-// listedBelow finds names among the repositories that the levels of a chain list. What a repository outside the chain
-// lists is not known, so it counts as unread. The walk below a layer (T008) takes its place.
-func listedBelow(chain []Level, children [][]child) below {
-	return func(holder int, names []string) (map[string]bool, []string) {
-		found := map[string]bool{}
-		var unread []string
-		for n := holder; n < len(chain); n++ {
-			next := schema.Address{}
-			if n+1 < len(chain) {
-				next = chain[n+1].Addr
-			}
-			for _, c := range children[n] {
-				found[c.name] = true
-				if c.addr == (schema.Address{}) {
-					unread = append(unread, c.name)
-				} else if !same(c.addr, next) {
-					unread = append(unread, hostAndPath(c.addr))
-				}
-			}
-			if !lists(children[n], next) { // what follows in the chain is not below this level
-				break
-			}
-		}
-		return found, unread
-	}
-}
-
 // split takes an address apart as it is written: <scheme>://[<user>@]<host>/<path>, or git@<host>:<path>, whose path is
 // returned as it would stand in an address. The host has no port when it is the one that the scheme has anyway.
 func split(a schema.Address) (scheme, user, host, path string) {
