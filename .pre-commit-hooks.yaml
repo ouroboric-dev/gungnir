@@ -1,0 +1,9 @@
+# A spike, never merged: is the hook of Gungnir built in GitHub's lint, and how long does it take?
+- id: check-layers
+  name: Check the layers above this repository
+  entry: layers check
+  language: golang
+  stages: [pre-commit]
+  pass_filenames: false
+  always_run: true
+  verbose: true
