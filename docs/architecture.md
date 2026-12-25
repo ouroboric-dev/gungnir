@@ -597,17 +597,24 @@ as its `parent`.
 - A fetch uses the operator's git settings: a credential helper is asked, `insteadOf` counts, and so does a header that is set for the
   host alone. It gives nothing else away. Only https and ssh are used, also where a setting says otherwise. A header or a cookie file
   that is set for every host is not sent; git has no way to leave out that header alone for a host that has one of its own, which
-  gets both. No redirect is followed, and the message says to write the address it leads to. No askpass program and no terminal is
-  used, and a helper is told with `credential.interactive=false` to ask nobody. The ssh command is the operator's, chosen as git
-  does, with `-o BatchMode=yes` after it, unless `ssh.variant` or its name says that it is not OpenSSH.
-  A connection that the operator's ssh keeps open for later (`ControlPersist`) stays open, as after any git command of theirs. A
-  helper that goes on in the background, as `git credential-cache` does, ends with the fetch if the fetch started it.
+  gets both. No redirect is followed, and the message says to write the address it leads to. No host can send git to a second
+  one for a part of a repository.
+- An `insteadOf` that lets the address choose the host of a password is refused. git takes the value for the start of a text, so
+  `https://github.com` with no `/` at the end also counts for `https://github.com.other.example`.
+- No askpass program and no terminal is used, and a helper is told with `credential.interactive=false` to ask nobody. The ssh command is
+  the operator's, chosen as git does, with `-o BatchMode=yes -o ForwardAgent=no` after it, unless `ssh.variant` or its name says that it
+  is not OpenSSH. A connection that the operator's ssh keeps open for later (`ControlPersist`) stays open, as after any git command of
+  theirs. A helper that goes on in the background, as `git credential-cache` does, ends with the fetch if the fetch started it.
+- What the operator has set for every host, any address of a `hierarchy.yaml` gets, and the check cannot tell: a helper that answers for
+  every host, a `default` entry in `~/.netrc`, and a global `http.sslCert`. In an ssh command, their own `BatchMode=no` or `-A` counts
+  more than what is added. While a fetch runs, git shows the whole address that an `insteadOf` gives, its password too, in the arguments
+  of its own https program, which every user of the machine may read.
 - A host must take git's protocol 2, or give a file by its ID in an older one. An ssh server that drops `GIT_PROTOCOL`, or a shared
-  connection that was opened without it, may lead to `Server does not allow request for unadvertised object`.
-- No git command of the package runs a hook or `core.fsmonitor`, and those on what was fetched, and on the repository that is checked, read
+  connection that was opened without it, may lead to an error of the host.
+- No git command of the package runs a hook, from a folder or from a setting, or `core.fsmonitor`, and those on what was fetched, and on the repository that is checked, read
   no setting of the operator. They may read a checked repository that belongs to another user. None gets the variables that tie git
   to a repository, but `GIT_INDEX_FILE` for the one call that reads the index, nor `CLAUDE_CODE_OAUTH_TOKEN`, `OPENROUTER_API_KEY` and
-  `YGG_TRACKER_TOKEN`. It gets every other variable. No message holds a password that stands in an address.
+  `YGG_TRACKER_TOKEN`. It gets every other variable. No message holds a password that stands in an address, or the error that a host sends.
 - Rules: a heading `## <ID> (MUST|SHOULD|MAY) <title>` in `standards/**/*.md`, outside fenced blocks, is a rule. An ID is there
   once in the chain, and a prefix belongs to the highest layer that uses it. A `Tightens:` line, the first line with text
   under the heading, names rules of a layer above, with no stronger word than the rule's own, or `none`.

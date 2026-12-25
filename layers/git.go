@@ -55,7 +55,7 @@ var (
 	redirected = regexp.MustCompile(`The requested URL returned error: 30[0-9]`)
 	userInfo   = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s'"]*@`)
 
-	errWide = errors.New("a repository with SHA-256 IDs, which the check does not read")
+	errWide = errors.New("its object names are SHA-256, and only a repository with SHA-1 names is read")
 )
 
 // layerFetch is the fetch of one layer.
@@ -298,13 +298,39 @@ func (f *layerFetch) asOperator(ctx context.Context, args ...string) ([]byte, er
 	return f.git(ctx, call{dir: f.dir, gitDir: f.gitDir(), operator: true, most: mostBytes}, args...)
 }
 
-// prepare asks the operator's settings what the fetch has to know: where the address leads, and which ssh is used.
+// prepare asks the operator's settings what the fetch has to know, before anything is sent: where the address leads, and
+// which ssh is used. What has to weigh more than a setting of the operator goes into the config of the repository.
 func (f *layerFetch) prepare(ctx context.Context) error {
-	out, err := f.asOperator(ctx, "ls-remote", "--get-url", "--", f.address.String())
-	if err != nil {
+	out, err := f.asOperator(ctx, "config", "-z", "--get-regexp", `^(core\.sshcommand|ssh\.variant|url\..*\.insteadof|hook\..*)$`)
+	if err != nil && exitCode(err) != 1 { // 1: none is set
+		return err
+	}
+	set := map[string]string{}
+	rewrite, rewritten := "", false // the longest insteadOf that the address starts with, which is the one that git takes
+	hooks := map[string]bool{}
+	for entry := range strings.SplitSeq(string(out), "\x00") {
+		key, value, _ := strings.Cut(entry, "\n")
+		hook, isHook := strings.CutPrefix(key, "hook.")
+		switch last := strings.LastIndex(hook, "."); {
+		case isHook && last >= 0:
+			hooks[hook[:last]] = true
+		case strings.HasSuffix(key, ".insteadof"):
+			if strings.HasPrefix(f.address.String(), value) && len(value) >= len(rewrite) {
+				rewrite, rewritten = value, true
+			}
+		default:
+			set[key] = value // the last one counts
+		}
+	}
+	f.ssh = sshCommand(cmp.Or(os.Getenv("GIT_SSH_COMMAND"), set["core.sshcommand"]), os.Getenv("GIT_SSH"), cmp.Or(os.Getenv("GIT_SSH_VARIANT"), set["ssh.variant"]))
+
+	if out, err = f.asOperator(ctx, "ls-remote", "--get-url", "--", f.address.String()); err != nil {
 		return err
 	}
 	to := strings.TrimSuffix(string(out), "\n")
+	if rewritten && choosesTheHost(f.address.String(), rewrite, to) {
+		return fmt.Errorf("git's setting insteadOf = %q lets this address choose the host that a user or a password goes to. Write it for one host, and end both sides with a /", rewrite)
+	}
 	scheme, rest, _ := strings.Cut(to, "://")
 	if i := strings.LastIndex(rest, "@"); i >= 0 {
 		if _, password, ok := strings.Cut(rest[:i], ":"); ok {
@@ -314,28 +340,54 @@ func (f *layerFetch) prepare(ctx context.Context) error {
 			}
 		}
 	}
+
+	var config strings.Builder
+	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+	// core.hooksPath does not stop a hook that a setting names, and git has no setting that stops them all.
+	for _, name := range sortedKeys(hooks) {
+		fmt.Fprintf(&config, "[hook \"%s\"]\n\tenabled = false\n", quote.Replace(name))
+	}
 	if scheme == "https" {
-		// A setting of the operator for this host weighs more than one of run for every host, so name the whole address. It
-		// goes into the file by hand: every user of the machine may read the arguments of a command.
+		// A setting of the operator for this host weighs more than one of run for every host, so name the whole address, with
+		// the user, since one with the user weighs more again. The password stays out. A token that stands in the place of
+		// the user does not: it is in this file, which only the operator can read, until the folder is removed.
 		host, path, _ := strings.Cut(rest, "/")
-		host = host[strings.LastIndex(host, "@")+1:]
-		key := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", "").Replace("https://" + host + "/" + path)
-		if err := appendTo(filepath.Join(f.gitDir(), "config"), "[http \""+key+"\"]\n\tfollowRedirects = false\n\tpostBuffer = 1m\n"); err != nil {
-			return err
+		user := ""
+		if i := strings.LastIndex(host, "@"); i >= 0 {
+			user, _, _ = strings.Cut(host[:i], ":")
+			user, host = user+"@", host[i+1:]
+		}
+		if _, port, _ := strings.Cut(host, ":"); strings.Trim(port, "0123456789") == "" { // else no host, but a password with a / in it
+			fmt.Fprintf(&config, "[http \"%s\"]\n\tfollowRedirects = false\n\tpostBuffer = 1m\n", quote.Replace("https://"+strings.TrimPrefix(user, "@")+host+"/"+path))
 		}
 	}
+	return appendTo(filepath.Join(f.gitDir(), "config"), config.String())
+}
 
-	out, err = f.asOperator(ctx, "config", "-z", "--get-regexp", `^(core\.sshcommand|ssh\.variant)$`)
-	if err != nil && exitCode(err) != 1 { // 1: none is set
-		return err
+// choosesTheHost reports whether a rewrite of git leaves a part of the host to the address. git takes the value of an
+// insteadOf for the start of a text, so that https://host also counts for https://host.other.example, and what stands
+// in its place, with a password or without, goes there.
+func choosesTheHost(address, value, to string) bool {
+	start, end := 0, 0 // of the host with its port
+	if i := strings.Index(address, "://"); i >= 0 {
+		start = i + 3
+		end = start + strings.IndexByte(address[start:]+"/", '/')
+	} else {
+		end = strings.IndexByte(address+":", ':')
 	}
-	set := map[string]string{}
-	for entry := range strings.SplitSeq(string(out), "\x00") {
-		key, value, _ := strings.Cut(entry, "\n")
-		set[key] = value // the last one counts
+	start += strings.LastIndexByte(address[start:end], '@') + 1
+	if n := len(value); n > start && n < end {
+		return true
 	}
-	f.ssh = sshCommand(cmp.Or(os.Getenv("GIT_SSH_COMMAND"), set["core.sshcommand"]), os.Getenv("GIT_SSH"), cmp.Or(os.Getenv("GIT_SSH_VARIANT"), set["ssh.variant"]))
-	return nil
+	rest := address[len(value):]
+	base := strings.TrimSuffix(to, rest)
+	scheme, authority, ok := strings.Cut(base, "://")
+	open := ok && !strings.Contains(authority, "/") || !ok && !strings.ContainsAny(base, ":/") // the host may go on in the rest
+	if !open || strings.HasPrefix(rest, "/") {
+		return false
+	}
+	// Before the host stands what the operator wrote for every host. That is no harm for ssh, where it is a user alone.
+	return len(value) >= end || scheme == "https" && strings.Contains(authority, "@")
 }
 
 func appendTo(path, text string) error {
@@ -347,8 +399,8 @@ func appendTo(path, text string) error {
 	return errors.Join(err, file.Close())
 }
 
-// sshCommand is the operator's ssh, chosen as git chooses it, with the option that keeps it from asking. It is "" for
-// a program that is not OpenSSH, which has no such option.
+// sshCommand is the operator's ssh, chosen as git chooses it, with the options that keep it from asking and from lending the agent. It is "" for
+// a program that is not OpenSSH, which has no such options.
 func sshCommand(command, path, variant string) string {
 	program := firstWord(command)
 	if command == "" {
@@ -365,7 +417,7 @@ func sshCommand(command, path, variant string) string {
 	case "plink", "putty", "tortoiseplink", "simple":
 		return ""
 	}
-	return command + " -o BatchMode=yes"
+	return command + " -o BatchMode=yes -o ForwardAgent=no"
 }
 
 // firstWord is the first word of a command, without its quotes.
@@ -413,6 +465,7 @@ func (f *layerFetch) fetch(ctx context.Context, what ...string) error {
 	_, err := f.git(ctx, c, append([]string{
 		"-c", "core.askPass=", "-c", "credential.interactive=false",
 		"-c", "http.extraHeader=", "-c", "http.cookieFile=", "-c", "http.followRedirects=false",
+		"-c", "fetch.uriProtocols=", "-c", "fetch.bundleURI=", "-c", "transfer.bundleURI=false", // no second host gives a part
 		"fetch", "--quiet", "--depth", "1", "--filter=blob:none", "--no-tags", "--no-recurse-submodules", "--", f.address.String()}, what...)...)
 	// The limit of the shell stops git in the middle of a file. Where sh counts in larger units, the size alone tells.
 	tooLarge := false
@@ -647,6 +700,11 @@ func (c *capped) Write(b []byte) (int, error) {
 // err. A line that the host sent starts with "remote: ".
 func failure(words string, err error) string {
 	lines := strings.Split(strings.TrimSpace(words), "\n")
+	// What the host says is not repeated: it may hold line ends, and pass for words of git.
+	if slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "fatal: remote error: ") }) {
+		return "the host answered with an error"
+	}
+	lines = slices.DeleteFunc(lines, func(line string) bool { return strings.HasPrefix(line, "remote: ") })
 	// The first is what a git that checks each object says, before a line with "fatal: " that names none.
 	for _, start := range []string{"error: object ", "fatal: ", "error: "} {
 		for _, line := range lines {
@@ -656,8 +714,8 @@ func failure(words string, err error) string {
 			}
 		}
 	}
-	if last := lines[len(lines)-1]; last != "" {
-		return last
+	if len(lines) > 0 && lines[len(lines)-1] != "" {
+		return lines[len(lines)-1]
 	}
 	return err.Error()
 }

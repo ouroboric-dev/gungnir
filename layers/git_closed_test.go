@@ -1,7 +1,10 @@
 package layers
 
 import (
+	"bytes"
+	"compress/gzip"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -108,6 +111,11 @@ func TestNothingOfALayerRuns(t *testing.T) {
 		set(t, key, touch)
 	}
 	set(t, "init.templateDir", filepath.Join(dir, "template"))
+	for name, event := range map[string]string{`a "b" \ c`: "reference-transaction", "all.of": "post-index-change"} {
+		set(t, "hook."+name+".command", touch)
+		set(t, "hook."+name+".event", event)
+		set(t, "hook."+name+".event", "reference-transaction")
+	}
 	set(t, "core.hooksPath", filepath.Join(dir, "template/hooks"))
 	if l := readAt(t, h.address(t, "top"), ""); string(l.Files["standards/"+baseline]) != "a: 1\n" {
 		t.Error("the file was not read")
@@ -274,7 +282,7 @@ func TestTheSshCommand(t *testing.T) {
 						}
 					}
 				}
-				if got := strings.Join(args, " "); !strings.HasPrefix(got, c.args) || strings.Contains(got, "BatchMode") != c.batch {
+				if got := strings.Join(args, " "); !strings.HasPrefix(got, c.args) || strings.Contains(got, "-o BatchMode=yes -o ForwardAgent=no ") != c.batch {
 					t.Errorf("arguments %q", args)
 				}
 				for _, want := range []string{"program " + c.program + "\n", "askpass  \n", "require never\n"} {
@@ -530,7 +538,7 @@ func TestNoPasswordInAMessage(t *testing.T) {
 	for _, name := range []string{"both", "token", "twice"} {
 		check(name, "top.git")
 	}
-	// Nor does it stand among the arguments, which every user of the machine may read.
+	// Nor does a call of the check hold it among its arguments. The https program that git starts itself does.
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatal(err)
@@ -544,12 +552,12 @@ func TestNoPasswordInAMessage(t *testing.T) {
 	}
 }
 
-func TestASha256Repository(t *testing.T) {
+func TestObjectNamesOfSHA256(t *testing.T) {
 	h := serve(t)
 	dir := h.dir("wide")
 	gitIn(t, dir, nil, "init", "-q", "--bare", "--template=", "-b", "trunk", "--object-format=sha256")
 	gitIn(t, dir, strings.NewReader("commit refs/heads/trunk\ncommitter t <t@example.com> 1 +0000\ndata 0\n"), "fast-import", "--quiet")
-	const want = "a repository with SHA-256 IDs, which the check does not read"
+	const want = ": its object names are SHA-256, and only a repository with SHA-1 names is read"
 	refused(t, newGitSource(), h.address(t, "wide"), "", want)
 	refused(t, newGitSource(), h.address(t, "wide"), gitIn(t, dir, nil, "rev-parse", "trunk"), want)
 }
@@ -594,6 +602,225 @@ func TestAPostBufferForTheHost(t *testing.T) {
 		set(t, "http."+of+".postBuffer", "524288000")
 		if l := readAt(t, a, ""); len(l.Files) != 5 {
 			t.Errorf("files %q", sortedKeys(l.Files))
+		}
+	}
+}
+
+// git takes an insteadOf for the start of a text, so that one with no / at its end also counts for a longer host or port.
+func TestARewriteThatEndsInTheHost(t *testing.T) {
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	_, port, _ := strings.Cut(strings.TrimPrefix(h.URL, "https://"), ":")
+	var mu sync.Mutex
+	var locked atomic.Bool
+	var saw []string // the user and the password of each request
+	h.front.Store(front(func(w http.ResponseWriter, r *http.Request) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		user, word, _ := r.BasicAuth()
+		saw = append(saw, user+":"+word+"@"+r.Host)
+		if user+word != "" || !locked.Load() {
+			return false
+		}
+		return wantsPassword(w, r) // git sends what it has only when it is asked
+	}))
+	config := left(t, os.Getenv("GIT_CONFIG_GLOBAL"))
+	const refusal = `git's setting insteadOf = "%s" lets this address choose the host that a user or a password goes to. Write it for one host, and end both sides with a /`
+	evil := "https://github.example.evil.test:" + port + "/org/top.git"
+	good := "https://github.example:" + port + "/org/top.git"
+	type rewrite struct{ base, value string }
+	for name, c := range map[string]struct {
+		rewrites []rewrite
+		address  string
+		want     string // the refusal with the value; "" when it is read
+	}{
+		"a longer host":              {[]rewrite{{"https://x:TOKEN@github.example", "https://github.example"}}, evil, refusal},
+		"in the middle of a name":    {[]rewrite{{"https://x:TOKEN@git", "https://git"}}, good, refusal},
+		"no port against a port":     {[]rewrite{{"https://x:TOKEN@github.example", "https://github.example"}}, good, refusal},
+		"a colon alone":              {[]rewrite{{"https://x:TOKEN@github.example:", "https://github.example:"}}, good, refusal},
+		"a longer port":              {[]rewrite{{"https://x:TOKEN@github.example:" + port[:2], "https://github.example:" + port[:2]}}, good, refusal},
+		"the longest one counts":     {[]rewrite{{"https://x:TOKEN@github.example:" + port + "/", "https://github.example:" + port + "/"}, {"https://x:TOKEN@github", "https://github"}}, good, ""},
+		"the longest is the bad one": {[]rewrite{{"https://x:TOKEN@github", "https://github"}, {"https://", "https://"}}, evil, refusal},
+		"every host":                 {[]rewrite{{"https://x:TOKEN@", "https://"}}, evil, refusal},
+		"every host, a token":        {[]rewrite{{"https://TOKEN@", "https://"}}, evil, refusal},
+		"nothing at all":             {[]rewrite{{"https://x:TOKEN@", ""}}, evil, refusal},
+		"ssh":                        {[]rewrite{{"https://x:TOKEN@github.example", "ssh://git@github.example"}}, "ssh://git@github.example.evil.test:" + port + "/org/top.git", refusal},
+		"ssh, the user alone":        {[]rewrite{{"https://x:TOKEN@", "ssh://git@"}}, "ssh://git@github.example.evil.test:" + port + "/org/top.git", refusal},
+		"ssh, in the user":           {[]rewrite{{"https://x:TOKEN@", "ssh://gi"}}, "ssh://git@github.example.evil.test:" + port + "/org/top.git", refusal},
+		"git@":                       {[]rewrite{{"https://x:TOKEN@github.example", "git@github.example"}}, "git@github.example.evil.test:org/top.git", refusal},
+		"no / in the place of one":   {[]rewrite{{"https://x:TOKEN@github.example", "https://mirrored.example/"}}, "https://mirrored.example/.evil.test:" + port + "/org/top.git", refusal},
+		"git@, the same":             {[]rewrite{{"https://x:TOKEN@github.example", "git@mirrored.example:"}}, "git@mirrored.example:.evil.test:" + port + "/org/top.git", refusal},
+		"the whole host":             {[]rewrite{{"https://x:TOKEN@github.example:" + port, "https://github.example:" + port}}, good, ""},
+		"git@ and the whole host":    {[]rewrite{{"https://x:TOKEN@github.example:" + port + "/", "git@github.example:"}}, "git@github.example:org/top.git", ""},
+		"a part of the path":         {[]rewrite{{"https://x:TOKEN@github.example:" + port + "/or", "https://github.example:" + port + "/or"}}, good, ""},
+		"a mirror of every host":     {[]rewrite{{"https://github.example:" + port + "/", "https://mirrored.example/"}, {"https://x:TOKEN@github.example:" + port + "/", "https://"}}, "https://org/top.git", ""},
+		"another case":               {[]rewrite{{"https://x:TOKEN@github.example", "https://GitHub.example"}}, evil, "-"},
+		"two of one length":          {[]rewrite{{"https://github.example:" + port + "/", "https://a.example/"}, {"https://x:TOKEN@github.example:" + port + "/none/", "https://a.example/"}}, "https://a.example/org/top.git", "-"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			own := t.TempDir()
+			write(t, own, "config", config)
+			t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(own, "config"))
+			set(t, "http.sslVerify", "false")
+			for _, host := range []string{"github.example", "github.example.evil.test"} {
+				set(t, "http.curloptResolve", host+":"+port+":127.0.0.1")
+			}
+			for _, r := range c.rewrites {
+				set(t, "url."+r.base+".insteadOf", r.value)
+			}
+			mu.Lock()
+			saw = nil
+			mu.Unlock()
+			a, err := schema.ParseRemote(c.address, schema.Address{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			token := c.want == ""
+			locked.Store(c.want != "-")
+			if c.want == "" || c.want == "-" {
+				if l := readAt(t, a, ""); len(l.Files) != 5 {
+					t.Errorf("files %q", sortedKeys(l.Files))
+				}
+			} else {
+				longest := ""
+				for _, r := range c.rewrites {
+					if strings.HasPrefix(c.address, r.value) && len(r.value) > len(longest) {
+						longest = r.value
+					}
+				}
+				longest = strings.Replace(longest, "ssh://git@", "ssh://", 1) // no message holds a user
+				_, err := newGitSource().Read(t.Context(), a, "")
+				if want := c.address + ": " + fmt.Sprintf(c.want, longest); err == nil || err.Error() != want {
+					t.Errorf("error %v\nwant  %s", err, want)
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if refused := !token && c.want != "-"; refused != (len(saw) == 0) {
+				t.Errorf("requests: %q", saw)
+			}
+			for _, s := range saw {
+				if strings.Contains(s, "TOKEN") && !strings.HasSuffix(s, "@github.example:"+port) || !token && strings.Contains(s, "TOKEN") {
+					t.Errorf("sent %s", s)
+				}
+			}
+		})
+	}
+}
+
+// A setting for the same address with the user in it weighs more than one without.
+func TestNoRedirectForAUser(t *testing.T) {
+	other := serve(t)
+	var asked atomic.Bool
+	other.front.Store(front(func(http.ResponseWriter, *http.Request) bool { asked.Store(true); return false }))
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	host := strings.TrimPrefix(h.URL, "https://")
+	set(t, "http.sslVerify", "false")
+	for _, path := range []string{"", "/", "/org/top.git", "/org/top.git/"} {
+		for _, user := range []string{"", "me@", "a%40b@"} {
+			set(t, "http.https://"+user+host+path+".followRedirects", "true")
+			set(t, "http.https://"+user+host+path+".postBuffer", "524288000")
+		}
+	}
+	set(t, "url.https://me:hunter@"+host+"/.insteadOf", "https://me.example/")
+	set(t, "url.https://a%40b:hunter@"+host+"/.insteadOf", "https://encoded.example/")
+	for _, name := range []string{"me", "encoded"} {
+		dir := t.TempDir()
+		a := parse(t, "https://"+name+".example/org/top.git")
+		h.front.Store(front(func(http.ResponseWriter, *http.Request) bool { return false }))
+		if _, err := newGitSource().read(t.Context(), dir, a, ""); err != nil {
+			t.Error(err)
+		}
+		for path, text := range snapshot(t, dir) {
+			if strings.Contains(text, "hunter") {
+				t.Errorf("%s holds the password", path)
+			}
+		}
+		h.front.Store(front(func(w http.ResponseWriter, r *http.Request) bool {
+			w.Header().Set("Location", other.URL+r.URL.String())
+			w.WriteHeader(http.StatusFound)
+			return true
+		}))
+		refused(t, newGitSource(), a, "", "the host redirects this address")
+	}
+	if asked.Load() {
+		t.Error("the second host was asked")
+	}
+}
+
+// A host may name another place for a part of what it sends, and an operator may have allowed that, or have named one.
+func TestNoSecondHost(t *testing.T) {
+	other := serve(t)
+	var asked atomic.Bool
+	other.front.Store(front(func(http.ResponseWriter, *http.Request) bool { asked.Store(true); return false }))
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	// A host sends such a place only to a git that says that it takes one.
+	var offered atomic.Bool
+	h.front.Store(front(func(_ http.ResponseWriter, r *http.Request) bool {
+		body, err := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		text := body
+		if z, zErr := gzip.NewReader(bytes.NewReader(body)); zErr == nil {
+			text, err = io.ReadAll(z)
+		}
+		if err != nil || bytes.Contains(text, []byte("packfile-uris")) || bytes.Contains(text, []byte("command=bundle-uri")) {
+			offered.Store(true)
+		}
+		return false
+	}))
+	set(t, "http.sslVerify", "false")
+	dir := h.dir("top")
+	blob := gitIn(t, dir, nil, "rev-parse", "trunk:standards/"+baseline)
+	gitIn(t, dir, nil, "config", "uploadpack.blobPackfileUri", blob+" "+strings.Repeat("1", 40)+" "+other.URL+"/pack")
+	gitIn(t, dir, nil, "config", "uploadpack.advertiseBundleURIs", "true")
+	gitIn(t, dir, nil, "config", "bundle.version", "1")
+	gitIn(t, dir, nil, "config", "bundle.mode", "any")
+	gitIn(t, dir, nil, "config", "bundle.x.uri", other.URL+"/bundle")
+	for _, c := range [][2]string{{"fetch.uriProtocols", "https"}, {"transfer.bundleURI", "true"}, {"fetch.bundleURI", other.URL + "/mine"}} {
+		t.Run(c[0], func(t *testing.T) {
+			set(t, c[0], c[1])
+			asked.Store(false)
+			if l, err := newGitSource().Read(t.Context(), h.address(t, "top"), ""); err != nil || len(l.Files) != 5 {
+				t.Errorf("files %q, error %v", sortedKeys(l.Files), err)
+			}
+			if asked.Load() || offered.Load() {
+				t.Errorf("the second host was asked: %t, git takes one: %t", asked.Load(), offered.Load())
+			}
+		})
+	}
+}
+
+func TestWhoChoosesTheHost(t *testing.T) {
+	const path = "a/b.git"
+	for _, c := range []struct {
+		address, value, base string
+		want                 bool
+	}{
+		{"https://h.example/" + path, "https://h.example/", "https://x:T@h.example/", false},
+		{"https://h.example/" + path, "https://h.example", "https://x:T@h.example", false},
+		{"https://h.example/" + path, "https://", "ssh://git@", false}, // a common one, and no password
+		{"https://h.example/" + path, "https://", "git@", false},       // leads to a path, which is refused as such
+		{"https://h.example/" + path, "https://", "https://T@", true},
+		{"https://h.example/" + path, "https://", "https://mirror.example/", false},
+		{"https://h.example/.evil.test/" + path, "https://h.example/", "https://other.example", true},
+		{"https://h.example/.evil.test/" + path, "https://h.example/", "git@other.example", true},
+		{"https://h.example/" + path, "https://h.example/", "git@other.example:", false},
+		{"https://h.example/" + path, "https://h.example/", "/srv/", false},
+		{"https://h.example:8443/" + path, "https://h.example", "https://h.example", true},
+		{"https://h.example:8443/" + path, "https://h.example:84", "https://h.example:84", true},
+		{"ssh://git@h.example/" + path, "ssh://git@", "ssh://me@", false},
+		{"ssh://git@h.example/" + path, "ssh://gi", "ssh://me@g", false},
+		{"ssh://git@h.example/" + path, "ssh://git@h", "ssh://me@h", true},
+		{"ssh://h.example/" + path, "ssh://", "ssh://me@", false},
+		{"git@h.example:" + path, "git@h.example:", "https://x:T@h.example/", false},
+		{"git@h.example:/" + path, "git@h.example:", "https://x:T@h.example", false},
+		{"git@h.example:" + path, "git@h.example", "ssh.example", true},
+		{"git@h.example:" + path, "git@h", "git@h", true},
+	} {
+		if got := choosesTheHost(c.address, c.value, c.base+strings.TrimPrefix(c.address, c.value)); got != c.want {
+			t.Errorf("%+v: %t", c, got)
 		}
 	}
 }

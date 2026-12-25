@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -480,7 +481,7 @@ func TestAFailureNamesTheRepository(t *testing.T) {
 	h := serve(t)
 	h.commit(t, "top", layer("a: 1\n"))
 	refused(t, newGitSource(), h.address(t, "gone"), "", "not found")
-	refused(t, newGitSource(), h.address(t, "top"), strings.Repeat("1", 40), "not our ref "+strings.Repeat("1", 40))
+	refused(t, newGitSource(), h.address(t, "top"), strings.Repeat("1", 40), "git fetch: the host answered with an error")
 	h.fetches.Store(0)
 	for _, commit := range []string{"trunk", "--upload-pack=x", strings.Repeat("1", 39), strings.Repeat("A", 40), strings.Repeat("1", 40) + "\n"} {
 		refused(t, newGitSource(), h.address(t, "top"), commit, "is not the ID of a commit")
@@ -669,11 +670,27 @@ func TestTheHostsOwnWords(t *testing.T) {
 	h := serve(t)
 	h.front.Store(front(func(w http.ResponseWriter, _ *http.Request) bool {
 		w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
-		text := "ERR no\u202e such\n::error::x"
+		text := "ERR no\u202e such\nerror: object x\nfatal: y\n::error::x"
 		fmt.Fprintf(w, "001e# service=git-upload-pack\n0000%04x%s", len(text)+4, text)
 		return true
 	}))
-	refused(t, newGitSource(), h.address(t, "top"), "", `git fetch: remote error: no\u202e such`)
+	_, err := newGitSource().Read(t.Context(), h.address(t, "top"), "")
+	if want := h.address(t, "top").String() + ": git fetch: the host answered with an error"; err == nil || err.Error() != want {
+		t.Errorf("error %v\nwant  %s", err, want)
+	}
+	for words, want := range map[string]string{
+		"remote: no\nremote: fatal: nor this\n":        "exit status 1", // a host's lines alone
+		"remote: x\nssh: no route\nremote: y\n":        "ssh: no route",
+		"error: object 1: bad\nfatal: remote error: x": "the host answered with an error",
+	} {
+		if got := failure(words, errors.New("exit status 1")); got != want {
+			t.Errorf("%q: %s", words, got)
+		}
+	}
+	h.front.Store(front(func(http.ResponseWriter, *http.Request) bool { return false }))
+	// The name of a file is text of the host too.
+	h.commit(t, "top", files(map[string]string{"standards/a\u202e.md": strings.Repeat("x", 1<<20+1)}))
+	refused(t, newGitSource(), h.address(t, "top"), "", `standards/a\u202e.md is larger than 1 MiB`)
 }
 
 func TestTheFetchTakesNoMore(t *testing.T) {
