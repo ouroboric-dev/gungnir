@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -31,7 +32,11 @@ type host struct {
 	hangs   atomic.Bool   // a request for a pack then has no answer
 	hung    chan struct{} // gets a value when such a request begins
 	left    chan struct{} // and when its client is gone
+	front   atomic.Value  // a front
 }
+
+// front answers a request itself, and returns true, or leaves it to git.
+type front func(w http.ResponseWriter, r *http.Request) bool
 
 func serve(t *testing.T) *host {
 	t.Helper()
@@ -46,6 +51,9 @@ func serve(t *testing.T) *host {
 	backend := &cgi.Handler{Path: filepath.Join(strings.TrimSpace(string(program)), "git-http-backend"),
 		Env: []string{"GIT_PROJECT_ROOT=" + h.root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}, Stderr: io.Discard}
 	h.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f, ok := h.front.Load().(front); ok && f(w, r) {
+			return
+		}
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			return
@@ -454,8 +462,14 @@ func TestTheTimeLimit(t *testing.T) {
 	h.commit(t, "slow", layer("a: 1\n"))
 	h.hangs.Store(true)
 	s := newGitSource()
-	s.timeout = time.Second
-	refused(t, s, h.address(t, "slow"), "", "git did not end within 1s")
+	dir := t.TempDir()
+	if _, err := s.local(t.Context(), dir, "", "init", "-q", "--bare", "--template="); err != nil {
+		t.Fatal(err)
+	}
+	s.timeout = 3 * time.Second // of the fetch alone
+	if err := s.fetch(t.Context(), dir, h.address(t, "slow"), "HEAD"); err == nil || err.Error() != "git did not end within 3s" {
+		t.Errorf("error %v", err)
+	}
 	select {
 	case <-h.left: // the connection was that of git's child
 	case <-time.After(20 * time.Second):
@@ -515,4 +529,204 @@ func TestTheFolderGoes(t *testing.T) {
 		t.Errorf("error %v", err)
 	}
 	empty("a cancelled context")
+}
+
+// tree writes a tree with its entries as they come, in an order or with a name that git itself would not write.
+func (h *host) tree(t *testing.T, name string, entries ...[3]string) string {
+	t.Helper()
+	var in strings.Builder
+	for _, e := range entries { // mode, name and ID
+		id, err := hex.DecodeString(e[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&in, "%s %s\x00%s", e[0], e[1], id)
+	}
+	return gitIn(t, h.dir(name), strings.NewReader(in.String()), "hash-object", "-t", "tree", "-w", "--stdin", "--literally")
+}
+
+// git trusts that a tree is in order, and stops to look for standards/ where it should have come.
+func TestATreeOutOfOrder(t *testing.T) {
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	id := func(path string) string { return gitIn(t, h.dir("top"), nil, "rev-parse", "trunk:"+path) }
+	const file, folder = "100644", "40000"
+	text, other, all, guardrails := id("standards/"+baseline), id(".gitmodules"), id("standards"), id(".ygg/guardrails")
+	for name, c := range map[string]struct {
+		entries [][3]string
+		bad     string
+	}{
+		"standards after zz":     {[][3]string{{file, "zz", text}, {folder, "standards", all}}, "standards"},
+		"a path as a name":       {[][3]string{{file, "standards/" + baseline, text}}, "standards/" + baseline},
+		"a folder twice":         {[][3]string{{folder, "standards", all}, {folder, "standards", all}}, "standards"},
+		"a file and a folder":    {[][3]string{{file, "standards", text}, {file, "standards.x", text}, {folder, "standards", all}}, "standards"},
+		"a folder before a file": {[][3]string{{folder, "standards", all}, {file, "standards.x", text}}, "standards.x"},
+	} {
+		h.setTree(t, "top", h.tree(t, "top", c.entries...))
+		t.Run(name, func(t *testing.T) {
+			refused(t, newGitSource(), h.address(t, "top"), "", fmt.Sprintf("the folder at its top is damaged: %q holds a slash, is there twice or is out of order", c.bad))
+		})
+	}
+	// A folder comes where its name with a slash would.
+	h.setTree(t, "top", h.tree(t, "top", [3]string{file, "standards.x", text}, [3]string{folder, "standards", all}))
+	if l := readAt(t, h.address(t, "top"), ""); string(l.Files["standards/"+baseline]) != "a: 1\n" {
+		t.Errorf("files %q", sortedKeys(l.Files))
+	}
+
+	// Below the top nothing is hidden, since git looks at every entry there.
+	below := h.tree(t, "top", [3]string{file, "zz.png", text}, [3]string{folder, "urd", all}, [3]string{file, "a.md", text})
+	deep := h.tree(t, "top", [3]string{file, "zz", text}, [3]string{folder, "guardrails", guardrails})
+	h.setTree(t, "top", h.tree(t, "top", [3]string{folder, ".ygg", deep}, [3]string{folder, "standards", below}))
+	want := []string{".ygg/guardrails/hierarchy.yaml", "standards/a.md", "standards/urd/a.md", "standards/urd/" + baseline}
+	if l := readAt(t, h.address(t, "top"), ""); !slices.Equal(sortedKeys(l.Files), want) {
+		t.Errorf("files %q", sortedKeys(l.Files))
+	}
+	below = h.tree(t, "top", [3]string{file, "a.md", text}, [3]string{file, "a.md", other})
+	h.setTree(t, "top", h.tree(t, "top", [3]string{folder, "standards", below}))
+	refused(t, newGitSource(), h.address(t, "top"), "", "holds standards/a.md twice")
+}
+
+// GIT_ALLOC_LIMIT is a variable for git's own tests: this one notices a git that does not know it.
+func TestAMessageThatUnpacksTooLarge(t *testing.T) {
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	const size = 80 << 20
+	in := io.MultiReader(strings.NewReader("tree "+gitIn(t, h.dir("top"), nil, "rev-parse", "trunk^{tree}")+"\nauthor t <t@example.com> 1 +0000\ncommitter t <t@example.com> 1 +0000\n\n"),
+		strings.NewReader(strings.Repeat("x", size)))
+	commit := gitIn(t, h.dir("top"), in, "hash-object", "-t", "commit", "-w", "--stdin")
+	gitIn(t, h.dir("top"), nil, "update-ref", "refs/heads/trunk", commit)
+	refused(t, newGitSource(), h.address(t, "top"), "", "over limit 67108864")
+}
+
+// What git starts ends with the call, whether it holds git's output or not, and also when git itself has ended.
+func TestNothingRunsOn(t *testing.T) {
+	dir := t.TempDir()
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	for name, c := range map[string]struct{ start, want string }{
+		"git ends":                      {"sleep 20 >/dev/null 2>&1 & echo $! >pid; exit 0", ""},
+		"git fails":                     {"sleep 20 >/dev/null 2>&1 & echo $! >pid; exit 1", "exit status 1"},
+		"it holds the output":           {"sleep 20 & echo $! >pid; exit 0", "WaitDelay"},
+		"in a session, with the output": {"setsid sleep 10 & exit 0", "WaitDelay"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			write(t, bin, "git", "#!/bin/sh\n"+c.start+"\n")
+			if err := os.Chmod(filepath.Join(bin, "git"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			os.Remove(filepath.Join(dir, "pid"))
+			start := time.Now()
+			s := newGitSource()
+			s.timeout = 5 * time.Second
+			_, err := s.local(t.Context(), dir, "", "x")
+			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+				t.Errorf("error %v", err)
+			}
+			if took := time.Since(start); took > 4*time.Second {
+				t.Errorf("it took %s", took)
+			}
+			text, err := os.ReadFile(filepath.Join(dir, "pid"))
+			if err != nil {
+				return // the one in a session of its own, which ends soon
+			}
+			stat := "/proc/" + strings.TrimSpace(string(text)) + "/stat"
+			for range 100 { // a process that was killed is there until its parent has seen it
+				if b, err := os.ReadFile(stat); err != nil || strings.Contains(string(b), ") Z ") {
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			t.Error("the child of git still runs")
+		})
+	}
+}
+
+// A path is one to compare with misplaced in its first folders only: a deep one would take the square of its depth.
+func TestADeepPathIsCheap(t *testing.T) {
+	path := strings.Repeat("A/", 2000) + "x"
+	names := "100644 blob 1\t" + path + "\x00"
+	if n := testing.AllocsPerRun(5, func() {
+		if _, err := new(Level).list("", names); err != nil {
+			t.Error(err)
+		}
+	}); n > 100 {
+		t.Errorf("%v allocations for one path", n)
+	}
+}
+
+func TestAFolderSaysItAll(t *testing.T) {
+	for _, name := range []string{gitmodules, lintConfig, ".ygg/hierarchy.yaml"} {
+		var l Level
+		if _, err := l.list("", "120000 blob 1\t"+name+"/a\x00100644 blob 1\t"+name+"/b/c\x00"); err != nil {
+			t.Fatal(err)
+		}
+		if len(l.Odd) != 1 || l.Odd[0].Path != name {
+			t.Errorf("%s: %+v", name, l.Odd)
+		}
+	}
+}
+
+func TestTheHostsOwnWords(t *testing.T) {
+	h := serve(t)
+	h.front.Store(front(func(w http.ResponseWriter, _ *http.Request) bool {
+		w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+		text := "ERR no\u202e such\n::error::x"
+		fmt.Fprintf(w, "001e# service=git-upload-pack\n0000%04x%s", len(text)+4, text)
+		return true
+	}))
+	refused(t, newGitSource(), h.address(t, "top"), "", `git fetch: remote error: no\u202e such`)
+}
+
+func TestTheFetchTakesNoMore(t *testing.T) {
+	h := serve(t)
+	h.commit(t, "top", layer("a: 1\n"))
+	h.commit(t, "top", layer("a: 2\n"))
+	gitIn(t, h.dir("top"), nil, "tag", "old", "trunk~1")
+	a := h.address(t, "top")
+	trace := filepath.Join(t.TempDir(), "trace")
+	config, err := os.OpenFile(os.Getenv("GIT_CONFIG_GLOBAL"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(config, "[fetch]\n\trecurseSubmodules = true\n[remote %q]\n\ttagOpt = --tags\n[trace2]\n\tnormalTarget = %s\n", a, trace)
+	if err := config.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if _, err := newGitSource().read(t.Context(), dir, a, ""); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	there := gitIn(t, filepath.Join(dir, "git"), nil, "cat-file", "--batch-all-objects", "--batch-check")
+	if n := strings.Count(there, " commit "); n != 1 {
+		t.Errorf("%d commits", n)
+	}
+	if tags := gitIn(t, filepath.Join(dir, "git"), nil, "tag"); tags != "" {
+		t.Errorf("tags %s", tags)
+	}
+	// Only the fetch reads the operator's settings, which ask here for a line for each command.
+	calls, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(calls, []byte("cmd_name fetch")) || !bytes.Contains(calls, []byte("--no-recurse-submodules")) {
+		t.Errorf("no fetch in\n%s", calls)
+	}
+	for _, command := range []string{"init", "rev-parse", "ls-tree", "cat-file"} {
+		if bytes.Contains(calls, []byte("cmd_name "+command)) {
+			t.Errorf("git %s read the operator's settings", command)
+		}
+	}
+}
+
+// git itself fails when a file does not come. This is for one that says no more than that the file is missing.
+func TestAFileThatDoesNotCome(t *testing.T) {
+	s, dir := newGitSource(), t.TempDir()
+	if _, err := s.local(t.Context(), dir, "", "init", "-q", "--bare", "--template="); err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Repeat("1", 40)
+	if _, err := s.objects(t.Context(), dir, []string{id}, []string{"standards/a.md"}, map[string]string{"standards/a.md": id}); err == nil || err.Error() != "the host did not send standards/a.md" {
+		t.Errorf("error %v", err)
+	}
 }

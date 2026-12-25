@@ -140,8 +140,23 @@ func (l *Level) list(top, names string) (map[string]string, error) {
 			l.Odd = append(l.Odd, Odd{Path: path, What: what})
 		}
 	}
-	for entry := range strings.SplitSeq(top, "\x00") {
-		_, path, _ := strings.Cut(entry, "\t")
+	// git stops to look for a path where it should have come, so a tree that is not in order hides one from it. In a
+	// tree a folder comes where its name with a slash would.
+	there := map[string]bool{}
+	last := ""
+	for entry := range strings.SplitSeq(strings.TrimSuffix(top, "\x00"), "\x00") {
+		info, path, ok := strings.Cut(entry, "\t")
+		if !ok { // an empty tree
+			continue
+		}
+		place := path
+		if strings.HasPrefix(info, "040000 ") {
+			place += "/"
+		}
+		if there[path] || strings.Contains(path, "/") || place <= last {
+			return nil, fmt.Errorf("the folder at its top is damaged: %q holds a slash, is there twice or is out of order", path)
+		}
+		there[path], last = true, place
 		if isNearTop(path) {
 			odd(path, OtherName)
 		}
@@ -154,13 +169,15 @@ func (l *Level) list(top, names string) (map[string]string, error) {
 		if len(path) > longestPath {
 			return nil, errors.New("holds a path of more than 4,096 bytes")
 		}
+		folders := 0
 		whole := false // a folder above the path says all that there is to say
 		for i, c := range path {
 			if c != '/' {
 				continue
 			}
+			folders++
 			switch folder := path[:i]; {
-			case sameName(folder) == misplaced:
+			case folders <= 2 && sameName(folder) == misplaced: // which has two parts
 				odd(folder, OtherName)
 				whole = true
 			case isRead(folder):
@@ -181,6 +198,8 @@ func (l *Level) list(top, names string) (map[string]string, error) {
 			odd(path, Submodule)
 		case !isRead(path):
 			odd(path, PlainFile)
+		case blobs[path] != "":
+			return nil, fmt.Errorf("holds %s twice", path)
 		default:
 			blobs[path] = fields[2]
 		}
@@ -273,13 +292,15 @@ func (s *gitSource) git(ctx context.Context, dir, in string, most int, local boo
 		"-c", "core.bigFileThreshold=1m", // a larger file is never whole in git's memory
 		"-c", "maintenance.auto=false", "-c", "gc.auto=0"}, args...)...) // nothing goes on in the background
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1",
+		"GIT_ALLOC_LIMIT=64m") // of memory for one object: a small pack may hold a commit with a very long message
 	if local {
 		// A git with no GIT_NO_LAZY_FETCH finds no transport that it may use.
 		cmd.Env = append(cmd.Env, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none")
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second // for a child that holds git's output
 	cmd.Stdin = strings.NewReader(in)
 	out := &capped{most: most}
 	if local {
@@ -294,6 +315,9 @@ func (s *gitSource) git(ctx context.Context, dir, in string, most int, local boo
 	cmd.Stderr = words
 
 	err = cmd.Run()
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // what git left running, if anything
+	}
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
