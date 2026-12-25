@@ -491,7 +491,7 @@ func TestTheEnvironment(t *testing.T) {
 	for what, call := range map[string]func() error{
 		"read":    func() error { readAt(t, h.address(t, "top"), ""); return nil },
 		"index":   func() error { _, err := newGitSource().index(t.Context(), checked); return err },
-		"tracked": func() error { _, _, err := newGitSource().tracked(t.Context(), checked, "x"); return err },
+		"tracked": func() error { _, err := newGitSource().tracked(t.Context(), checked, false); return err },
 		"origin":  func() error { _, err := newGitSource().origin(t.Context(), checked); return err },
 	} {
 		if err := call(); err != nil {

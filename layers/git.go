@@ -514,30 +514,60 @@ func inShell(text string) string { return "'" + strings.ReplaceAll(text, "'", `'
 // index lists the index of the repository whose top is at the folder, as ls-files -s -z does, for the paths or for all. It
 // and tracked are the calls that keep GIT_INDEX_FILE: a hook has the index of the commit in the making there.
 func (s *gitSource) index(ctx context.Context, top string, paths ...string) ([]byte, error) {
-	c, err := indexOf(top)
+	c, err := checkedRepository(top)
 	if err != nil {
 		return nil, err
+	}
+	if file, ok := os.LookupEnv("GIT_INDEX_FILE"); ok {
+		c.env = []string{"GIT_INDEX_FILE=" + file}
 	}
 	return s.git(ctx, c, append([]string{"ls-files", "-s", "-z", "--"}, paths...)...)
 }
 
-func indexOf(top string) (call, error) {
+// listing is what one index holds, as ls-files -s -z prints it.
+type listing struct{ name, text string }
+
+// tracked asks which paths are tracked. The index of GIT_INDEX_FILE alone answers when it stands beside the repository's
+// own: it is that of the commit in the making, and may hold a removal that the own index does not have yet. Any other may
+// belong to another repository, whose hook runs the check, so the own index is asked too.
+func (s *gitSource) tracked(ctx context.Context, top string, patterns bool, paths ...string) ([]listing, error) {
 	c, err := checkedRepository(top)
-	if file, ok := os.LookupEnv("GIT_INDEX_FILE"); ok {
-		c.env = []string{"GIT_INDEX_FILE=" + file}
+	if err != nil {
+		return nil, err
 	}
-	return c, err
+	if patterns {
+		c.env = []string{"GIT_LITERAL_PATHSPECS=0"}
+	}
+	args := append([]string{"ls-files", "-s", "-z", "--"}, paths...)
+	var all []listing
+	if file, ok := os.LookupEnv("GIT_INDEX_FILE"); ok {
+		hook := c
+		hook.env = append(slices.Clone(c.env), "GIT_INDEX_FILE="+file)
+		out, err := s.git(ctx, hook, args...)
+		if err != nil {
+			return nil, fmt.Errorf("the index that GIT_INDEX_FILE names cannot be read: %w", err)
+		}
+		all = append(all, listing{"the index that GIT_INDEX_FILE names", string(out)})
+		if out, err = s.git(ctx, c, "rev-parse", "--absolute-git-dir"); err != nil {
+			return nil, err
+		}
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(c.dir, file) // as git does
+		}
+		at, err := filepath.EvalSymlinks(filepath.Dir(file))
+		own, ownErr := filepath.EvalSymlinks(strings.TrimSuffix(string(out), "\n"))
+		if err == nil && ownErr == nil && at == own {
+			return all, nil
+		}
+	}
+	out, err := s.git(ctx, c, args...)
+	return append(all, listing{"the index", string(out)}), err
 }
 
-// tracked finds the entry of the index that stands at a path or at a folder above it, and "" when there is none.
-func (s *gitSource) tracked(ctx context.Context, top, path string) (mode, at string, err error) {
-	c, err := indexOf(top)
-	if err != nil {
-		return "", "", err
-	}
+// submoduleAt is the path of the submodule that stands at a path or at a folder above it, or "".
+func (s *gitSource) submoduleAt(ctx context.Context, top, path string) (string, error) {
 	// As a pattern a path does not stand for all that is below it, which may be very long.
-	c.env = append(c.env, "GIT_LITERAL_PATHSPECS=0")
-	args := []string{"ls-files", "-s", "-z", "--"}
+	var patterns []string
 	for ; path != "."; path = filepath.Dir(path) {
 		pattern := []byte(":(top,glob)")
 		for _, b := range []byte(path) {
@@ -546,13 +576,17 @@ func (s *gitSource) tracked(ctx context.Context, top, path string) (mode, at str
 			}
 			pattern = append(pattern, b)
 		}
-		args = append(args, string(pattern))
+		patterns = append(patterns, string(pattern))
 	}
-	out, err := s.git(ctx, c, args...)
-	entry, _, _ := strings.Cut(string(out), "\x00")
-	mode, _, _ = strings.Cut(entry, " ")
-	_, at, _ = strings.Cut(entry, "\t")
-	return mode, at, err
+	all, err := s.tracked(ctx, top, true, patterns...)
+	for _, l := range all {
+		for entry := range strings.SplitSeq(l.text, "\x00") {
+			if about, at, _ := strings.Cut(entry, "\t"); strings.HasPrefix(about, "160000 ") {
+				return at, err
+			}
+		}
+	}
+	return "", err
 }
 
 // topAt is the top of the working tree that git finds from a folder, itself or one above it.

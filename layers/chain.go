@@ -102,8 +102,7 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	if err != nil {
 		return nil, nil, err
 	}
-	own.Addr, unknown, err = c.identity(ctx, top, repo, flags)
-	if err != nil {
+	if own.Addr, unknown, err = c.identity(ctx, top, repo, flags); err != nil {
 		return nil, nil, err
 	}
 	if unknown == nil {
@@ -113,16 +112,22 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, ok := own.Files[schema.HierarchyFile]; !ok { // a sparse checkout leaves it out, and it may have been deleted
-		_, path, err := c.git.tracked(ctx, top, schema.HierarchyFile)
-		if err != nil {
-			return nil, nil, err
-		}
-		if path != "" {
-			return nil, nil, fmt.Errorf("%s: %s: is in the index and not in the working tree", own.Name, path)
-		}
+	indexes, err := c.git.tracked(ctx, top, false, atTop...)
+	if err != nil {
+		return nil, nil, err
 	}
-	if hierarchy.Parent != nil && unknown != nil {
+	for _, index := range indexes {
+		gone := missing(own, index.text)
+		if len(gone) == 0 {
+			continue
+		}
+		more := ""
+		if len(gone) > 1 {
+			more = fmt.Sprintf(" (and %d more)", len(gone)-1)
+		}
+		return nil, nil, fmt.Errorf("%s: %s: is in %s and not in the working tree: bring it back, or stage its removal%s", own.Name, gone[0], index.name, more)
+	}
+	if (hierarchy.Parent != nil || o.Parent != nil) && unknown != nil {
 		return nil, nil, unknown
 	}
 	chain, hierarchies, err := c.above(ctx, own, hierarchy)
@@ -222,11 +227,11 @@ func (c *resolver) top(ctx context.Context, dir string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			mode, path, err := c.git.tracked(ctx, at, below)
+			path, err := c.git.submoduleAt(ctx, at, below)
 			if err != nil {
 				return "", err
 			}
-			if mode == "160000" {
+			if path != "" {
 				return "", fmt.Errorf("%s: is not checked out: it is in the submodule %s of %s", dir, path, at)
 			}
 			return at, nil
@@ -240,7 +245,7 @@ func (c *resolver) top(ctx context.Context, dir string) (string, error) {
 
 // identity is the address of the repository that is checked: that of the flag, else of GitHub's variables, else of the
 // remote origin. unknown says why there is none, which stops only a check that needs it. Where the variables and origin
-// name two repositories, either may be the wrong one, and err asks for the name.
+// name two repositories, either may be the wrong one, so it is not known.
 func (c *resolver) identity(ctx context.Context, top string, flag schema.Address, flags Flags) (a schema.Address, unknown, err error) {
 	if flag != (schema.Address{}) {
 		return flag, nil, nil
@@ -255,7 +260,8 @@ func (c *resolver) identity(ctx context.Context, top string, flag schema.Address
 	}
 	a, unknown = onServer("GITHUB_REPOSITORY with GITHUB_SERVER_URL", cmp.Or(os.Getenv("GITHUB_SERVER_URL"), github), value)
 	if unknown == nil && noOrigin == nil && !same(a, origin) {
-		return a, nil, fmt.Errorf("GITHUB_REPOSITORY names %s and the remote origin %s: %s", a, origin, flags.give("make the two agree"))
+		return schema.Address{}, fmt.Errorf("GITHUB_REPOSITORY names %s and the remote origin %s: %s", a, origin,
+			flags.give("run the command without GITHUB_REPOSITORY, or set the remote: git remote set-url origin <address>")), nil
 	}
 	return a, unknown, nil
 }
@@ -303,6 +309,46 @@ func hierarchyOf(level Level, name string) (*schema.Hierarchy, error) {
 		}
 	}
 	return &schema.Hierarchy{}, nil
+}
+
+// missing are the paths of the index that the check would read, or call a problem, and that it did not find in the working
+// tree: a sparse checkout leaves files out, and one may have been deleted. Without them the check would pass for less than
+// the repository holds. What stands behind a link, or behind what cannot be read, is a problem already.
+func missing(own Level, index string) []string {
+	seen, hidden := map[string]bool{}, map[string]bool{}
+	for path := range own.Files {
+		seen[path] = true
+	}
+	for _, o := range own.Odd {
+		seen[o.Path] = o.What != EmptyFolder && o.What != Folder
+		hidden[o.Path] = o.What == Link || o.What == Unreadable
+	}
+	var gone []string
+	for entry := range strings.SplitSeq(index, "\x00") {
+		about, path, ok := strings.Cut(entry, "\t")
+		if !ok || seen[path] {
+			continue
+		}
+		seen[path] = true // a conflict has a path up to three times
+		at := path
+		for at != "." && !hidden[at] {
+			at = filepath.Dir(at)
+		}
+		if at != "." {
+			continue
+		}
+		odd := Odd{Path: path, What: PlainFile}
+		switch mode, _, _ := strings.Cut(about, " "); mode {
+		case "160000":
+			odd.What = Submodule
+		case "120000":
+			odd.What = Link
+		}
+		if odd.What == PlainFile && isRead(path) || len(checkOdd([]Level{{Odd: []Odd{odd}}})) > 0 {
+			gone = append(gone, path)
+		}
+	}
+	return gone
 }
 
 // above reads the layers above a repository, and returns the whole chain from the top down.

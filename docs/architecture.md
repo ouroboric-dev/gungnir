@@ -657,12 +657,15 @@ as its `parent`.
   is broken or has its working tree elsewhere: git would go on to the repository around it. The repository itself is read from its working tree, and each layer above at
   its head, up to one with no `parent:`.
 - **What stops it, with no result:** a wrong flag, a folder in no repository, a `hierarchy.yaml` that is invalid, a link or behind
-  anything but regular folders, one that is in the index and not in the working tree, a layer that cannot be read, a ring of parents, and more than 100 repositories in the chain. Nothing is
+  anything but regular folders, a layer that cannot be read, a ring of parents, and more than 100 repositories in the chain. Nothing is
   checked against a part of a chain.
+- **A file that the check would read, or call a problem, and that is in the index and not in the working tree** stops it too: a sparse
+  checkout left it out, or it was deleted. A removal on purpose counts once it is staged.
+- **Which index says what is tracked.** `GIT_INDEX_FILE`, when it stands directly in the repository's own git folder, as in the hook of a commit.
+  When it stands elsewhere, it may be that of another repository, and the repository's own index is asked too. One that cannot be read is an error.
 - **Its address** comes from `--repo`, else from `GITHUB_REPOSITORY` on the host of `GITHUB_SERVER_URL`, else from the remote `origin`.
-  A repository with a parent needs one. One without goes by the name of its folder when there is none. When the variables and `origin`
-  name two repositories, the check stops and asks for the name, with a parent or without. An `origin` with two addresses counts as not
-  known. A user name before an `https` host in `origin`, and a user with a password, are left out and never printed.
+  A repository with a parent needs one. One without goes by the name of its folder when there is none. `--parent` needs one too. When the variables and `origin`
+  name two repositories, the address counts as not known, and so it does when `origin` has two addresses. A user name before an `https` host in `origin`, and a user with a password, are left out and never printed.
 - **Two addresses are the same** as `Address.Same` says, but here port 443 of `https` and port 22 of `ssh` do not count.
 - **The children of a layer** are the submodules of its `.gitmodules` that are not below `standards/`, and its `children:`. git itself
   reads that file. One that does not parse is a problem, and so is a submodule with no name, no path, no address, two values for one of these,

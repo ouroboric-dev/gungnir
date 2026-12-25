@@ -406,25 +406,30 @@ func TestIdentity(t *testing.T) {
 	gitIn(t, filepath.Join(dir, ".git"), nil, "config", "--add", "remote.origin.url", hub+"other")
 	stopped(t, options(s, dir), "the remote origin has more than one address: give --repo <owner>/<repository>")
 
-	// Two that are known and differ stop the check, with a parent and without, since each may be the wrong one.
+	// Two that are known and differ leave the address unknown, since each may be the wrong one.
 	for origin, server := range map[string]string{hub + "other": "", "https://me:word@github.com/org/other": "", "https://git.example/org/leaf": "", hub + "leaf": "https://git.example"} {
-		for _, files := range []texts{own, {}} {
+		conflict := func(files texts) Options {
 			o := options(s, checkout(t, origin, files))
 			t.Setenv("GITHUB_REPOSITORY", "org/leaf")
 			t.Setenv("GITHUB_SERVER_URL", server)
-			stopped(t, o, "GITHUB_REPOSITORY names ", "/org/leaf and the remote origin https://", "give --repo <owner>/<repository>")
-			if _, err := Resolve(t.Context(), o); err != nil && strings.Contains(err.Error(), "word") {
-				t.Error(err)
-			}
-			o.Flags = Flags{Parent: "--above"} // a program that has no such option names none
-			if _, err := Resolve(t.Context(), o); err == nil || strings.Contains(err.Error(), "--repo") {
-				t.Error(err)
-			}
-			o.Repo = new("org/leaf")
-			if len(files) == 0 {
-				expect(t, resolved(t, o).Problems)
-			}
+			return o
 		}
+		const want = "run the command without GITHUB_REPOSITORY, or set the remote: git remote set-url origin <address>"
+		o := conflict(own)
+		stopped(t, o, "GITHUB_REPOSITORY names ", "/org/leaf and the remote origin https://", ": give --repo <owner>/<repository>, or "+want)
+		o.Flags = Flags{Parent: "--above"} // a program that has no such option names none
+		stopped(t, o, ": "+want)
+		if _, err := Resolve(t.Context(), o); err != nil && (strings.Contains(err.Error(), "word") || strings.Contains(err.Error(), "--repo")) {
+			t.Error(err)
+		}
+		o = conflict(nil) // with no parent none is needed
+		if r := resolved(t, o); len(r.Problems) != 0 || r.Chain[0].Name != "folder" || r.Chain[0].Addr != (schema.Address{}) {
+			t.Errorf("chain %+v, problems %v", r.Chain, r.Problems)
+		}
+		o.Parent = new("org/mid")
+		stopped(t, o, "GITHUB_REPOSITORY names ")
+		o.Repo = new("org/leaf")
+		expect(t, resolved(t, o).Problems, "the parent is none, and --parent wants")
 	}
 	o := options(s, checkout(t, hub+"leaf", own))
 	for variable, server := range map[string]string{"leaf": "", "org/leaf": "http://git.example", "org/leaf/x": ""} {
@@ -701,5 +706,176 @@ func TestAHierarchyFileThatIsOnlyInTheIndex(t *testing.T) {
 	stopped(t, options(s, dir), "leaf: .ygg: is in the index and not in the working tree")
 	if len(s.asked) != 0 {
 		t.Errorf("asked for %q", s.asked)
+	}
+}
+
+// Without this a sparse checkout passes with fewer rules than the repository has.
+func TestAFileThatIsOnlyInTheIndex(t *testing.T) {
+	const end = ": is in the index and not in the working tree: bring it back, or stage its removal"
+	s, own := threeLevels(t)
+	own["standards/urd/"+baseline] = "a: 1\n"
+	own["standards/"+exceptions] = "[]\n"
+	own["standards/deep/er/d.md"] = ""
+	own["standards/logo.svg"], own[".ygg/other.yaml"], own[schema.GuardrailsFolder+"/other.yaml"] = "x", "x", "x"
+	own[gitmodules], own[lintConfig] = submodule("x", "y", hub+"x"), "repos: []\n"
+	start := func(t *testing.T) (string, func(...string)) {
+		dir := checkout(t, hub+"leaf", own)
+		in := func(args ...string) {
+			t.Helper()
+			gitIn(t, filepath.Join(dir, ".git"), nil, append([]string{"--work-tree=" + dir}, args...)...)
+		}
+		in("add", "-A", dir)
+		expect(t, resolved(t, options(s, dir)).Problems)
+		return dir, in
+	}
+	remove := func(t *testing.T, dir, path string) {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(dir, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"standards/c.md", "standards/" + baseline, "standards/urd/" + baseline, "standards/" + exceptions, "standards/deep/er/d.md", gitmodules, lintConfig, up} {
+		t.Run(path, func(t *testing.T) {
+			dir, in := start(t)
+			remove(t, dir, path)
+			s.asked = nil
+			stopped(t, options(s, dir), "leaf: "+path+end)
+			in("update-index", "--skip-worktree", path)
+			stopped(t, options(s, dir), "leaf: "+path+end)
+			if len(s.asked) != 0 {
+				t.Errorf("asked for %q", s.asked)
+			}
+			in("update-index", "--no-skip-worktree", path)
+			in("update-index", "--force-remove", path)
+			_ = os.Remove(filepath.Dir(filepath.Join(dir, path))) // as git does with a folder that is empty then
+			expect(t, resolved(t, options(s, dir)).Problems)
+		})
+	}
+	t.Run("a sparse checkout", func(t *testing.T) {
+		dir, in := start(t)
+		in("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x")
+		write(t, dir, ".git/info/sparse-checkout", "/*\n!/standards/\n")
+		in("-c", "core.sparseCheckout=true", "read-tree", "-mu", "HEAD")
+		if _, err := os.Lstat(filepath.Join(dir, standards)); err == nil {
+			t.Fatal("git left standards/ there")
+		}
+		stopped(t, options(s, dir), "leaf: standards/", end+" (and 4 more)")
+	})
+	t.Run("a conflict", func(t *testing.T) {
+		dir, _ := start(t)
+		remove(t, dir, "standards/c.md")
+		id := strings.Repeat("1", 40)
+		gitIn(t, filepath.Join(dir, ".git"), strings.NewReader("0 "+id+"\tstandards/c.md\n100644 "+id+" 1\tstandards/c.md\n100644 "+id+" 2\tstandards/c.md\n"), "update-index", "--index-info")
+		if _, err := Resolve(t.Context(), options(s, dir)); err == nil || err.Error() != "leaf: standards/c.md"+end {
+			t.Error(err)
+		}
+	})
+	t.Run("a folder of another repository", func(t *testing.T) {
+		dir, _ := start(t)
+		write(t, dir, "standards/deep/.git", "gitdir: x\n")
+		stopped(t, options(s, dir), "leaf: standards/deep/er/d.md"+end)
+	})
+	t.Run("another thing in its place", func(t *testing.T) {
+		dir, _ := start(t)
+		remove(t, dir, "standards/deep")
+		write(t, dir, "standards/deep", "x")
+		stopped(t, options(s, dir), "leaf: standards/deep/er/d.md"+end)
+		remove(t, dir, "standards/deep")
+		if err := os.Symlink("urd", filepath.Join(dir, "standards/deep")); err != nil {
+			t.Fatal(err)
+		}
+		expect(t, resolved(t, options(s, dir)).Problems, "leaf:standards/deep: is a symbolic link") // a problem already, which says more
+
+		dir, _ = start(t)
+		remove(t, dir, "standards/c.md")
+		if err := os.Mkdir(filepath.Join(dir, "standards/c.md"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		stopped(t, options(s, dir), "leaf: standards/c.md"+end)
+		write(t, dir, "standards/c.md/x", "")
+		stopped(t, options(s, dir), "leaf: standards/c.md"+end)
+	})
+	t.Run("a folder that cannot be read", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root may open every folder")
+		}
+		dir, _ := start(t)
+		closed := filepath.Join(dir, "standards/deep")
+		if err := os.Chmod(closed, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(closed, 0o755)
+		expect(t, resolved(t, options(s, dir)).Problems, "leaf:standards/deep: cannot be read: permission denied")
+	})
+	t.Run("what the check does not read", func(t *testing.T) {
+		dir, in := start(t)
+		for _, path := range []string{"standards/logo.svg", ".ygg/other.yaml", schema.GuardrailsFolder + "/other.yaml"} {
+			remove(t, dir, path)
+		}
+		in("update-index", "--add", "--cacheinfo", submoduleMode+","+strings.Repeat("1", 40)+",standards/sub")
+		in("update-index", "--add", "--cacheinfo", submoduleMode+","+strings.Repeat("1", 40)+",standards/sub.yml")
+		expect(t, resolved(t, options(s, dir)).Problems)
+	})
+	// These are a problem when they are there, so they must not go unseen when they are not.
+	for path, mode := range map[string]string{"standards/x.yml": "100644", "standards/link": linkMode, "standards/link.md": linkMode, ".ygg/hierarchy.yaml": "100644"} {
+		t.Run(path, func(t *testing.T) {
+			dir, in := start(t)
+			in("update-index", "--add", "--cacheinfo", mode+","+strings.Repeat("1", 40)+","+path)
+			stopped(t, options(s, dir), "leaf: "+path+end)
+		})
+	}
+}
+
+// A hook has the index of a commit in GIT_INDEX_FILE. That of another repository says nothing of this one.
+func TestTheIndexOfAHook(t *testing.T) {
+	s, own := threeLevels(t)
+	dir := checkout(t, hub+"leaf", own)
+	gitDir := filepath.Join(dir, ".git")
+	in := func(args ...string) {
+		t.Helper()
+		gitIn(t, gitDir, nil, append([]string{"--work-tree=" + dir}, args...)...)
+	}
+	in("add", "-A", dir)
+	in("update-index", "--add", "--cacheinfo", submoduleMode+","+strings.Repeat("1", 40)+",products/leaf")
+	write(t, dir, "products/leaf/x", "")
+	if err := os.Remove(filepath.Join(dir, "standards/c.md")); err != nil {
+		t.Fatal(err)
+	}
+	const gone = "leaf: standards/c.md: is in the index and not"
+	other := filepath.Join(t.TempDir(), "other")
+	write(t, other, "standards/theirs.md", "")
+	gitIn(t, filepath.Join(other, ".git"), nil, "init", "-q", "--template=")
+	theirs := filepath.Join(other, ".git/index")
+	for _, file := range []string{theirs, filepath.Join(other, "none")} { // git takes a file that is absent for an empty index
+		t.Setenv("GIT_INDEX_FILE", file)
+		stopped(t, options(s, dir), gone)
+		stopped(t, options(s, filepath.Join(dir, "products/leaf")), "is not checked out")
+	}
+	unset(t, "GIT_INDEX_FILE")
+	gitIn(t, filepath.Join(other, ".git"), nil, "--work-tree="+other, "add", "-A", other)
+	t.Setenv("GIT_INDEX_FILE", theirs)
+	stopped(t, options(s, dir), "leaf: standards/theirs.md: is in the index that GIT_INDEX_FILE names and not in the working tree")
+
+	// The hook of "git commit -a" has a removal in an index beside the repository's own, which still holds the file.
+	unset(t, "GIT_INDEX_FILE")
+	data, err := os.ReadFile(filepath.Join(gitDir, "index"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, gitDir, "next", string(data))
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(gitDir, "next"))
+	in("update-index", "--force-remove", "standards/c.md")
+	expect(t, resolved(t, options(s, dir)).Problems)
+	t.Setenv("GIT_INDEX_FILE", ".git/next") // from the top of the working tree, as git reads it
+	expect(t, resolved(t, options(s, filepath.Join(dir, "standards"))).Problems)
+	// One in the .git of the repository around a submodule is another repository's too.
+	write(t, gitDir, "modules/x", "")
+	t.Setenv("GIT_INDEX_FILE", ".git/modules/none")
+	stopped(t, options(s, dir), gone)
+
+	for _, file := range []string{filepath.Join(dir, up, "index"), filepath.Join(other, "standards/theirs.md"), filepath.Join(gitDir, "config")} {
+		t.Setenv("GIT_INDEX_FILE", file)
+		write(t, other, "standards/theirs.md", "no index")
+		stopped(t, options(s, dir), "the index that GIT_INDEX_FILE names cannot be read: git ls-files: ")
 	}
 }
