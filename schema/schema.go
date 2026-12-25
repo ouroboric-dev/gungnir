@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"regexp"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -52,10 +53,30 @@ func validate(file, schemaName string, doc any) error {
 		return err
 	}
 	if err := s.Validate(doc); err != nil {
-		return fmt.Errorf("%s: %w", file, err)
+		return hidePasswords(fmt.Errorf("%s: %w", file, err))
 	}
 	return nil
 }
+
+// userInAddress finds what stands before the @ of an address, where a password may be. After a colon it goes past a /,
+// which a password may hold. An @ in the path of an address with no colon before it stays.
+var userInAddress = regexp.MustCompile(`://([^/\s]*:\S*|[^/\s]*)@`)
+
+// hidePasswords takes the user and the password out of each address in an error's text, such as a key that is not known.
+func hidePasswords(err error) error {
+	if err == nil || !userInAddress.MatchString(err.Error()) {
+		return err
+	}
+	return hiddenError{userInAddress.ReplaceAllString(err.Error(), "://…@"), err}
+}
+
+type hiddenError struct {
+	text string
+	err  error
+}
+
+func (e hiddenError) Error() string { return e.text }
+func (e hiddenError) Unwrap() error { return e.err }
 
 // decodeYAML reads exactly one YAML document and returns it as JSON values, ready for validate.
 // Duplicate keys are an error in the YAML decoder itself.

@@ -106,7 +106,7 @@ func nameCredentialKeys(err error) error {
 		return err
 	}
 	slices.Sort(keys)
-	return fmt.Errorf("%w\nkey: %s", err, strings.Join(keys, ", "))
+	return hidePasswords(fmt.Errorf("%w\nkey: %s", err, strings.Join(keys, ", ")))
 }
 
 // checkTrackers refuses two entries for the same project, compared as exact text, and an entry that names both
