@@ -3,6 +3,7 @@ package layers
 import (
 	"bytes"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode"
@@ -121,50 +122,76 @@ func TestRules(t *testing.T) {
 func TestAHeadingThatOnlyLooksLikeARule(t *testing.T) {
 	const parse = "rule heading does not parse"
 	for name, text := range map[string]string{
-		"a space before":            " ## OU-AA-01 (MUST) x",
-		"three spaces before":       "   ## OU-AA-01 (MUST) x",
-		"bold":                      "## **OU-AA-01** (MUST) x",
-		"underlined":                "## __OU-AA-01__ (MUST) x",
-		"code":                      "## `OU-AA-01` (MUST) x",
-		"a link":                    "## [OU-AA-01](https://x/y) (MUST) x",
-		"a link at its end":         "## OU-1[x](https://x/y) (MUST) x",
-		"half a link":               "## [OU](u)-AA-01 (MUST) x",
-		"a zero-width space":        "## O\u200bU-AA-01 (MUST) x",
-		"a soft hyphen":             "## OU\u00ad-AA-01 (MUST) x",
-		"another hyphen":            "## OU\u2011AA\u201001 (MUST) x",
-		"a minus":                   "## OU\u2212AA\u221201 (MUST) x",
-		"full width":                "## \uff2f\uff35\uff0dAA-01 (MUST) x",
-		"Cyrillic":                  "## \u041eU-\u0410\u0410-01 (MUST) x",
-		"Greek":                     "## \u039fU-\u0391\u0391-01 (MUST) x",
-		"an accent":                 "## O\u0301U-AA-01 (MUST) x",
-		"Arabic digits":             "## OU-AA-\u0660\u0661 (MUST) x",
-		"lower case":                "## ou-aa-01 (must) x",
-		"lower case, two parts":     "## rr-13 (must) x",
-		"an entity":                 "## OU&#45;AA&hyphen;01 (MUST) x",
-		"an escape":                 "## OU\\-AA\\-01 (MUST) x",
-		"a comment":                 "## <!-- x -->OU-<!-- y -->AA-01 (MUST) x",
-		"a tag":                     "## <b>OU</b>-AA-01 (MUST) x",
-		"quotes":                    "## \u201cOU-AA-01\u201d (MUST) x",
-		"a tab":                     "##\tOU-AA-01 (MUST) x",
-		"underlined with =":         "OU-AA-01 (MUST) x\n===",
-		"underlined with -":         "OU-AA-01 (MUST)\nx\n  ---",
-		"in a quote":                "> ## OU-AA-01 (MUST) x",
-		"in a quote, underlined":    "> OU-AA-01 (MUST) x\n> ---",
-		"in a list item":            "- ## OU-AA-01 (MUST) x",
-		"in a numbered item":        "12. ## OU-AA-01 (MUST) x",
-		"below a list item":         "- a\n\n    ## OU-AA-01 (MUST) x",
-		"in an item in an item":     "1. a\n   - b\n\n     ## OU-AA-01 (MUST) x",
-		"in a quote in an item":     "- > ## OU-AA-01 (MUST) x",
-		"after a lazy line":         "- a\nb\n    \n    ## OU-AA-01 (MUST) x",
-		"after an empty item":       "-\n\n  OU-AA-01 (MUST) x\n---",
-		"in HTML":                   "<h2>OU-AA-01 (MUST) x</h2>",
-		"after no fence":            "``` a`b\n## OU-AA-1 (MUST) x",
-		"after a fence in an item":  "- ```\n  a\n  ```\n\n## OU-AA-1 (MUST) x\n\n- ```\n  a\n  ```",
-		"after a comment":           "<!--\n```\n-->\n\n## OU-AA-1 (MUST) x\n\n<!--\n```\n-->",
-		"after a comment on a line": "<!-- a -->\n## OU-AA-1 (MUST) x",
-		"after pre":                 "<pre>\n\n~~~\n</pre>\n## OU-AA-1 (MUST) x\n<PRE>\n~~~\n</PRE>",
-		"after a div":               "<div>\n```\n\n## OU-AA-1 (MUST) x\n\n<div>\n```\n",
-		"after a tag on its line":   "<x-y a=\"b\">\n```\n\n## OU-AA-1 (MUST) x\n\n</x-y>\n```\n",
+		"a space before":              " ## OU-AA-01 (MUST) x",
+		"three spaces before":         "   ## OU-AA-01 (MUST) x",
+		"bold":                        "## **OU-AA-01** (MUST) x",
+		"underlined":                  "## __OU-AA-01__ (MUST) x",
+		"code":                        "## `OU-AA-01` (MUST) x",
+		"a link":                      "## [OU-AA-01](https://x/y) (MUST) x",
+		"a link at its end":           "## OU-1[x](https://x/y) (MUST) x",
+		"half a link":                 "## [OU](u)-AA-01 (MUST) x",
+		"a zero-width space":          "## O\u200bU-AA-01 (MUST) x",
+		"a soft hyphen":               "## OU\u00ad-AA-01 (MUST) x",
+		"another hyphen":              "## OU\u2011AA\u201001 (MUST) x",
+		"a minus":                     "## OU\u2212AA\u221201 (MUST) x",
+		"full width":                  "## \uff2f\uff35\uff0dAA-01 (MUST) x",
+		"Cyrillic":                    "## \u041eU-\u0410\u0410-01 (MUST) x",
+		"Greek":                       "## \u039fU-\u0391\u0391-01 (MUST) x",
+		"an accent":                   "## O\u0301U-AA-01 (MUST) x",
+		"Arabic digits":               "## OU-AA-\u0660\u0661 (MUST) x",
+		"lower case":                  "## ou-aa-01 (must) x",
+		"lower case, two parts":       "## rr-13 (must) x",
+		"an entity":                   "## OU&#45;AA&hyphen;01 (MUST) x",
+		"an escape":                   "## OU\\-AA\\-01 (MUST) x",
+		"a comment":                   "## <!-- x -->OU-<!-- y -->AA-01 (MUST) x",
+		"a tag":                       "## <b>OU</b>-AA-01 (MUST) x",
+		"quotes":                      "## \u201cOU-AA-01\u201d (MUST) x",
+		"a tab":                       "##\tOU-AA-01 (MUST) x",
+		"underlined with =":           "OU-AA-01 (MUST) x\n===",
+		"underlined with -":           "OU-AA-01 (MUST)\nx\n  ---",
+		"in a quote":                  "> ## OU-AA-01 (MUST) x",
+		"in a quote, underlined":      "> OU-AA-01 (MUST) x\n> ---",
+		"in a list item":              "- ## OU-AA-01 (MUST) x",
+		"in a numbered item":          "12. ## OU-AA-01 (MUST) x",
+		"below a list item":           "- a\n\n    ## OU-AA-01 (MUST) x",
+		"in an item in an item":       "1. a\n   - b\n\n     ## OU-AA-01 (MUST) x",
+		"in a quote in an item":       "- > ## OU-AA-01 (MUST) x",
+		"after a lazy line":           "- a\nb\n    \n    ## OU-AA-01 (MUST) x",
+		"after an empty item":         "-\n\n  OU-AA-01 (MUST) x\n---",
+		"a paragraph, a backslash":    "\\\nOU-AA-01 x\n---",
+		"a paragraph, an entity":      "&nbsp;\nOU-AA-01 x\n---",
+		"a paragraph, nothing shown":  "\u200b\nOU-AA-01 x\n---",
+		"a paragraph, an empty link":  "[](x)\nOU-AA-01 x\n---",
+		"a paragraph, empty tags":     "<b></b>\nOU-AA-01 x\n---",
+		"a paragraph, a comment":      "a<!--\n-->\nb (MAY) x\n---",
+		"a paragraph, a definition":   "[a]: b\n[c]: <d> 'e'\nOU-AA-01 x\n---",
+		"a paragraph in a quote":      "> \\\n> OU-AA-01 x\n> ---",
+		"a number before":             "## 1. OU-AA-01 (MAY) x",
+		"a word before":               "## Rule OU-AA-01 (MAY) x",
+		"underscores in it":           "## OU_AA_01 (MAY) x",
+		"a zero for an O":             "## 0U-AA-01 (MAY) x",
+		"in angle brackets":           "## <OU-AA-01> (MAY) x",
+		"in angle brackets, code":     "## `<OU-AA-01>` (MAY) x",
+		"a word in small letters":     "### 1. OU-AA-01 (**should**) x",
+		"a word in a tag":             "## <OU-AA-01 (MAY)> x",
+		"an item after an HTML item":  "* <div>\n* ## OU-AA-01 (MAY) x",
+		"an item after a comment":     "<!-- a -->\n1. ## OU-AA-01 (MAY) x",
+		"an item after code":          "\t<!X\n\t\n1. ## OU-AA-01 (MAY) x",
+		"underlined, a space after":   "OU-AA-01 (MAY) x\n- ",
+		"after <?":                    "<?\n\n```\n?>\n## OU-AA-1 (MUST) x",
+		"after CDATA":                 "<![CDATA[\n\n```\n>\n]]>\n## OU-AA-1 (MUST) x",
+		"after <!X":                   "<!X\n\n```\n>\n## OU-AA-1 (MUST) x",
+		"after style":                 "<style>\n\n```\n</style>\n## OU-AA-1 (MUST) x",
+		"a circle around":             "## O\u20ddU-AA-01 x",
+		"a filler that does not show": "## O\u3164U-AA-01 x",
+		"in HTML":                     "<h2>OU-AA-01 (MUST) x</h2>",
+		"after no fence":              "``` a`b\n## OU-AA-1 (MUST) x",
+		"after a fence in an item":    "- ```\n  a\n  ```\n\n## OU-AA-1 (MUST) x\n\n- ```\n  a\n  ```",
+		"after a comment":             "<!--\n```\n-->\n\n## OU-AA-1 (MUST) x\n\n<!--\n```\n-->",
+		"after a comment on a line":   "<!-- a -->\n## OU-AA-1 (MUST) x",
+		"after pre":                   "<pre>\n\n~~~\n</pre>\n## OU-AA-1 (MUST) x\n<PRE>\n~~~\n</PRE>",
+		"after a div":                 "<div>\n```\n\n## OU-AA-1 (MUST) x\n\n<div>\n```\n",
+		"after a tag on its line":     "<x-y a=\"b\">\n```\n\n## OU-AA-1 (MUST) x\n\n</x-y>\n```\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, problems := checkRules([]Level{level("top", map[string]string{"a.md": text + "\n"})})
@@ -175,6 +202,7 @@ func TestAHeadingThatOnlyLooksLikeARule(t *testing.T) {
 	for name, text := range map[string]string{
 		"a word with a hyphen":        "## One-way in\n## Read-only\n### Spec-driven work\n## The rule OU-AA-01\n## PR-friendly\n## step-1",
 		"code by its indentation":     "a\n\n    ## OU-AA-1 (MUST) x",
+		"code, then a ruler":          "    OU-AA-01 (MUST) x\n---",
 		"code in a list item":         "- a\n\n      ## OU-AA-1 (MUST) x",
 		"a fence in a list item":      "- ```md\n  ## OU-AA-1 (MUST) x\n  ```\n1. a\n\n   ~~~\n   ## OU-AA-1 (MUST) x\n   ~~~",
 		"a fence in a quote":          "> ```md\n> ## OU-AA-1 (MUST) x\n> ```",
@@ -204,6 +232,34 @@ func TestAHeadingThatOnlyLooksLikeARule(t *testing.T) {
 	}
 }
 
+// Small letters start an ID only when a rule of the chain has the prefix.
+func TestAHeadingInSmallLetters(t *testing.T) {
+	const words = "## sha-256\n## utf-16\n## Phase-10\n## us-east-1\n"
+	rule := level("low", map[string]string{"b.md": "## OU-AA-01 (MUST) x\n"})
+	_, problems := checkRules([]Level{level("top", map[string]string{"a.md": words + "## ou-aa-01 x\n## Rr-13 x\n"}), rule})
+	expect(t, problems, `top:standards/a.md:5: rule heading does not parse: "## ou-aa-01 x" (want '## <ID> (MUST|SHOULD|MAY) <title>', or start the heading with another word)`)
+	_, problems = checkRules([]Level{level("top", map[string]string{"a.md": words + "## ou-aa-01 x\n"})})
+	expect(t, problems)
+	_, problems = checkRules([]Level{level("top", map[string]string{"a.md": "## SHA-256\n## What you (may) do\n"})})
+	expect(t, problems, "or start the heading with another word)", `"## What you (may) do" (want '## <ID> (MUST|SHOULD|MAY) <title>', or a heading with no (MUST), (SHOULD) or (MAY) in it)`)
+}
+
+// The heading of a paragraph costs what its text costs: four times the lines take four times the memory, and not
+// sixteen. No fixed limit would do, since the race detector makes regexp allocate more.
+func TestALongParagraph(t *testing.T) {
+	used := func(lines int) uint64 {
+		chain := []Level{level("top", map[string]string{"a.md": strings.Repeat("a\n", lines) + "---\n"})}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		checkRules(chain)
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	if short, long := used(1<<13), used(1<<15); long > 8*short {
+		t.Errorf("%d bytes, and %d for four times the lines", short, long)
+	}
+}
+
 func TestATightensLineOutOfItsPlace(t *testing.T) {
 	const top, want = "## OU-AA-01 (MUST) x\n", "low:standards/b.md:3: a Tightens line stands right under its rule heading, in the form 'Tightens: none' or 'Tightens: <ID>[ (<text>)], ...'"
 	for name, text := range map[string]string{
@@ -216,6 +272,10 @@ func TestATightensLineOutOfItsPlace(t *testing.T) {
 		"after a line that only looks empty": "\u200b\nTightens: OU-AA-01",
 		"after a text":                       "a\nTightens: OU-AA-01",
 		"in a list":                          "\n- Tightens: OU-AA-01",
+		"as a heading":                       "\n## Tightens: OU-AA-01",
+		"underlined, below a ruler":          "***\nTightens: OU-AA-01\n---",
+		"as a heading below":                 "\n### Tightens: OU-AA-01",
+		"underlined":                         "\nTightens: OU-AA-01\n---",
 		"in a quote":                         "\n> Tightens: OU-AA-01",
 		"twice":                              "Tightens: OU-AA-01\nTightens: OU-AA-01",
 	} {
@@ -224,6 +284,9 @@ func TestATightensLineOutOfItsPlace(t *testing.T) {
 			expect(t, problems, want)
 		})
 	}
+	// A line under link definitions alone makes no heading, so the rule goes on.
+	_, problems := checkRules([]Level{level("low", map[string]string{"b.md": top + "\n[a]: b\n---\n**Tightens:** none\n"})})
+	expect(t, problems, "low:standards/b.md:5: a Tightens line stands right under")
 	for name, text := range map[string]string{
 		"after lines with nothing but spaces": "## YG-AA-01 (MUST) y\n \u00a0\t\n\x1c\nTightens: OU-AA-01\n",
 		"no line of it":                       "# How\n\n**Tightens:** names rules.\n\n## YG-AA-01 (MUST) y\n\nIt tightens: a.\n\n```\nTightens: x\n```\n\n## More\n\nTightens: a word\n",

@@ -555,16 +555,20 @@ as its `parent`.
 - A file larger than 1 MiB is not read, and is a problem. So is a name that a person takes for one that the check reads:
   `hierarchy.yaml`, `standards/urd/exceptions.yaml`, `standards/hvergelmir/baseline.yaml` or a data file of a layer above, in another
   case or with `.yml`, and a file below `standards/` with `.yml`, `.markdown`, `.mdx`, or `.md` or `.yaml` in another case. The
-  message gives the right name.
+  message gives the right name. At the top of the repository this holds for `standards`, `.ygg`, `.gitmodules` and
+  `.pre-commit-config.yaml` too, and for `.ygg/hierarchy.yaml`, which belongs in `.ygg/guardrails/`.
 - Rules: a heading `## <ID> (MUST|SHOULD|MAY) <title>` in `standards/**/*.md`, outside fenced blocks, is a rule. An ID is there
   once in the chain, and a prefix belongs to the highest layer that uses it. A `Tightens:` line, the first line with text
   under the heading, names rules of a layer above, with no stronger word than the rule's own, or `none`.
 - A heading that a reader takes for a rule and that is not in that form is a problem, and never nothing. This is stricter than the
   company's script. It counts for a heading of any level, also one with spaces before it, one that is underlined, one in a list, a
   quote or HTML, and one whose ID holds markup, an entity, a character that does not show, small letters, or a letter or a hyphen
-  that only looks like the right one. A `Tightens:` line in a rule that is in another place or form is a problem too, and so is a
+  that only looks like the right one. Such an ID in small letters counts when a rule of the chain has its prefix, so `## sha-256` is an
+  ordinary heading. A heading that holds `(MUST)`, `(SHOULD)` or `(MAY)`, in any case, counts whatever it starts with. A `Tightens:` line in a rule that is in another place or form is a problem too, and so is a
   fenced block with no end. `layers/markdown.go` reads the blocks as CommonMark has them, as far as this takes, and stops with a
   problem at more than 100 lists and quotes in one another.
+- Known limits, which pass in silence: `<h2>` behind other text or tags on its line, or with its ID on the next line; `Tightens:` inside
+  running text or a table; and footnotes, an extension of GitHub.
 - Data: `standards/**/*.yaml` is read as strict YAML and merged from the top down, but for `standards/urd/exceptions.yaml`. A
   list keeps every entry above, a mapping merges key by key, a scalar is equal, and a number moves only in its stricter
   direction. The one direction that is known is that of `images.min_age_days` in `hvergelmir/baseline.yaml`, higher; it is in

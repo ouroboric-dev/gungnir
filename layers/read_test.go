@@ -290,6 +290,11 @@ func TestANearName(t *testing.T) {
 		".ygg/guardrails/hierarchy.yml":      ".ygg/guardrails/hierarchy.yaml",
 		".ygg/guardrails/Hierarchy.yaml":     ".ygg/guardrails/hierarchy.yaml",
 		".ygg/Guardrails/hierarchy.yaml":     ".ygg/guardrails/hierarchy.yaml",
+		".ygg/hierarchy.yaml":                ".ygg/guardrails/hierarchy.yaml",
+		".ygg/Hierarchy.yml":                 ".ygg/guardrails/hierarchy.yaml",
+		".GitModules":                        ".gitmodules",
+		".pre-commit-config.yml":             ".pre-commit-config.yaml",
+		".Pre-Commit-Config.yaml":            ".pre-commit-config.yaml",
 	} {
 		t.Run(path, func(t *testing.T) {
 			dir := t.TempDir()
@@ -302,6 +307,11 @@ func TestANearName(t *testing.T) {
 		write(t, dir, path, "a: 1\n")
 	}
 	expect(t, problemsOf(top, readLevel(t, dir, "low")))
+	for path, c := range map[string][2]string{"Standards/a.md": {"Standards", "standards"}, ".YGG/guardrails/hierarchy.yaml": {".YGG", ".ygg"}} {
+		dir := t.TempDir()
+		write(t, dir, path, "x\n")
+		expect(t, problemsOf(top, readLevel(t, dir, "low")), "low:"+c[0]+": the check does not read this name: write "+c[1])
+	}
 	// Two layers may spell a name in two ways, and a third then has the choice.
 	mid := level("mid", map[string]string{"deep/data.yaml": "a: 1\n"})
 	expect(t, problemsOf(top, mid, level("low", map[string]string{"deep/data.yaml": "a: 1\n"})), "mid:standards/deep/data.yaml: the check does not read this name")

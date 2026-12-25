@@ -14,7 +14,7 @@ import (
 type markdownLine struct {
 	at      int    // its index
 	heading int    // 1 to 6, or 0
-	text    string // without the marks of the lists and quotes around it
+	text    string // without the marks of the lists and quotes around it; an underlined heading may have more than one line
 }
 
 // container is a list item or a quote.
@@ -34,6 +34,7 @@ var (
 	hashes      = regexp.MustCompile(`^ {0,3}(#{1,6})(?:` + space + `|$)`)
 	fenceOpens  = regexp.MustCompile("^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$")
 	fenceCloses = regexp.MustCompile("^ {0,3}(`{3,}|~{3,}) *$")
+	definitions = regexp.MustCompile(`^(?: {0,3}\[[^\[\]]+\]:[ \n]*(?:<[^<>\n]*>|[^ \n]+)(?:[ \n]+(?:"[^"]*"|'[^']*'|\([^()]*\)))? *(?:\n|$))+`)
 	htmlHeading = regexp.MustCompile(`(?i)^ *<h([1-6])[ >]`)
 	emptyLine   = regexp.MustCompile(`^ *$`)
 
@@ -58,7 +59,7 @@ func readMarkdown(lines []string, say func(at int, message string)) []markdownLi
 	var out []markdownLine
 	var open []container
 	paragraph := -1         // the line where the open paragraph starts
-	first := ""             // and its text
+	var parts []string      // and the text of its lines
 	fence, fenceAt := "", 0 // the mark of the open fence
 	var htmlEnd *regexp.Regexp
 	noEnd := func() { say(fenceAt, "this fenced block has no end, so what follows is not read") }
@@ -139,7 +140,10 @@ func readMarkdown(lines []string, say func(at int, message string)) []markdownLi
 		case m != nil:
 			found.heading = len(m[1])
 		case inParagraph && underline.MatchString(rest):
-			found = markdownLine{at: paragraph, heading: 2, text: first}
+			// A paragraph of link definitions alone shows nothing, and the line under it is a ruler.
+			if text := definitions.ReplaceAllString(strings.Join(parts, "\n"), ""); !isBlank(text) {
+				found = markdownLine{at: paragraph, heading: 2, text: text}
+			}
 		case ruler.MatchString(rest):
 		case fenceOpens.MatchString(rest):
 			m := fenceOpens.FindStringSubmatch(rest)
@@ -162,9 +166,9 @@ func readMarkdown(lines []string, say func(at int, message string)) []markdownLi
 		case !text:
 			paragraph = -1
 		case paragraph < 0:
-			paragraph, first = at, rest
+			paragraph, parts = at, append(parts[:0], rest)
 		default: // the line goes on with the paragraph, also outside the containers of it
-			n = len(open)
+			n, parts = len(open), append(parts, rest)
 		}
 		open = open[:n]
 		if fence == "" {
@@ -203,7 +207,7 @@ func expandTabs(line string) string {
 }
 
 var (
-	htmlTags   = regexp.MustCompile(`<!--.*?(?:-->|$)|</?[A-Za-z][^<>]*>`)
+	htmlTags   = regexp.MustCompile(`(?s)<!--.*?(?:-->|$)|</?[A-Za-z][^<>]*>`)
 	linkTarget = regexp.MustCompile(`\](?:\([^()]*\)|\[[^\[\]]*\])`)
 	escaped    = regexp.MustCompile("\\\\([!-/:-@\\[-`{-~])")
 	markup     = strings.NewReplacer("*", "", "_", "", "~", "", "`", "", "[", "", "]", "")

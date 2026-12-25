@@ -29,6 +29,7 @@ const (
 	Folder                  // a folder with the name of a file that the check reads
 	EmptyFolder             // a folder with nothing in it, as a submodule that is not checked out leaves one
 	Unreadable
+	OtherName // a file or a folder with a name that only looks like the one that the check reads; its content is not read
 )
 
 func (o Odd) message() string {
@@ -73,6 +74,9 @@ func checkOdd(chain []Level) []Problem {
 	for file := range files {
 		known(file)
 	}
+	known(standards)
+	known(filepath.Dir(schema.GuardrailsFolder))
+	near[misplaced] = schema.HierarchyFile
 	for limit := range higherIsStricter {
 		known(standards + "/" + limit[0])
 	}
@@ -98,10 +102,12 @@ func checkOdd(chain []Level) []Problem {
 				place = files[o.Path]
 			case EmptyFolder:
 				place = files[o.Path] || folders[o.Path]
+			case OtherName:
+				place = false
 			}
 			if place {
 				problems = append(problems, Problem{Level: level.Name, Where: o.Path, Message: o.message()})
-			} else if o.What == PlainFile {
+			} else if o.What == PlainFile || o.What == OtherName {
 				notRead(o.Path)
 			}
 		}
@@ -116,6 +122,9 @@ func checkOdd(chain []Level) []Problem {
 	}
 	return problems
 }
+
+// misplaced is the hierarchy file outside its folder.
+var misplaced = filepath.Dir(schema.GuardrailsFolder) + "/" + filepath.Base(schema.HierarchyFile)
 
 // sameName is one name for the paths that a person may take for one another: in another case, or with .yml for .yaml.
 func sameName(path string) string {
@@ -151,8 +160,17 @@ func readTree(dir, name string) (Level, error) {
 	} else if !info.IsDir() {
 		return level, fmt.Errorf("%s: not a folder", dir)
 	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return level, err
+	}
 	for _, path := range []string{standards, filepath.Dir(schema.GuardrailsFolder), gitmodules, lintConfig} {
 		level.visit(dir, path)
+		for _, e := range entries {
+			if e.Name() != path && sameName(e.Name()) == path {
+				level.Odd = append(level.Odd, Odd{Path: e.Name(), What: OtherName})
+			}
+		}
 	}
 	return level, nil
 }
@@ -189,6 +207,8 @@ func (l *Level) visit(dir, path string) {
 			for _, e := range entries {
 				if at := path + "/" + e.Name(); strings.EqualFold(at, schema.GuardrailsFolder) {
 					l.visit(dir, at)
+				} else if sameName(at) == misplaced {
+					l.Odd = append(l.Odd, Odd{Path: at, What: OtherName})
 				}
 			}
 		default:

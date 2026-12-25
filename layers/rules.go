@@ -23,6 +23,7 @@ var (
 	ruleHeading   = regexp.MustCompile(`^## (` + ruleID + `) \((MUST|SHOULD|MAY)\) (\S.*)$`)
 	tightensLine  = regexp.MustCompile(`^Tightens:` + space + `*(.*?)` + space + `*$`)
 	tightensBody  = regexp.MustCompile(`^(none|` + ruleID + `(?: \([^)]*\))?(?:, ` + ruleID + `(?: \([^)]*\))?)*)$`)
+	hasWord       = regexp.MustCompile(`\((?:MUST|SHOULD|MAY)\)`) // the same
 	onlySpace     = regexp.MustCompile(`^` + space + `*$`)
 	inBrackets    = regexp.MustCompile(` \([^)]*\)`)
 	lineEnds      = strings.NewReplacer("\r\n", "\n", "\r", "\n")
@@ -36,29 +37,35 @@ type Rule struct {
 	Where           string // its file and line
 }
 
+// finding is a problem that counts only when a rule of the chain has the prefix; the empty one always counts.
+type finding struct {
+	Problem
+	prefix string
+}
+
 // parseRules reads the rule headings of one level: "## <ID> (MUST|SHOULD|MAY) <title>", outside fenced blocks. A heading
 // that a reader takes for a rule and that is not in that form is a problem, and so is a Tightens line out of its place.
-func parseRules(level Level) ([]Rule, []Problem) {
+func parseRules(level Level) ([]Rule, []finding) {
 	var rules []Rule
-	var problems []Problem
+	var problems []finding
 	for _, path := range level.Files.inStandards(markdown) {
 		data := level.Files[path]
 		if at := invalidUTF8(data); at >= 0 {
-			problems = append(problems, Problem{Level: level.Name, Where: path, Message: fmt.Sprintf("cannot be read: not UTF-8 (byte %d)", at)})
+			problems = append(problems, finding{Problem: Problem{Level: level.Name, Where: path, Message: fmt.Sprintf("cannot be read: not UTF-8 (byte %d)", at)}})
 			continue
 		}
 		lines := strings.Split(lineEnds.Replace(strings.TrimPrefix(string(data), "\ufeff")), "\n")
 		where := func(at int) string { return fmt.Sprintf("%s:%d", path, at+1) }
 		say := func(at int, message string) {
-			problems = append(problems, Problem{Level: level.Name, Where: where(at), Message: message})
+			problems = append(problems, finding{Problem: Problem{Level: level.Name, Where: where(at), Message: message}})
 		}
 		inRule, tightensAt := false, -1 // the Tightens line in its place under the last rule heading
+		said := -1                      // the last one out of its place: an underlined line comes twice
 		for _, l := range readMarkdown(lines, say) {
 			line := lines[l.at]
-			if l.heading == 0 || l.heading > 2 {
-				if inRule && l.at != tightensAt && likeTightens.MatchString(strings.ToUpper(fold(l.text))) {
-					say(l.at, "a Tightens line stands right under its rule heading, in the form 'Tightens: none' or 'Tightens: <ID>[ (<text>)], ...'")
-				}
+			if (l.heading > 0 || inRule && l.at != tightensAt) && l.at != said && likeTightens.MatchString(strings.ToUpper(fold(l.text))) {
+				say(l.at, "a Tightens line stands right under its rule heading, in the form 'Tightens: none' or 'Tightens: <ID>[ (<text>)], ...'")
+				said = l.at
 			}
 			if l.heading == 0 {
 				continue
@@ -66,9 +73,23 @@ func parseRules(level Level) ([]Rule, []Problem) {
 			inRule = inRule && l.heading > 2
 			h := ruleHeading.FindStringSubmatch(line)
 			if h == nil {
-				if text := fold(l.text); looksLikeRule.MatchString(line) || startsLikeID.MatchString(text) || startsWithID.MatchString(strings.ToUpper(text)) {
-					say(l.at, fmt.Sprintf("rule heading does not parse: %q (want '## <ID> (MUST|SHOULD|MAY) <title>')", line))
+				text := fold(l.text)
+				capitals := strings.ToUpper(text)
+				prefix, other := "", "start the heading with another word"
+				switch {
+				case hasWord.MatchString(capitals) || hasWord.MatchString(strings.ToUpper(l.text)):
+					other = "a heading with no (MUST), (SHOULD) or (MAY) in it"
+				case looksLikeRule.MatchString(line) || startsLikeID.MatchString(text):
+				case startsWithID.MatchString(capitals): // in small letters it may be a word, such as sha-256
+					prefix, _, _ = strings.Cut(capitals, "-")
+				default:
+					continue
 				}
+				if strings.Contains(l.text, "\n") {
+					line = l.text
+				}
+				say(l.at, fmt.Sprintf("rule heading does not parse: %q (want '## <ID> (MUST|SHOULD|MAY) <title>', or %s)", line, other))
+				problems[len(problems)-1].prefix = prefix
 				continue
 			}
 			var tightens []string
@@ -116,15 +137,27 @@ func checkRules(chain []Level) (map[string]Rule, []Problem) {
 	byID := map[string]Rule{}
 	owner := map[string]int{} // prefix: the highest level that uses it; by its place, since two may have one name
 	var problems []Problem
+	all, findings := make([][]Rule, len(chain)), make([][]finding, len(chain))
+	used := map[string]bool{"": true} // the prefixes of the whole chain
 	for n, level := range chain {
-		rules, found := parseRules(level)
-		problems = append(problems, found...)
+		all[n], findings[n] = parseRules(level)
+		for _, r := range all[n] {
+			prefix, _, _ := strings.Cut(r.ID, "-")
+			used[prefix] = true
+		}
+	}
+	for n, level := range chain {
+		for _, f := range findings[n] {
+			if used[f.prefix] {
+				problems = append(problems, f.Problem)
+			}
+		}
 		add := func(r Rule, format string, args ...any) {
 			problems = append(problems, Problem{Level: level.Name, Where: r.Where, Message: fmt.Sprintf(format, args...)})
 		}
 		var kept []Rule
 		here := map[string]bool{} // the IDs that this level brings
-		for _, r := range rules {
+		for _, r := range all[n] {
 			if first, twice := byID[r.ID]; twice {
 				add(r, "duplicate rule ID %s (also in %s:%s)", r.ID, first.Level, first.Where)
 				continue
