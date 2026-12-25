@@ -601,6 +601,15 @@ as its `parent`.
   direction. The one direction that is known is that of `images.min_age_days` in `hvergelmir/baseline.yaml`, higher; it is in
   a table in `layers/data.go`. `14` and `14.0` are equal, `14` and `"14"` are not, and `true` is no number. The merged data
   (`Merged`) names the layer that set each value and each entry of a list. A value that is refused does not enter it.
+- A day without quotes in a data file is a moment for the strict reader, `2026-12-25T00:00:00Z`. The merged data keeps that form, and a
+  message shows the day. Two values that differ and would look the same, such as `14` and `"14"`, are shown as JSON.
+- Exceptions: `standards/urd/exceptions.yaml` of each layer is a list of records with `id`, `rule`, `scope`, `what`, `why`,
+  `approved_by`, `date` and `expires`. An ID has the form `EX-YYYY-NNN` and is there once in the chain. `rule` is a rule of the same
+  layer, `scope` is `*` alone or names of repositories below that layer, and the two days are `YYYY-MM-DD`, with quotes or
+  without. `expires` is the last day covered, in UTC. An exception that has expired is an error for the repository that
+  holds it, and a warning for a repository in its scope and for a layer above the holder that checks it.
+- The names below a layer come from a function, which is called once for a layer and not at all when its scopes are all `*`. When a
+  name is not found and a repository below could not be read, that is no problem and no pass, but an error: the check could not check.
 - A problem is printed on one line. A character that does not print, such as a line end or an escape in a key or a path, is
   written as its number (`\u000a`), so that no text of a layer starts a line of its own in a CI log.
 
