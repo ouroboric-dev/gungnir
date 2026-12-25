@@ -21,6 +21,15 @@ type Spec struct {
 	Hosts       func(role schema.Role) []string          // firewall hosts; not asked for a local model
 	Options     *jsonschema.Schema                       // the shape of options:; nil means the adapter takes none
 	Doctor      func(role schema.Role, env Env) []string // warnings for ygg doctor; may be nil
+	// Gateway says what a role reaches through a gateway, and refuses a model that is not on its lists with the
+	// names it knows; nil for an adapter that uses no gateway. Not asked for a local model.
+	Gateway func(role schema.Role) (*GatewayNeed, error)
+}
+
+// GatewayNeed is what a role reaches through a gateway.
+type GatewayNeed struct {
+	Provider string   // "anthropic"
+	Models   []string // the full names a session of the role may ask for
 }
 
 // Env is what the engine gives an adapter when it makes one.
@@ -103,4 +112,16 @@ func Hosts(r Registry, role schema.Role) []string {
 		return s.Hosts(role)
 	}
 	return nil
+}
+
+// Gateway returns what the role's adapter needs a gateway for: nil for a local model, whose sandbox reaches the
+// model server over its own network, and for an adapter that uses none.
+func (r Registry) Gateway(role schema.Role) (*GatewayNeed, error) {
+	if _, local := schema.LocalModel(role.Model); local {
+		return nil, nil
+	}
+	if s, ok := r.Find(role.Agent); ok && s.Gateway != nil {
+		return s.Gateway(role)
+	}
+	return nil, nil
 }

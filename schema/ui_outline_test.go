@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -65,7 +66,6 @@ func TestTheOutlineRefusesWhatTheJoinCouldNotFix(t *testing.T) {
 		"three states":                  {`"states": [` + state + `]`, `"states": [` + state + `, ` + strings.Replace(state, "offline", "gone", 1) + `, ` + strings.Replace(state, "offline", "locked", 1) + `]`, "/screens/0/states"},
 		"a state with no requirement":   {`, "requirement": "When the list cannot load, a notice says so."`, ``, "requirement"},
 		"no shells":                     {outlineShells, ``, "shells"},
-		"no screen":                     {`"flows"`, `"screens": [], "flows"`, "/screens"},
 		"an id that is a path":          {`"id": "viewer"`, `"id": "../viewer"`, "/screens/1/id"},
 		"a flow to a path":              {`"to": "viewer"`, `"to": "#other-viewer"`, "/flows/0/to"},
 	} {
@@ -203,6 +203,9 @@ func TestAShellIsPrototypeMarkup(t *testing.T) {
 			t.Errorf("%s: Decode() = %v", name, err)
 		}
 	}
+	if _, err := Decode[UIOutline](ContractUIOutline, []byte(withNone(t, outlineDoc, "screens"))); err == nil || !strings.Contains(err.Error(), "/screens") {
+		t.Errorf("no screen: Decode() = %v, want an error naming /screens", err)
+	}
 
 	// With the design input, Odin reads each header and footer again: the classes are the reference's.
 	ctx := PrototypeContext{Classes: []string{"ds-nav", "ds-image", "ds-page"}, Screens: []string{"home", "viewer"},
@@ -292,4 +295,22 @@ func TestOnlyFailureStatesNeedARequirement(t *testing.T) {
 	if err != nil && strings.Contains(err.Error(), "states/3") {
 		t.Errorf("Check() = %v, and a step needs no requirement", err)
 	}
+}
+
+// withNone returns the document with an empty list for the key.
+func withNone(t *testing.T, doc, key string) string {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(doc), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m[key] == nil {
+		t.Fatalf("the document has no %s", key)
+	}
+	m[key] = json.RawMessage("[]")
+	out, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }

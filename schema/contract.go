@@ -1,11 +1,9 @@
 package schema
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"reflect"
 	"sort"
@@ -140,7 +138,8 @@ var compiled = func() map[Contract]func() (*jsonschema.Schema, error) {
 	return m
 }()
 
-// Validate checks data, which must be one JSON document, against the contract's schema.
+// Validate checks data, which must be one JSON document with no key repeated in one object, against the contract's
+// schema.
 func Validate(c Contract, data []byte) error {
 	_, err := validateDoc(c, data)
 	return err
@@ -154,9 +153,9 @@ func validateDoc(c Contract, data []byte) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", c, err)
 	}
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	doc, err := readJSON(data)
 	if err != nil {
-		return nil, &ValidationError{Contract: c, Errors: []string{"(document) is not one JSON document: " + err.Error()}}
+		return nil, &ValidationError{Contract: c, Errors: documentErrors(err)}
 	}
 	if err := s.Validate(doc); err != nil {
 		var ve *jsonschema.ValidationError
@@ -209,20 +208,17 @@ type checker interface{ Check() error }
 // verifier is the same for a type whose field is named Check and so cannot have the method (CheckResult).
 type verifier interface{ Verify() error }
 
-// Decode reads data as one JSON document of the contract: validated, then decoded into T with unknown fields
-// refused. A second document, or anything but the document, is an error. A type with a Check method is checked last.
+// Decode reads data as one JSON document of the contract: validated, then decoded into T, from the document that the
+// schema judged, with unknown fields refused. A key repeated in one object, a second document, or anything but the
+// document, is an error. A type with a Check method is checked last.
 func Decode[T any](c Contract, data []byte) (T, error) {
 	var v T
-	if _, err := validateDoc(c, data); err != nil {
+	doc, err := validateDoc(c, data)
+	if err != nil {
 		return v, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&v); err != nil {
+	if err := decodeJudged(doc, &v); err != nil {
 		return *new(T), fmt.Errorf("%s: %w", c, err)
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return *new(T), fmt.Errorf("%s: more than one JSON document", c)
 	}
 	var rule func() error
 	switch p := any(&v).(type) {

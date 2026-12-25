@@ -1,6 +1,12 @@
 package gungnir
 
-import "testing"
+import (
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func TestATaskRefusesAnImageOutsideItsFolder(t *testing.T) {
 	bad := []string{"../a.png", "a/../../b.png", "/etc/a.png", "", ".", "a.jpg", "a/", "shot.png/..", `..\a.png`}
@@ -29,5 +35,28 @@ func TestAnAdapterSaysWhetherItReadsImages(t *testing.T) {
 	r, ok := a.(ImageReader)
 	if !ok || !r.ReadsImages() {
 		t.Fatal("ImageReader not satisfied")
+	}
+}
+
+func TestATaskNeverPrintsItsPlaceholder(t *testing.T) {
+	address, placeholder := "http://"+strings.ToLower(rand.Text())+":8080", rand.Text()
+	shows := func(s string) bool { return strings.Contains(s, address) || strings.Contains(s, placeholder) }
+	gw := &SessionGateway{URL: address, Placeholder: placeholder}
+	// The check finds them where they are.
+	if !shows(gw.URL) || !shows(gw.Placeholder) {
+		t.Fatal("the check does not find a planted value")
+	}
+	task := Task{Role: "planner", Gateway: gw}
+	cause := errors.New("cause")
+	for _, verb := range []string{"%v", "%+v", "%#v"} {
+		for what, v := range map[string]any{"a task": task, "a pointer to a task": &task, "the gateway": gw, "its value": *gw} {
+			if got := fmt.Sprintf(verb, v); shows(got) {
+				t.Errorf("%s of %s prints it: %s", verb, what, got)
+			}
+			err := fmt.Errorf("session "+verb+": %w", v, cause)
+			if got := fmt.Errorf("run: %w", err).Error(); shows(got) {
+				t.Errorf("an error that wraps %s of %s prints it: %s", verb, what, got)
+			}
+		}
 	}
 }

@@ -64,7 +64,6 @@ func TestAUIDesignWhoseRecipeIsNotMadeOfContractTokensIsRefused(t *testing.T) {
 		"a component no recipe makes":        {`"product_components": []`, `"product_components": ["lightbox"]`, "screen viewer uses lightbox, which no recipe describes"},
 		"a screen without a prototype":       {`"prototype": "<main class=\"ds-page\"></main>"`, `"prototype": ""`, "/screens/1/prototype"},
 		"an id that is a path":               {`"id": "viewer"`, `"id": "../viewer"`, "/screens/1/id"},
-		"no screen":                          {`"flows"`, `"screens": [], "flows"`, "/screens"},
 	} {
 		doc := strings.Replace(uiDoc, c.old, c.new, 1)
 		if doc == uiDoc {
@@ -284,6 +283,9 @@ func TestADesignWithNoBriefNoShellAndNoKindIsStillRead(t *testing.T) {
 	u, err := Decode[UI](ContractUI, []byte(doc))
 	if err != nil {
 		t.Fatalf("Decode(an older design) = %v", err)
+	}
+	if _, err := Decode[UI](ContractUI, []byte(withNone(t, uiDoc, "screens"))); err == nil || !strings.Contains(err.Error(), "/screens") {
+		t.Errorf("no screen: Decode() = %v, want an error naming /screens", err)
 	}
 	if u.Shells != nil || u.Screens[0].FirstRead != "" || u.Screens[0].Density != "" || u.Screens[0].Shell != "" {
 		t.Errorf("an older design gained a brief or a shell: %+v", u)

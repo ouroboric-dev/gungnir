@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/delivery.schema.json",
+  "title": "delivery.json",
+  "description": "The branch that a run in a copy delivers in each of the operator's repositories, and how far that got. ParseDelivery also refuses a repeated key, a second entry for one path, a branch that is not ygg/ and the run, a git_dir with a control character, a pushed_at that is no real time, and an address that starts with -, names a remote helper (ext::), has a scheme other than https, http, ssh, git+ssh, ssh+git, file or git, holds a control character, has a user or a host that starts with -, has a password in its user part, or has a user part and does not go over ssh. It does not look for a token in the path, the query or the fragment of an address.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "run", "repositories"],
+  "properties": {
+    "version": { "const": 1 },
+    "run": { "$ref": "ledger-event.schema.json#/properties/ygg.run.id" },
+    "repositories": { "type": "array", "items": { "$ref": "#/$defs/repository" } }
+  },
+  "$defs": {
+    "commit": {
+      "type": "string",
+      "description": "a whole commit id: 40 hex digits, or 64 in a SHA-256 repository; not the all-zero id, which git uses for no commit",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+      "not": { "pattern": "^0+$" }
+    },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "kind", "state", "branch", "base", "landed", "git_dir"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "from the project: . for the project itself, else a child path as in umbrella.yaml",
+          "pattern": "^(\\.|[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*)$"
+        },
+        "kind": { "enum": ["umbrella", "leaf", "single"] },
+        "state": {
+          "description": "pending: to be delivered, and not known to be there; kept: it stays in the copy until a push, since the leaf is not checked out",
+          "enum": ["pending", "delivered", "kept"]
+        },
+        "reason": { "type": "string", "minLength": 1, "description": "why it is kept, or why the last try of a pending one failed" },
+        "created": { "type": "boolean", "description": "the run made the repository" },
+        "branch": { "type": "string", "minLength": 1, "description": "ygg/ and the run" },
+        "base": { "$ref": "#/$defs/commit" },
+        "landed": { "$ref": "#/$defs/commit" },
+        "previous": { "$ref": "#/$defs/commit", "description": "where an earlier delivery of this run left the branch" },
+        "git_dir": { "type": "string", "pattern": "^/", "description": "the git folder that holds the commit, absolute" },
+        "address": { "type": "string", "minLength": 1, "description": "where a push goes; its user part holds no password, and is there only over ssh" },
+        "pushed": { "$ref": "#/$defs/commit", "description": "the commit that was pushed, or whose change was" },
+        "pushed_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        }
+      },
+      "dependentRequired": { "pushed": ["pushed_at"], "pushed_at": ["pushed"] },
+      "allOf": [
+        {
+          "if": { "properties": { "state": { "const": "kept" } } },
+          "then": { "required": ["reason"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "leaf" } } },
+          "then": { "properties": { "path": { "not": { "const": "." } } } },
+          "else": { "properties": { "path": { "const": "." } } }
+        }
+      ]
+    }
+  }
+}

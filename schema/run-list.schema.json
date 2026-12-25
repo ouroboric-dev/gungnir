@@ -97,6 +97,10 @@
         "cost_usd": {
           "type": "number",
           "minimum": 0
+        },
+        "undelivered": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "description": "A run, or a folder the list cannot read (an error and no other field).",
