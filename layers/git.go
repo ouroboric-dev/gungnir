@@ -524,6 +524,16 @@ func (s *gitSource) index(ctx context.Context, top string, paths ...string) ([]b
 	return s.git(ctx, c, append([]string{"ls-files", "-s", "-z", "--"}, paths...)...)
 }
 
+// topAt is the top of the working tree that git finds from a folder, itself or one above it.
+func (s *gitSource) topAt(ctx context.Context, dir string) (string, error) {
+	c, err := checkedRepository(dir)
+	if err != nil {
+		return "", err
+	}
+	out, err := s.git(ctx, c, "rev-parse", "--show-toplevel")
+	return strings.TrimSuffix(string(out), "\n"), err
+}
+
 // origin is the address of the remote origin of the repository whose top is at the folder, or "" when it has none.
 func (s *gitSource) origin(ctx context.Context, top string) (string, error) {
 	c, err := checkedRepository(top)

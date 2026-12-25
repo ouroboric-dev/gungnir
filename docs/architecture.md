@@ -648,6 +648,27 @@ as its `parent`.
 - A problem is printed on one line. A character that does not print, such as a line end or an escape in a key or a path, is
   written as its number (`\u000a`), so that no text of a layer starts a line of its own in a CI log.
 
+### The chain
+
+`Resolve` reads the chain of a repository and makes every check of it.
+
+- **What is read.** `Dir` may be any folder of the repository. One that is in no repository is an error, because a repository with no
+  `hierarchy.yaml` passes as the top of its own tree. The repository itself is read from its working tree, and each layer above at
+  its head, up to one with no `parent:`.
+- **What stops it, with no result:** a wrong flag, a folder in no repository, a `hierarchy.yaml` that is invalid, a link or behind
+  anything but regular folders, a layer that cannot be read, a ring of parents, and more than 100 repositories in the chain. Nothing is
+  checked against a part of a chain.
+- **Its address** comes from `--repo`, else from `GITHUB_REPOSITORY` on the host of `GITHUB_SERVER_URL`, else from the remote `origin`.
+  A repository with a parent needs one. One without goes by the name of its folder when there is none.
+- **The children of a layer** are the submodules of its `.gitmodules` that are not below `standards/`, and its `children:`. git itself
+  reads that file. One that does not parse is a problem, and so is a submodule with no name, no path, no address, two values for one of these,
+  or an address that is refused.
+- **The link.** A layer that does not list the checked repository is a problem, with the line to add under `children:`. That line has an
+  `https` address that ends in `.git`; for an `ssh` host with a port it keeps `ssh`. `--parent` makes another parent, or none, a problem.
+- **Names.** A message names a repository by the last segment of its address, and by host and path when two of the chain share it.
+- **A scope that cannot be checked** gives an error beside the result. For now a name of a scope is looked for only among the
+  repositories that the chain lists.
+
 ## Depends on
 
 - Nothing.

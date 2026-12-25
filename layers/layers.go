@@ -15,7 +15,7 @@ import (
 // Level is one repository of a chain, as the check reads it: from a working tree, or from a fetched commit. A chain
 // stands from the top down.
 type Level struct {
-	Name  string         // the repository's last segment, such as odin
+	Name  string         // how a message names it: the repository's last segment, such as odin, or <host>/<path> where two have one
 	Addr  schema.Address // the zero value when it is not known
 	Files Files          // the regular files that the check reads (isRead)
 	Odd   []Odd          // everything else that was found where the check reads
