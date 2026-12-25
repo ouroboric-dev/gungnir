@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -126,6 +128,34 @@ func TestRegistryChecksOptionsAgainstTheSpec(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
 			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+func TestGatewayNeed(t *testing.T) {
+	need := &GatewayNeed{Provider: "anthropic", Models: []string{"vendor-model-1"}}
+	unknown := errors.New("model x is not one of vendor-model-1")
+	r := testRegistry()
+	r[0].Gateway = func(role schema.Role) (*GatewayNeed, error) {
+		if role.Model == "x" {
+			return nil, unknown
+		}
+		return need, nil
+	}
+	got, err := r.Gateway(schema.Role{Agent: "alpha", Model: "sonnet"})
+	if err != nil || !reflect.DeepEqual(got, need) {
+		t.Errorf("Gateway() = %+v, %v, want the spec's", got, err)
+	}
+	if got, err := r.Gateway(schema.Role{Agent: "alpha", Model: "x"}); got != nil || !errors.Is(err, unknown) {
+		t.Errorf("a model the adapter refuses: Gateway() = %+v, %v", got, err)
+	}
+	for what, role := range map[string]schema.Role{
+		"an adapter without the function": {Agent: "beta", Model: "x"},
+		"a local model":                   {Agent: "alpha", Model: "local/qwen"},
+		"an unknown adapter":              {Agent: "nope", Model: "x"},
+	} {
+		if got, err := r.Gateway(role); got != nil || err != nil {
+			t.Errorf("%s: Gateway() = %+v, %v, want nil", what, got, err)
 		}
 	}
 }

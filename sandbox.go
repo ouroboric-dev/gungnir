@@ -47,6 +47,16 @@ type SandboxSpec struct {
 	// Models is the shared model server the sandbox reaches over an internal network, or nil for none
 	// (local-models spec §3.6).
 	Models *ModelServer
+	// Gateway is the gateway through which the sandbox's session reaches its provider, over an internal network,
+	// or nil for none (change credential-gateway-claude-code). It may stand beside Models.
+	Gateway *Gateway
+}
+
+// Gateway is the gateway a sandbox reaches: by Name, on Port, over Network. It has ModelServer's forms.
+type Gateway struct {
+	Network string
+	Name    string
+	Port    int
 }
 
 // ModelServer is the shared model server a sandbox reaches: by Name, on Port, over Network.
@@ -156,7 +166,43 @@ func (s SandboxSpec) Validate() error {
 			errs = append(errs, fmt.Errorf("models port %d is outside 1 to 65535", m.Port))
 		}
 	}
+	if s.Gateway != nil {
+		errs = append(errs, s.validateGateway()...)
+	}
 	return errors.Join(append(errs, ValidateServices(s.Services))...)
+}
+
+// validateGateway holds the gateway to the model server's forms. It also refuses a network or a name that the
+// gateway shares with the model server, and a service with the name of either: the firewall opens a name's ports
+// on every address that the name has, so a shared name would open more than one port.
+func (s SandboxSpec) validateGateway() []error {
+	var errs []error
+	g := s.Gateway
+	if !ValidModelNetwork(g.Network) {
+		errs = append(errs, fmt.Errorf("gateway network %q must match %s", g.Network, modelNetwork))
+	}
+	if !ValidModelHost(g.Name) {
+		errs = append(errs, fmt.Errorf("gateway name %q must be one DNS label, matching %s", g.Name, modelHost))
+	}
+	if g.Port < 1 || g.Port > 65535 {
+		errs = append(errs, fmt.Errorf("gateway port %d is outside 1 to 65535", g.Port))
+	}
+	names := map[string]string{g.Name: "gateway"}
+	if m := s.Models; m != nil {
+		if m.Network == g.Network {
+			errs = append(errs, fmt.Errorf("the gateway and the model server share the network %q", g.Network))
+		}
+		if m.Name == g.Name {
+			errs = append(errs, fmt.Errorf("the gateway and the model server share the name %q", g.Name))
+		}
+		names[m.Name] = "model server"
+	}
+	for _, v := range s.Services {
+		if what, ok := names[v.Name]; ok {
+			errs = append(errs, fmt.Errorf("service %s has the name of the %s, in a sandbox with a gateway", v.Name, what))
+		}
+	}
+	return errs
 }
 
 // ValidateServices refuses services a driver could not start exactly as described.

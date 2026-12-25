@@ -55,7 +55,18 @@ type Task struct {
 	Output        string        // the contract id the session returns, such as "ygg.plan/v1"; empty for none
 	Images        []string      // PNG files in Workdir, as relative paths with no ".."; an adapter puts them in the first message, in order
 	Sandbox       Runner        // runs the session's commands in the leaf's sandbox; nil when the adapter works on the host
+	// Gateway is how the session reaches its provider through the gateway; nil for a session that uses none.
+	Gateway *SessionGateway
 }
+
+// SessionGateway is how one session reaches its provider through the gateway: the gateway's address and the
+// random value the session holds in place of the token.
+type SessionGateway struct{ URL, Placeholder string }
+
+// String and GoString hide the address and the placeholder, so that a printed task or an error that wraps one
+// holds neither.
+func (SessionGateway) String() string   { return "gateway [hidden]" }
+func (SessionGateway) GoString() string { return "gungnir.SessionGateway{[hidden]}" }
 
 // CheckImages refuses an image that is not a PNG file inside the session's working folder: an absolute path, a
 // path that leaves the folder, a name that is not .png or a repeated path. An adapter calls it before it starts.
