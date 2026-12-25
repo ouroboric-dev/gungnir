@@ -1,4 +1,9 @@
 repos:
+  # A spike, never merged. The commit is the one of this branch that holds the hook's file.
+  - repo: https://github.com/ouroboric-dev/gungnir
+    rev: d57946d041478f29d9ad2372f816df6436584601
+    hooks:
+      - id: check-layers
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:
@@ -33,11 +38,6 @@ repos:
     hooks:
       - id: check-standards
         args: [--root, ouroboric-dev/ouroboric]
-  # A spike, never merged. The commit is the one of this branch that holds the hook's file.
-  - repo: https://github.com/ouroboric-dev/gungnir
-    rev: d57946d041478f29d9ad2372f816df6436584601
-    hooks:
-      - id: check-layers
   - repo: local
     hooks:
       - id: spike-facts
@@ -45,7 +45,8 @@ repos:
         language: system
         entry: >-
           bash -c 'cd /; command -v go; go version; go env GOTOOLCHAIN GOPROXY GOSUMDB; pre-commit --version;
-          du -sm ~/.cache/pre-commit; nproc'
+          du -sm ~/.cache/pre-commit; nproc;
+          cd "$(mktemp -d)"; export GOPATH=$PWD; time GOTOOLCHAIN=go1.26.12 go version'
         pass_filenames: false
         always_run: true
         verbose: true
