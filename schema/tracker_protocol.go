@@ -1,7 +1,6 @@
 package schema
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"sync"
@@ -20,9 +19,9 @@ func ValidateTrackerRequest(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", ContractTrackerProtocol, err)
 	}
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	doc, err := readJSON(data)
 	if err != nil {
-		return &ValidationError{Contract: ContractTrackerProtocol, Errors: []string{"(document) is not one JSON document: " + err.Error()}}
+		return &ValidationError{Contract: ContractTrackerProtocol, Errors: documentErrors(err)}
 	}
 	if err := s.Validate(doc); err != nil {
 		var ve *jsonschema.ValidationError
@@ -45,9 +44,9 @@ func ValidateTrackerAnswer(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", ContractTrackerProtocol, err)
 	}
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	doc, err := readJSON(data)
 	if err != nil {
-		return &ValidationError{Contract: ContractTrackerProtocol, Errors: []string{"(document) is not one JSON document: " + err.Error()}}
+		return &ValidationError{Contract: ContractTrackerProtocol, Errors: documentErrors(err)}
 	}
 	if err := s.Validate(doc); err != nil {
 		var ve *jsonschema.ValidationError

@@ -202,7 +202,7 @@ func TestParseJSONRefusesARepeatedKey(t *testing.T) {
 			t.Errorf("%s: ParseSuite() = %v; want a refusal that names %s", name, err, c.at)
 		}
 	}
-	if _, err := ParseScore([]byte(`{"schema":"ygg.score/v1","schema":"ygg.score/v1"}`)); err == nil || !strings.Contains(err.Error(), "/schema: a repeated key") {
+	if _, err := ParseScore([]byte(`{"schema":"ygg.score/v1","schema":"ygg.score/v1"}`)); err == nil || !strings.Contains(err.Error(), "/schema: key schema appears twice") {
 		t.Errorf("ParseScore() = %v; want a refusal that names /schema", err)
 	}
 }
