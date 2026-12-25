@@ -3,12 +3,16 @@ package trackertest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/ouroboric-dev/gungnir"
 )
 
 // The cases of version 2 of the protocol: its versions, its settings and the news about the adapter's copy.
+
+// twoItems seeds an item of each of two stages, so that there is a state to move the first one to.
+var twoItems = []SeedItem{readyItem, {Title: "second item", Body: "body", Stage: gungnir.TrackerStageActive}}
 
 // refusedVersionText is the comment or title of the change that version-refused sends.
 const refusedVersionText = "trackertest refused version"
@@ -25,22 +29,6 @@ func (p FaultPlan) apply(s Seeded) (*gungnir.TrackerTarget, string) {
 	return target, token
 }
 
-// unchanged says why the item key no longer is as before, or "". A setup that cannot inspect says nothing.
-func unchanged(ctx context.Context, e *env, key string, before Inspection, inspect bool) string {
-	if !inspect {
-		return ""
-	}
-	after, err := e.cfg.Setup.Inspect(ctx, key)
-	if err != nil {
-		return "inspect " + key + ": " + err.Error()
-	}
-	if after.State != before.State || after.Title != before.Title || after.Body != before.Body ||
-		!slices.Equal(after.Comments, before.Comments) {
-		return "the item " + key + " changed"
-	}
-	return ""
-}
-
 // look inspects key; false without an error when the setup cannot.
 func look(ctx context.Context, e *env, key string) (Inspection, bool, error) {
 	in, err := e.cfg.Setup.Inspect(ctx, key)
@@ -50,15 +38,95 @@ func look(ctx context.Context, e *env, key string) (Inspection, bool, error) {
 	return in, err == nil, err
 }
 
-// change is an update of key that the adapter says it can make: a comment, else a new title.
-func (e *env) change(caseName string, target *gungnir.TrackerTarget, key, text string) gungnir.TrackerRequest {
-	req := gungnir.TrackerRequest{Op: gungnir.TrackerOpUpdate, Target: target, Key: key}
-	if e.st.can.Comment {
-		req.ID, req.Comment = e.st.newID(caseName), text
-	} else {
-		req.Title = text
+// probe is a change that an adapter must refuse, and the watch that tells whether it was made all the same.
+type probe struct {
+	req gungnir.TrackerRequest
+	// changed says why the item is no longer as before, or "".
+	changed func() string
+	// unchecked, when not empty, says that nothing can tell whether the change was made.
+	unchecked string
+}
+
+// newProbe makes an update of the first seeded item and notes the item as it is. A setup that inspects sees every
+// part of an item, so the change is a comment where the adapter can make one. Without it a get tells, which shows the
+// title, the body and the state: the change is a title, else a move. An adapter that only comments gets a comment,
+// and then what it changed is not checked.
+func (e *env) newProbe(ctx context.Context, caseName string, s Seeded, target *gungnir.TrackerTarget, text string) (probe, error) {
+	key, can := s.Keys[0], *e.st.can
+	before, inspect, err := look(ctx, e, key)
+	if err != nil {
+		return probe{}, fmt.Errorf("inspect %s: %w", key, err)
 	}
-	return req
+	p := probe{req: gungnir.TrackerRequest{Op: gungnir.TrackerOpUpdate, Target: target, Key: key}}
+	move := can.State && len(s.States) > 1 && s.States[0] != s.States[1]
+	switch {
+	case inspect && can.Comment:
+		p.req.ID, p.req.Comment = e.st.newID(caseName), text
+	case can.Edit:
+		p.req.Title = text
+	case move:
+		p.req.State, p.req.Expected = s.States[1], s.States[0]
+	case can.Comment:
+		p.req.ID, p.req.Comment = e.st.newID(caseName), text
+		p.unchecked = "the setup cannot inspect, and a get shows no comment"
+	case can.State:
+		p.req.Title = text
+		p.unchecked = "the setup cannot inspect and seeded no second state to move to"
+	default:
+		p.req.Title = text // the adapter claims no change, so a title that a get shows is as good as any
+	}
+	if inspect {
+		p.changed = func() string {
+			after, err := e.cfg.Setup.Inspect(ctx, key)
+			switch {
+			case err != nil:
+				return "inspect " + key + ": " + err.Error()
+			case after.State != before.State || after.Title != before.Title || after.Body != before.Body ||
+				!slices.Equal(after.Comments, before.Comments):
+				return "the item " + key + " changed"
+			}
+			return ""
+		}
+		return p, nil
+	}
+	read := func() (gungnir.TrackerWireItem, error) {
+		ans, err := runOne(ctx, e.cfg, e.st, s.Token, gungnir.TrackerRequest{Op: gungnir.TrackerOpGet, Target: s.Target, Key: key})
+		switch {
+		case err != nil:
+			return gungnir.TrackerWireItem{}, err
+		case ans.Error != nil:
+			return gungnir.TrackerWireItem{}, fmt.Errorf("get %s: %w", key, ans.Error)
+		case ans.Item == nil:
+			return gungnir.TrackerWireItem{}, fmt.Errorf("get %s: the answer holds no item", key)
+		}
+		return *ans.Item, nil
+	}
+	first, err := read()
+	if err != nil {
+		return probe{}, err
+	}
+	p.changed = func() string {
+		after, err := read()
+		switch {
+		case err != nil:
+			return err.Error()
+		case after.State != first.State || after.Title != first.Title || after.Body != first.Body:
+			return "the item " + key + " changed"
+		}
+		return ""
+	}
+	return p, nil
+}
+
+// refused is the outcome of a probe that was answered invalid.
+func (p probe) refused(why string) outcome {
+	if changed := p.changed(); changed != "" {
+		return fail("%s: refused, and %s", why, changed)
+	}
+	if p.unchecked != "" {
+		return skip("the adapter answers invalid; that nothing changed is not checked: " + p.unchecked)
+	}
+	return pass()
 }
 
 // wantInvalid says why ans is not the error invalid, or "".
@@ -82,16 +150,15 @@ func caseVersionRefused(ctx context.Context, e *env) outcome {
 	if slices.Contains(e.st.versions, version) {
 		version = slices.Max(e.st.versions) + 1
 	}
-	return e.withTracker(ctx, SeedRequest{Items: []SeedItem{readyItem}}, func(s Seeded) outcome {
+	return e.withTracker(ctx, SeedRequest{Items: twoItems}, func(s Seeded) outcome {
 		if len(s.Keys) == 0 {
 			return fail("seed: no item seeded")
 		}
-		key := s.Keys[0]
-		before, inspect, err := look(ctx, e, key)
+		p, err := e.newProbe(ctx, "version-refused", s, s.Target, refusedVersionText)
 		if err != nil {
-			return fail("inspect %s: %v", key, err)
+			return fail("%v", err)
 		}
-		req := e.change("version-refused", s.Target, key, refusedVersionText)
+		req := p.req
 		req.Version = version
 		ans, err := runRequest(ctx, e.cfg, e.st, s.Token, req, gungnir.TrackerProtocolVersion)
 		if err != nil {
@@ -100,10 +167,7 @@ func caseVersionRefused(ctx context.Context, e *env) outcome {
 		if why := wantInvalid(req.Op, ans); why != "" {
 			return fail("version %d: %s", version, why)
 		}
-		if why := unchanged(ctx, e, key, before, inspect); why != "" {
-			return fail("version %d: refused, and %s", version, why)
-		}
-		return pass()
+		return p.refused(fmt.Sprintf("version %d", version))
 	})
 }
 
@@ -116,7 +180,7 @@ func caseSettingsRefused(ctx context.Context, e *env) outcome {
 	if e.st.can == nil {
 		return skip("describe failed")
 	}
-	return e.withTracker(ctx, SeedRequest{Items: []SeedItem{readyItem}}, func(s Seeded) outcome {
+	return e.withTracker(ctx, SeedRequest{Items: twoItems}, func(s Seeded) outcome {
 		if len(s.Keys) == 0 {
 			return fail("seed: no item seeded")
 		}
@@ -138,15 +202,11 @@ func caseSettingsRefused(ctx context.Context, e *env) outcome {
 			target = *s.Target
 		}
 		target.Settings = bad
-		key := s.Keys[0]
-		before, inspect, err := look(ctx, e, key)
+		p, err := e.newProbe(ctx, "settings-refused", s, &target, "trackertest refused settings")
 		if err != nil {
-			return fail("inspect %s: %v", key, err)
+			return fail("%v", err)
 		}
-		for _, req := range []gungnir.TrackerRequest{
-			{Op: gungnir.TrackerOpGet, Target: &target, Key: key},
-			e.change("settings-refused", &target, key, "trackertest refused settings"),
-		} {
+		for _, req := range []gungnir.TrackerRequest{{Op: gungnir.TrackerOpGet, Target: &target, Key: p.req.Key}, p.req} {
 			ans, err := runOne(ctx, e.cfg, e.st, s.Token, req)
 			if err != nil {
 				return fail("%v", err)
@@ -155,10 +215,7 @@ func caseSettingsRefused(ctx context.Context, e *env) outcome {
 				return fail("settings the adapter must refuse: %s", why)
 			}
 		}
-		if why := unchanged(ctx, e, key, before, inspect); why != "" {
-			return fail("update: refused, and %s", why)
-		}
-		return pass()
+		return p.refused("update")
 	})
 }
 
@@ -171,8 +228,7 @@ func caseNotSent(ctx context.Context, e *env) outcome {
 	if !can.Edit && !can.Comment && !can.State {
 		return skip("the adapter does not say it can change anything")
 	}
-	items := []SeedItem{readyItem, {Title: "second item", Body: "body", Stage: gungnir.TrackerStageActive}}
-	return e.withTracker(ctx, SeedRequest{Items: items}, func(s Seeded) outcome {
+	return e.withTracker(ctx, SeedRequest{Items: twoItems}, func(s Seeded) outcome {
 		if len(s.Keys) < 2 || len(s.States) < 2 {
 			return fail("seed: want two items")
 		}

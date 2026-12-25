@@ -771,6 +771,12 @@ func TestVersionRefused(t *testing.T) {
 		{"1 adapter takes version 2", plain(), []string{"-old", "-break=version-refused"}, Failed, "invalid"},
 		{"an adapter that refuses in the version asked", plain(), []string{"-old", "-break=version-echoed"}, Failed, "version 2, want 1"},
 		{"describe failed", nil, []string{"-break=describe"}, Skipped, "describe failed"},
+		{"an adapter that writes and then refuses", nil, []string{"-break=refused-writes"}, Failed, "changed"},
+		{"no inspect", uninspectableSetup{&sampleSetup{}}, nil, Passed, ""},
+		{"no inspect, writes and refuses", uninspectableSetup{&sampleSetup{}}, []string{"-break=refused-writes"}, Failed, "changed"},
+		{"no inspect, state alone, writes and refuses", uninspectableSetup{&sampleSetup{}}, []string{"-deny=edit,comment", "-break=refused-writes"}, Failed, "changed"},
+		{"no inspect, comments alone", uninspectableSetup{&sampleSetup{}}, []string{"-deny=edit,state"}, Skipped, "not checked"},
+		{"no inspect, nothing to change", uninspectableSetup{&sampleSetup{}}, []string{"-deny=edit,state,comment"}, Passed, ""},
 	})
 	for _, tc := range []struct {
 		name  string
@@ -801,6 +807,10 @@ func TestSettingsRefused(t *testing.T) {
 		{"an adapter that takes any setting", nil, []string{"-break=settings-refused"}, Failed, "invalid"},
 		{"a setup that is no SettingsSetup", plainSetup{&sampleSetup{}}, nil, Skipped, "SettingsSetup"},
 		{"a setup that cannot name any", noFaultSetup{&sampleSetup{}}, nil, Skipped, "unsupported"},
+		{"an adapter that writes and then refuses", nil, []string{"-break=refused-writes"}, Failed, "changed"},
+		{"no inspect", uninspectableSetup{&sampleSetup{}}, nil, Passed, ""},
+		{"no inspect, writes and refuses", uninspectableSetup{&sampleSetup{}}, []string{"-break=refused-writes"}, Failed, "changed"},
+		{"no inspect, comments alone", uninspectableSetup{&sampleSetup{}}, []string{"-deny=edit,state"}, Skipped, "not checked"},
 		{"an adapter of version 1 whose setup names settings", unseededSettingsSetup{&sampleSetup{}}, []string{"-old"}, Failed, "version 2"},
 	})
 	t.Run("a seeded target with settings is asked in version 2, describe in version 1 without them", func(t *testing.T) {
@@ -850,7 +860,9 @@ func TestNotSent(t *testing.T) {
 		{"an adapter that keeps the change back", nil, []string{"-break=not-sent-unchanged"}, Failed, "not changed"},
 		{"a setup that cannot provoke it", noFaultSetup{&sampleSetup{}}, nil, Skipped, "unsupported"},
 		{"a setup that cannot inspect", uninspectableSetup{&sampleSetup{}}, nil, Skipped, "cannot inspect"},
-		{"without the state ability", nil, []string{"-deny=edit"}, Passed, ""},
+		{"without the edit ability", nil, []string{"-deny=edit"}, Passed, ""},
+		{"a move alone", nil, []string{"-deny=edit,comment"}, Passed, ""},
+		{"a move alone that is kept back", nil, []string{"-deny=edit,comment", "-break=not-sent-unchanged"}, Failed, "not changed"},
 	})
 }
 
@@ -858,6 +870,8 @@ func TestStaleRead(t *testing.T) {
 	checkCases(t, "stale-read", []wantCase{
 		{"passes", nil, nil, Passed, ""},
 		{"an adapter that says nothing", nil, []string{"-break=stale-read"}, Failed, "stale"},
+		{"an adapter that answers another item", nil, []string{"-break=stale-read-item"}, Failed, "does not hold the item"},
+		{"an adapter that answers an error", nil, []string{"-break=stale-read-error"}, Failed, "answers from the copy"},
 		{"a setup that cannot provoke it", noFaultSetup{&sampleSetup{}}, nil, Skipped, "unsupported"},
 	})
 }

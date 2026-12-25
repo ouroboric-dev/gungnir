@@ -505,7 +505,7 @@ func TestTrackerProtocolRootAcceptsEachDocument(t *testing.T) {
 }
 
 func TestValidateTrackerRequestVersions(t *testing.T) {
-	const settings = `,"target":{"scope":"/srv/tracker","settings":{"run":"container","sync":"yes"}}}`
+	const settings = `,"target":{"scope":"/srv/tracker","settings":{"run":"container","sync":" yes é "}}}`
 	for op, doc := range trackerRequests {
 		v1 := strings.Replace(doc, "VER", "1", 1)
 		v2 := strings.Replace(doc, "VER", "2", 1)
@@ -526,7 +526,7 @@ func TestValidateTrackerRequestVersions(t *testing.T) {
 				t.Errorf("%s: %v", d, err)
 			}
 		}
-		for _, bad := range []string{`{}`, `null`, `[]`, `{"run":true}`, `{"run":1}`, `{"run":""}`, `{"run":{}}`, `{"Run":"host"}`, `{"pull-after":"5m"}`, `{"":"x"}`} {
+		for _, bad := range []string{`{}`, `null`, `[]`, `{"run":true}`, `{"run":1}`, `{"run":""}`, `{"run":{}}`, `{"run":" "}`, `{"run":"\u00a0\u3000"}`, `{"run":"a\u0000"}`, `{"run":"a\tb"}`, `{"run":"a\n"}`, `{"run":"a\u007f"}`, `{"run":"a\u009f"}`, `{"run":"a\u2028"}`, `{"Run":"host"}`, `{"pull-after":"5m"}`, `{"":"x"}`} {
 			if err := ValidateTrackerRequest(with(v2, `,"target":{"settings":`+bad+`}}`)); !isValidation(err) {
 				t.Errorf("%s: settings %s: %v", op, bad, err)
 			}
@@ -597,7 +597,8 @@ func TestValidateTrackerAnswerChecksTheNewsOfTheCopy(t *testing.T) {
 			}
 		}
 		for _, field := range []string{
-			`"not_sent":""`, `"not_sent":1`, `"not_sent":"a\nb"`, `"stale":""`, `"stale":"a\rb"`, `"stale":"a\u2028b"`,
+			`"not_sent":""`, `"not_sent":1`, `"not_sent":" "`, `"stale":"  "`, `"stale":"\u00a0\u2003"`,
+			`"not_sent":"a\u0000"`, `"not_sent":"a\tb"`, `"not_sent":"a\u001bb"`, `"stale":"a\u007f"`, `"stale":"a\u0080"`, `"stale":"a\u009fb"`, `"not_sent":"a\u0085"`, `"not_sent":"a\nb"`, `"stale":""`, `"stale":"a\rb"`, `"stale":"a\u2028b"`,
 			`"as_of":""`, `"as_of":"yesterday"`, `"as_of":"2026-12-25"`, `"as_of":"2026-12-25 10:00:00Z"`,
 			`"as_of":"2026-02-30T10:00:00Z"`, `"as_of":"2026-12-31T23:59:60Z"`, `"as_of":"2026-12-25T10:00:00+01:00"`, `"as_of":"2026-13-25T10:00:00Z"`, `"as_of":"2026-12-25T24:00:00Z"`, `"as_of":1`,
 		} {
