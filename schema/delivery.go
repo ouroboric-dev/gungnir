@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // DeliveryFile is the name of the delivery record in the records of a run in a copy.
@@ -30,18 +31,19 @@ type DeliveredRepo struct {
 	State    string `json:"state"`               // pending, delivered or kept
 	Reason   string `json:"reason,omitempty"`    // why it is kept (required then), or why the last try of a pending one failed
 	Created  bool   `json:"created,omitempty"`   // the run made the repository
-	Branch   string `json:"branch"`              // the branch in the operator's repository
+	Branch   string `json:"branch"`              // ygg/<run>, in the operator's repository
 	Base     string `json:"base"`                // the commit it started from; of a created one, its first commit
 	Landed   string `json:"landed"`              // the commit to deliver
 	Previous string `json:"previous,omitempty"`  // where an earlier delivery of this run left the branch
 	GitDir   string `json:"git_dir"`             // where the branch is, or for a kept one where the commit is; absolute
-	Address  string `json:"address,omitempty"`   // where a push goes; never with a password, and a user name only over ssh
+	Address  string `json:"address,omitempty"`   // where a push goes, as checkAddress accepts it
 	Pushed   string `json:"pushed,omitempty"`    // the commit that was pushed, or whose change was
 	PushedAt string `json:"pushed_at,omitempty"` // when, RFC 3339; set together with Pushed
 }
 
 // ParseDelivery parses a delivery.json. The schema holds each field to its form; the rest is checked here: one entry
-// for each path, a real time, and an address with no password or token, which no message repeats.
+// for each path, the branch of the run, a git folder with no control character, a real time, and an address that
+// checkAddress accepts.
 func ParseDelivery(file string, data []byte) (*Delivery, error) {
 	var d Delivery
 	if err := parseJSON(file, "delivery.schema.json", data, &d); err != nil {
@@ -54,39 +56,76 @@ func ParseDelivery(file string, data []byte) (*Delivery, error) {
 			return nil, fmt.Errorf("%s.path: a second entry for %s", at, r.Path)
 		}
 		seen[r.Path] = true
+		if want := "ygg/" + d.Run; r.Branch != want {
+			return nil, fmt.Errorf("%s.branch: %q is not %s, the branch of this run", at, r.Branch, want)
+		}
+		if strings.ContainsFunc(r.GitDir, unicode.IsControl) {
+			return nil, fmt.Errorf("%s.git_dir: %q holds a control character", at, r.GitDir)
+		}
 		if r.PushedAt != "" {
 			if _, err := time.Parse(time.RFC3339, r.PushedAt); err != nil {
 				return nil, fmt.Errorf("%s.pushed_at: %q is not an RFC 3339 time", at, r.PushedAt)
 			}
 		}
-		if err := checkNoSecret(r.Address); err != nil {
+		if err := checkAddress(r.Address); err != nil {
 			return nil, fmt.Errorf("%s.address: %w", at, err)
 		}
 	}
 	return &d, nil
 }
 
-// webScheme finds http: or https: in an address, also after a remote helper (ext::https:) or a prefix (git+https:).
-var webScheme = regexp.MustCompile(`(?i)(^|[^a-z0-9])https?:`)
+var (
+	// webScheme finds http: or https: in an address, also after a prefix (git+https:).
+	webScheme = regexp.MustCompile(`(?i)(^|[^a-z0-9])https?:`)
+	// remoteHelper is how git tells a remote helper, a program that it runs (ext::), from an address.
+	remoteHelper = regexp.MustCompile(`^[A-Za-z0-9+.-]*::`)
+)
 
-// checkNoSecret refuses an address that holds a password, and one that has any user part unless it goes over ssh: a
-// token may stand there as the user name. It also refuses a URL that cannot be read, since it may hold either. Its
-// messages never repeat the address. In git@host:path and in a folder there is no place for a password.
-func checkNoSecret(address string) error {
+// checkAddress refuses an address that git would read as an option or a remote helper, that holds a control character,
+// or whose user part holds a password; a user part with no password stands only in an ssh address, since a token may
+// stand there as the user name. Of a URL it judges the user and the host, not the path, the query or the fragment: a
+// token written there is not found. An address without :// has no user part to judge (git@host:path, a folder). No
+// message repeats the address.
+func checkAddress(address string) error {
+	switch {
+	case strings.HasPrefix(address, "-"):
+		return errors.New("it starts with -, so git would read it as an option")
+	case remoteHelper.MatchString(address):
+		return errors.New("it uses a git remote helper (::)")
+	case strings.ContainsFunc(address, unicode.IsControl):
+		return errors.New("it holds a control character")
+	}
+	optionHost := errors.New("its user or host starts with -, so ssh would read it as an option")
 	unreadable := errors.New("it cannot be read as a URL")
 	scheme, rest, isURL := strings.Cut(address, "://")
 	if !isURL {
 		if webScheme.MatchString(address) && strings.Contains(address, "@") { // https:/TOKEN@host
 			return unreadable
 		}
+		host, _, scp := strings.Cut(address, ":")
+		if !scp || strings.Contains(host, "/") {
+			return nil // a folder
+		}
+		host = host[strings.LastIndex(host, "@")+1:]
+		if strings.HasPrefix(strings.TrimPrefix(host, "["), "-") {
+			return optionHost
+		}
 		return nil
 	}
-	u, err := url.Parse("x://" + rest) // the scheme may be one that url.Parse refuses, such as ext::https
+	authority := rest
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		authority = rest[:i]
+	}
+	if authority == "" && webScheme.MatchString(scheme+":") && strings.Contains(rest, "@") { // https:///TOKEN@host
+		return unreadable
+	}
+	u, err := url.Parse("x://" + authority) // the scheme may be one that url.Parse refuses
 	if err != nil {
 		return unreadable
 	}
-	if u.Host == "" && webScheme.MatchString(scheme+":") && strings.Contains(rest, "@") { // https:///TOKEN@host
-		return unreadable
+	user := u.User.Username()
+	if strings.HasPrefix(user, "-") || strings.HasPrefix(u.Hostname(), "-") {
+		return optionHost
 	}
 	if u.User == nil {
 		return nil
@@ -96,8 +135,11 @@ func checkNoSecret(address string) error {
 	default:
 		return errors.New("it has a user part, which may be a token; only an ssh address has one")
 	}
-	if _, set := u.User.Password(); set || strings.Contains(u.User.Username(), ":") { // a colon written as %3A
-		return errors.New("it holds a password; an address in a delivery holds none")
+	if _, set := u.User.Password(); set || strings.Contains(user, ":") { // a colon written as %3A
+		return errors.New("its user part holds a password")
+	}
+	if strings.ContainsFunc(user, unicode.IsControl) { // written as %0A
+		return errors.New("it holds a control character")
 	}
 	return nil
 }

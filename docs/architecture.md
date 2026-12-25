@@ -201,10 +201,12 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   project itself, which an `umbrella` and a `single` have and a `leaf` has not), `kind`, `branch`, `base`, `landed` and
   `git_dir`, and `created` when the run made the repository. Its `state` is `pending`, `delivered` or `kept`; `kept`
   needs a `reason`. It MAY have `previous`, `address`, and `pushed` together with `pushed_at`. `ParseDelivery` refuses an
-  unknown key, a second entry for one path, a commit id that is not whole, a relative `git_dir`, and an `address` that
-  holds a password, has a user part (it may be a token) and does not go over ssh, or is a URL that cannot be read. The
-  message never repeats the address. `Delivery.Encode` refuses what
-  `ParseDelivery` would refuse.
+  unknown or a repeated key, a second entry for one path, a `run` that is no run id, a `branch` that is not
+  `ygg/<run>`, a commit id that is not whole or is all zeros, and a `git_dir` that is relative or holds a control
+  character. It refuses an `address` that git would read as an option or a remote helper, that holds a control
+  character, whose user part holds a password, or that has a user part (it may be a token) and does not go over ssh. It
+  judges the user and the host of a URL, not its path, query or fragment, and the message never repeats the address.
+  `Delivery.Encode` refuses what `ParseDelivery` would refuse. `ParseSuite` and `ParseScore` refuse a repeated key too.
 - The graph editor's two documents of a run (change graph-editor-watch, GW-T01), which no session returns.
   `ygg.run-view/v1` (`RunView`) is one run as the page shows it: the top line (`run`: status, state, lock, times,
   usage, the pause, the step at `position`), the pack the run pinned and whether it is still the same (`pack.state`:
