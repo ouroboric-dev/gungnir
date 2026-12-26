@@ -500,13 +500,14 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `parts: true` (`Node.Parts`), which no parameter sets; every other kind refuses the key. Whether a plan has the parts
   that its graph asks for, what meets a need, and the order of the parts are Odin's.
 - A run of several parts (change changes-across-repositories, cross-repo-T003). The hard approval point `part-done` stops
-  a run before a part that waits, in every mode; no config overrides it. The source `merged_files` stands for the files
+  a run before a part that waits, in every mode; no config overrides it, and a graph that places it is refused. The source `merged_files` stands for the files
   that a part's needs name, at the merged commit; like `api_contract`, only a loop and its reviewers declare it, and
   Odin puts them in the session's input folder. The ledger has the events `part_delivered`, `part_merged` and
   `part_live`, with `ygg.part.repository`, and `ygg.person.login`, the login name of the person who answered, which no
-  report, record or published document may hold. `ygg.run-view/v1` MAY have `parts` (`RunViewPart`), in the plan's order:
+  report, record or published document may hold. The schema wants the repository on each of the three, and takes the login
+  name only on `gate_approved`, `part_merged` and `part_live`. `ygg.run-view/v1` MAY have `parts` (`RunViewPart`), in the plan's order:
   `repository`, `state` (`todo`, `waiting`, `building`, `delivered` or `merged`), the `lines` of the gate for a part that
-  waits, and `merge_first`, the parts to be merged before it. `RunView.Check` refuses parts that do not hold together.
+  waits, and `merge_first`, the parts to be merged before it. `RunView.Check` refuses parts that do not hold together, and a part that waits in a run that is not stopped.
 - A scratch agent MAY declare `when: ui-realm` (`WhenUIRealm`): it runs only when the spec among its inputs names a
   leaf of a UI realm. `CheckTypes` refuses one with no `ygg.spec/v1` input.
 - The source `earlier_ui` stands for the screens and product components of the project's earlier UI designs (change

@@ -86,7 +86,14 @@ func TestGraphSchemaKnowsEveryApprovalPoint(t *testing.T) {
 			node = "  - { id: a, kind: agent, role: planner, prompt: p.md, scratch: true, input: [design_input, rejection], output: ygg.ui/v1 }\n"
 		}
 		y := "name: toy\nversion: 1.0.0\nschema: 2\nnodes:\n" + node + "  - { id: g, kind: gate, gate: " + string(g) + " }\n"
-		if _, err := ParseGraph("graph.yaml", []byte(y)); err != nil {
+		_, err := ParseGraph("graph.yaml", []byte(y))
+		if g == gungnir.GatePartDone { // the schema knows it, and the rule that no graph places it refuses it after that
+			if err == nil || !strings.Contains(err.Error(), "no graph places it") {
+				t.Errorf("gate %s: %v, want the refusal of a gate that is Odin's own", g, err)
+			}
+			continue
+		}
+		if err != nil {
 			t.Errorf("gate %s: %v", g, err)
 		}
 	}

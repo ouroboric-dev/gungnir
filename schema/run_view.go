@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ouroboric-dev/gungnir"
@@ -278,7 +279,7 @@ type RunViewLedger struct {
 
 // Check applies the rules the JSON Schema cannot say: a stopped run has a gate it waits at and no other has one; a
 // pack that is missing or refused has no nodes; a node runs only in a run that runs; no usage holds a negative figure;
-// the parts hold together (checkParts).
+// the parts hold together (checkParts), and one waits only in a stopped run.
 func (v RunView) Check() error {
 	if err := checkParts(v.Parts); err != nil {
 		return err
@@ -292,6 +293,9 @@ func (v RunView) Check() error {
 	}
 	if state != "stopped" && v.Waiting != nil {
 		return fmt.Errorf("the view has a waiting gate and the run's state is %q, not stopped", state)
+	}
+	if i := slices.IndexFunc(v.Parts, func(p RunViewPart) bool { return p.State == PartWaiting }); i >= 0 && state != "stopped" {
+		return fmt.Errorf("the part %q waits and the run's state is %q, not stopped", v.Parts[i].Repository, state)
 	}
 	if (v.Pack.State == "missing" || v.Pack.State == "refused") && len(v.Nodes) > 0 {
 		return fmt.Errorf("the pack is %s and the view has nodes", v.Pack.State)

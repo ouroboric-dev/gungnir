@@ -55,7 +55,11 @@ func TestEventCarriesCompactions(t *testing.T) {
 
 func TestLedgerEventSchema(t *testing.T) {
 	for _, n := range gungnir.Events() {
-		line, _ := json.Marshal(event(n))
+		e := event(n)
+		if strings.HasPrefix(string(n), "part_") {
+			e.Repository = "repos/api"
+		}
+		line, _ := json.Marshal(e)
 		if err := ValidateEvent(line); err != nil {
 			t.Errorf("%s: %v", n, err)
 		}
@@ -174,6 +178,10 @@ func TestTheLedgerTakesPartDoneAndItsLines(t *testing.T) {
 		}
 		e := event(name)
 		e.Repository, e.Login, e.Commit = "repos/api", "sam", strings.Repeat("a", 40)
+		keys := []string{`"ygg.part.repository":"repos/api"`, `"ygg.person.login":"sam"`}
+		if name == gungnir.EventPartDelivered { // no person answers there
+			e.Login, keys = "", keys[:1]
+		}
 		line, err := json.Marshal(e)
 		if err != nil {
 			t.Fatal(err)
@@ -181,7 +189,7 @@ func TestTheLedgerTakesPartDoneAndItsLines(t *testing.T) {
 		if err := ValidateEvent(line); err != nil {
 			t.Errorf("%s: %v", want, err)
 		}
-		for _, key := range []string{`"ygg.part.repository":"repos/api"`, `"ygg.person.login":"sam"`} {
+		for _, key := range keys {
 			if !strings.Contains(string(line), key) {
 				t.Errorf("%s: %s has no %s", want, line, key)
 			}
@@ -189,6 +197,23 @@ func TestTheLedgerTakesPartDoneAndItsLines(t *testing.T) {
 			if err := ValidateEvent([]byte(empty)); err == nil {
 				t.Errorf("%s: an empty value passes: %s", want, empty)
 			}
+		}
+	}
+	// The login name is only on a line where a person answered, and a line of a part says which part.
+	for _, name := range gungnir.Events() {
+		e := event(name)
+		e.Verdict = "pass"
+		e.Repository, e.Login = "repos/api", "sam"
+		line, _ := json.Marshal(e)
+		answered := slices.Contains([]gungnir.EventName{gungnir.EventGateApproved, gungnir.EventPartMerged, gungnir.EventPartLive}, name)
+		if err := ValidateEvent(line); (err == nil) != answered {
+			t.Errorf("%s with a login name: ValidateEvent() = %v, want it taken: %v", name, err, answered)
+		}
+		e.Repository, e.Login = "", ""
+		line, _ = json.Marshal(e)
+		part := strings.HasPrefix(string(name), "part_")
+		if err := ValidateEvent(line); (err != nil) != part {
+			t.Errorf("%s with no repository: ValidateEvent() = %v, want it refused: %v", name, err, part)
 		}
 	}
 	plain, _ := json.Marshal(event(gungnir.EventRunStarted))

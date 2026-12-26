@@ -87,5 +87,15 @@
     "tally": { "type": "string", "pattern": "^[0-9]+/[0-9]+$" }
   },
   "if": { "properties": { "event": { "const": "deps_checked" } }, "required": ["event"] },
-  "then": { "properties": { "ygg.verdict": { "enum": ["pass", "fail"] } } }
+  "then": { "properties": { "ygg.verdict": { "enum": ["pass", "fail"] } } },
+  "allOf": [
+    {
+      "if": { "properties": { "event": { "enum": ["part_delivered", "part_merged", "part_live"] } }, "required": ["event"] },
+      "then": { "required": ["ygg.part.repository"] }
+    },
+    {
+      "if": { "required": ["ygg.person.login"] },
+      "then": { "properties": { "event": { "enum": ["gate_approved", "part_merged", "part_live"] } } }
+    }
+  ]
 }

@@ -404,6 +404,8 @@ func TestTheViewTakesParts(t *testing.T) {
 		"an unknown key":      `{"repository": "a", "state": "todo", "x": 1}`,
 		"an empty line":       `{"repository": "a", "state": "waiting", "lines": [""]}`,
 		"a list with no part": ``,
+		"lines with no line":  `{"repository": "a", "state": "waiting", "lines": []}`,
+		"merge first of none": `{"repository": "a", "state": "delivered", "merge_first": []}`,
 	} {
 		if err := Validate(ContractRunView, []byte(view(parts))); err == nil {
 			t.Errorf("%s: Validate = nil; want an error", name)
@@ -421,6 +423,25 @@ func TestTheViewTakesParts(t *testing.T) {
 		}
 		if _, err := Decode[RunView](ContractRunView, []byte(view(c.parts))); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Decode = %v; want an error with %q", name, err, c.want)
+		}
+	}
+}
+
+// A part waits only while the run stands at the gate before it.
+func TestAPartWaitsOnlyInAStoppedRun(t *testing.T) {
+	for state, want := range map[string]bool{"stopped": true, "running": false, "done": false} {
+		var v RunView
+		v.Run.State = state
+		v.Parts = []RunViewPart{{Repository: "a", State: PartWaiting, Lines: []string{"merge it"}}}
+		if state == "stopped" {
+			v.Waiting = &RunViewWaiting{Gate: "part-done"}
+		}
+		if err := v.Check(); (err == nil) != want || (err != nil && !strings.Contains(err.Error(), "waits")) {
+			t.Errorf("a waiting part in a run that is %s: Check() = %v, want it taken: %v", state, err, want)
+		}
+		v.Parts = []RunViewPart{{Repository: "a", State: PartDelivered}}
+		if err := v.Check(); err != nil {
+			t.Errorf("a delivered part in a run that is %s: Check() = %v", state, err)
 		}
 	}
 }

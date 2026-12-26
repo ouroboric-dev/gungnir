@@ -334,6 +334,29 @@ func TestMergedFilesIsAnInput(t *testing.T) {
 	}
 }
 
+// part-done is Odin's own stop between the parts of a plan (change changes-across-repositories), so no graph places it.
+func TestNoGraphPlacesPartDone(t *testing.T) {
+	nodes := func(gate string) string {
+		return "  - { id: plan, kind: agent, role: planner, prompt: p.md, scratch: true, input: [rejection], output: ygg.plan/v1 }\n" +
+			"  - { id: g, kind: gate, gate: " + gate + " }\n"
+	}
+	parse := map[string]func(gate string) error{
+		"a graph": func(gate string) error { _, err := ParseGraph("graph.yaml", typed(nodes(gate))); return err },
+		"a graph part": func(gate string) error {
+			_, err := ParseGraphPart("graph.yaml", []byte("name: typed\nversion: 1.0.0\nschema: 3\nserves: [helheim-go]\nnodes:\n"+nodes(gate)))
+			return err
+		},
+	}
+	for name, f := range parse {
+		if err := f("plan"); err != nil {
+			t.Errorf("%s with the gate plan: %v", name, err)
+		}
+		if err := f("part-done"); err == nil || !strings.Contains(err.Error(), "node g: ") || !strings.Contains(err.Error(), "part-done") {
+			t.Errorf("%s with the gate part-done: %v, want it refused", name, err)
+		}
+	}
+}
+
 func TestCheckTypesRefusesANameBothReadAndUnbound(t *testing.T) {
 	g := &Graph{Nodes: []Node{
 		{ID: "design", Kind: KindAgent, Role: "planner", Prompt: "p.md", Input: []string{SourceBrief}, Output: string(ContractDesign)},
