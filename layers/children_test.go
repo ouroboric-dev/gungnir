@@ -88,7 +88,11 @@ func TestALostLink(t *testing.T) {
 		// The rest goes on, with the chain by which it was found.
 		s.repos[hub+"under"]["standards/a.md"] = "## MM-01 (MUST) x\n"
 		r := resolved(t, s.below("top"))
-		expect(t, r.Problems, "leaf:"+up+": "+want, "leaf:.pre-commit-config.yaml: ", "leaf:standards/a.md:1: duplicate rule ID OU-AA-01 (also in top:", "under:standards/a.md:1: duplicate rule ID MM-01 (also in mid:")
+		hook := []string{"leaf:.pre-commit-config.yaml: "}
+		if strings.Contains(want, "names "+hub) { // its hook agrees with that
+			hook = nil
+		}
+		expect(t, r.Problems, slices.Concat([]string{"leaf:" + up + ": " + want}, hook, []string{"leaf:standards/a.md:1: duplicate rule ID OU-AA-01 (also in top:", "under:standards/a.md:1: duplicate rule ID MM-01 (also in mid:"})...)
 		if len(r.Below) != 5 {
 			t.Errorf("below %s", names(r.Below))
 		}
@@ -380,7 +384,7 @@ func TestFoundTwice(t *testing.T) {
 	s.repos[hub+"under"]["standards/s.md"] = "## SS-01 (MUST) x\n"
 	r := resolved(t, s.below("top"))
 	// It is read once, and checked under each layer that lists it, with what is below it.
-	expect(t, r.Problems, "side:"+up+": leaf is listed twice, by mid and by side", "leaf"+under, "leaf:.pre-commit-config.yaml: check-layers: args hold --parent org/mid, and not --parent org/side", "under:standards/s.md:1: duplicate rule ID SS-01 (also in side:")
+	expect(t, r.Problems, "side:"+up+": leaf is listed twice, by mid and by side", "leaf"+under, "under:standards/s.md:1: duplicate rule ID SS-01 (also in side:")
 	if names(r.Below) != "mid > leaf > under > lowest > side" || len(s.asked) != 5 {
 		t.Errorf("below %s, asked for %q", names(r.Below), s.asked)
 	}
@@ -396,7 +400,7 @@ func TestFoundTwice(t *testing.T) {
 		hub + "a":   {up: parent(hub+"top", "ssh://alice@h.example/~/x")}, hub + "b": {up: parent(hub+"top", "ssh://bob@h.example/~/x")},
 		"ssh://alice@h.example/~/x": {up: parent(hub + "a")},
 	}}
-	expect(t, resolved(t, s.below("top")).Problems, "b:"+up+": x is listed twice, by a and by b", "x:"+up+": its hierarchy.yaml names "+hub+"a; b lists it", "x:.pre-commit-config.yaml: check-layers: args hold --parent org/a, and not --parent org/b")
+	expect(t, resolved(t, s.below("top")).Problems, "b:"+up+": x is listed twice, by a and by b", "x:"+up+": its hierarchy.yaml names "+hub+"a; b lists it")
 
 	// Layers that list one another end.
 	for name, want := range map[string]string{"lowest": "lowest:" + up + ": lists itself", "leaf": "lowest:" + up + ": lists leaf, which is above it",
@@ -602,7 +606,7 @@ func TestTheEdgeOfEachLimit(t *testing.T) {
 		o.Source = tidy(map[string]Files{"a998": {gitmodules: []byte(names[0])}})
 	}
 	twice := func(name string) []string {
-		return []string{"a998:.gitmodules: " + name + " is listed twice, by top and by a998", name + ":" + up + ": its hierarchy.yaml names " + hub + "top; a998 lists it", name + ":.pre-commit-config.yaml: check-layers: args hold --parent org/top, and not --parent org/a998"}
+		return []string{"a998:.gitmodules: " + name + " is listed twice, by top and by a998", name + ":" + up + ": its hierarchy.yaml names " + hub + "top; a998 lists it"}
 	}
 	again(submodule("a1", "a1", "../a1"))
 	check("<nil>", twice("a1")...)
@@ -721,7 +725,7 @@ func TestScopesOfTheTree(t *testing.T) {
 	s := deepTree(t)
 	s.repos[hub+"top"]["standards/"+exceptions] = one("OU-AA-01", "leaf", "-001")
 	s.repos[hub+"side"][up] = parent(hub+"mid", hub+"leaf.git")
-	found := []string{"leaf is listed twice, by mid and by side", "leaf:" + up + ": its hierarchy.yaml names " + hub + "mid; side lists it", "leaf:.pre-commit-config.yaml: check-layers: args hold --parent org/mid, and not --parent org/side"}
+	found := []string{"leaf is listed twice, by mid and by side", "leaf:" + up + ": its hierarchy.yaml names " + hub + "mid; side lists it"}
 	expect(t, resolved(t, s.below("top")).Problems, found...)
 	// A layer below has its own answer under each chain: side is below leaf, and it is above it.
 	s.repos[hub+"leaf"]["standards/a.md"] = "## LF-01 (MUST) x\n"

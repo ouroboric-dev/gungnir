@@ -702,7 +702,9 @@ as its `parent`.
   at a release tag `v<number>.<number>.<number>`, with the keys `id` and `args` and no other. The args hold `--parent` once, with the layer that
   lists the repository, and may hold `--children` once. `--parent` names a repository of github.com, so under a layer on another host there is
   none. Any difference is a problem, because a changed hook can pass in the repository's own lint and check nothing. So are a lint config that is
-  missing or does not parse, a key that is there twice, and a merge key `<<`. An alias is read as what it stands for. A release that is older
+  missing or does not parse, a key that is there twice, and a merge key `<<`. The message for a
+  missing hook says what to write. A `--parent` that names the repository's own `parent` gives no second problem beside that of the link. A text of the
+  config that may hold a password is not repeated. An alias is read as what it stands for. A release that is older
   than the one in the checked repository's own hook is a warning. The hook at a pinned commit, and that of the checked repository, are not judged.
 - **What cannot be checked** below is an error beside the result, one line for each repository, and the others are checked. The limits of a walk hold,
   with three more: 1,000 chains, 100 repositories in one chain, and 64 MiB of data and rules. Of a repository below, the check keeps these, not the

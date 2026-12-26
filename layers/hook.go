@@ -20,6 +20,7 @@ var releaseTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9
 // hook is the entry of check-layers in the lint config of a repository, as pre-commit reads it.
 type hook struct {
 	wrong   []string // what is wrong with it under any layer
+	missing string   // what is missing, when there is none
 	there   bool     // there is one, and its args are a list
 	rev     string   // when it is a release of Gungnir
 	parents []string // the values of --parent
@@ -33,7 +34,7 @@ func readHook(level Level) hook {
 		if slices.ContainsFunc(level.Odd, func(o Odd) bool { return o.Path == lintConfig }) {
 			return hook{} // which is a problem already
 		}
-		return hook{wrong: []string{"no " + lintConfig + ", so no " + hookID + " hook"}}
+		return hook{missing: "no " + lintConfig + ", so no " + hookID + " hook"}
 	}
 	config, err := schema.DecodeLintConfig(lintConfig, text)
 	if err != nil {
@@ -59,7 +60,7 @@ func readHook(level Level) hook {
 	}
 	switch {
 	case count == 0:
-		return hook{wrong: []string{"no " + hookID + " hook"}}
+		return hook{missing: "no " + hookID + " hook"}
 	case count == 2:
 		say("is there twice")
 		return h
@@ -83,7 +84,7 @@ func readHook(level Level) hook {
 	var keys few
 	for _, key := range sortedKeys(entry) {
 		if key != "id" && key != "args" {
-			keys.add(cut(key))
+			keys.add(safely(key))
 		}
 	}
 	if keys.count > 0 {
@@ -131,26 +132,36 @@ func readHook(level Level) hook {
 	return h
 }
 
-// otherRepo is what a message calls a repo that is not Gungnir's, and "" for Gungnir's. It repeats no password.
+// otherRepo is what a message calls a repo that is not Gungnir's, and "" for Gungnir's.
 func otherRepo(repo any) string {
 	text, _ := repo.(string)
 	if a, err := schema.ParseRemote(text, schema.Address{}); err == nil {
 		if b, err := schema.ParseAddress(hookAddress); err == nil && same(a, b) {
 			return ""
 		}
-		return cut(text)
 	}
-	if text == "" || strings.ContainsAny(text, ":@") {
-		return "an address that the check refuses"
+	return safely(text)
+}
+
+const hidden = "an address that the check refuses"
+
+// safely is a text of a lint config in a message. One that could hold a password is not repeated.
+func safely(text string) string {
+	if _, err := schema.ParseRemote(text, schema.Address{}); err != nil && (text == "" || strings.ContainsAny(text, ":@")) {
+		return hidden
 	}
 	return cut(text)
 }
 
 func quoted(value any) string {
-	if text, ok := value.(string); ok {
-		return `"` + cut(text) + `"`
+	text, ok := value.(string)
+	if !ok {
+		return safely(fmt.Sprint(value))
 	}
-	return cut(fmt.Sprint(value))
+	if text != "" && safely(text) == hidden {
+		return hidden
+	}
+	return `"` + cut(text) + `"`
 }
 
 // older reports whether a release tag comes before another. Its numbers may be longer than an int.
@@ -174,29 +185,47 @@ func checkHook(own, by, n *node) []Problem {
 		say(fmt.Sprintf("%s: rev %s is older than %s, the rev of %s", hookID, n.hook.rev, own.hook.rev, own.level.Name))
 		problems[len(problems)-1].Warning = true
 	}
+	_, _, _, path := split(by.level.Addr)
+	name := strings.TrimSuffix(path, ".git")
+	wanted := "--parent " + name
+	onGithub := hostOf(by.level.Addr) == "github.com"
+	if n.hook.missing != "" && onGithub {
+		say(fmt.Sprintf("%s; add it with args: [--parent, %s]", n.hook.missing, name))
+	} else if n.hook.missing != "" {
+		say(n.hook.missing + "; add it with no args")
+	}
 	if !n.hook.there {
 		return problems
 	}
-	_, _, _, path := split(by.level.Addr)
-	wanted := "--parent " + strings.TrimSuffix(path, ".git")
-	onGithub := hostOf(by.level.Addr) == "github.com"
+	names := func(a *schema.Address) bool { // --parent does, alone
+		if a == nil || len(n.hook.parents) != 1 {
+			return false
+		}
+		named, err := onServer("--parent", github, n.hook.parents[0])
+		return err == nil && same(named, *a)
+	}
 	switch parents := n.hook.parents; {
 	case len(parents) > 1:
 		say(hookID + ": args hold --parent twice")
+	case names(&by.level.Addr) || names(n.hierarchy.Parent): // when these are two, the link is a problem already
 	case !onGithub && len(parents) == 1: // the option names a repository there, and no other
-		say(fmt.Sprintf("%s: args hold --parent %s, and %s is not on github.com", hookID, cut(parents[0]), by.level.Name))
+		say(fmt.Sprintf("%s: args hold %s, and %s is not on github.com", hookID, given(parents[0]), by.level.Name))
 	case !onGithub:
 	case len(parents) == 0:
 		say(hookID + ": args do not hold " + wanted)
 	default:
-		if a, err := onServer("--parent", github, parents[0]); err == nil && same(a, by.level.Addr) {
-			break
-		}
-		found := "--parent " + cut(parents[0])
-		if parents[0] == "" {
-			found = "--parent with no value"
-		}
-		say(fmt.Sprintf("%s: args hold %s, and not %s", hookID, found, wanted))
+		say(fmt.Sprintf("%s: args hold %s, and not %s", hookID, given(parents[0]), wanted))
 	}
 	return problems
+}
+
+// given is what a message calls a --parent with a value.
+func given(value string) string {
+	if value == "" {
+		return "--parent with no value"
+	}
+	if text := safely(value); text != hidden {
+		return "--parent " + text
+	}
+	return "--parent with " + hidden
 }
