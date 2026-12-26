@@ -769,6 +769,11 @@ repository that holds `<dir>`, by default the current folder.
   - An address under `left:` is a problem while its repository is still below, and a warning once the default branch pins no commit that lists it.
   - A repository that no commit of the approved tree lists yet is a warning. So is a layer with children of its own and no pinned commit, since what
     leaves its list is not seen.
+  - A commit in the index that is not the one of the default branch is compared with it too. A repository that only the latter lists is a warning,
+    with `(still below)` when it is, as after a pin that goes back, or on a branch that is behind. It is none under `left:`, nor when it is gone, which is
+    the problem above, nor when another pin of the same child in the index lists it. When one of the two cannot be read, or the list in the index is
+    wrong, a warning says that nobody can tell. The exit code does not change. Only the checked repository's own pins are compared so; each
+    layer below warns for its own.
   - A list of the approved tree that is wrong is a warning that names it, and so is a submodule there with no commit: what left it is not reported. It is
     no error, since the pull request that mends it could not pass otherwise. The `hierarchy.yaml` of the default branch does not count, for it holds no commit.
   - When a pinned commit, the default branch or a part of the tree of now cannot be read, that is an error, and nothing is called gone.
