@@ -12,6 +12,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.yaml.in/yaml/v3"
@@ -46,9 +47,19 @@ func compile(name string) (*jsonschema.Schema, error) {
 	return c.Compile(base + name)
 }
 
+// schemas holds what compileOnce gave, by name. The names are those of this package, so there are few.
+var schemas sync.Map
+
+// compileOnce is compile, done once for each name: a check of a tree reads a thousand files against one schema. A compiled
+// schema is only read, so all may use it at the same time.
+func compileOnce(name string) (*jsonschema.Schema, error) {
+	once, _ := schemas.LoadOrStore(name, sync.OnceValues(func() (*jsonschema.Schema, error) { return compile(name) }))
+	return once.(func() (*jsonschema.Schema, error))()
+}
+
 // validate checks a decoded document against the named schema.
 func validate(file, schemaName string, doc any) error {
-	s, err := compile(schemaName)
+	s, err := compileOnce(schemaName)
 	if err != nil {
 		return err
 	}
