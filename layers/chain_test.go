@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,10 +22,13 @@ type tree struct {
 	t     *testing.T
 	repos map[string]map[string]string // the files of each, by path
 	at    map[string]map[string]string // the files of a commit that is no head
-	asked []string                     // each address, and @<commit> where one was wanted
+	mu    sync.Mutex
+	asked []string // each address, and @<commit> where one was wanted, in the order in which they were read
 }
 
 func (s *tree) Read(_ context.Context, a schema.Address, commit string) (Level, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if commit != "" {
 		s.asked = append(s.asked, a.String()+"@"+commit)
 		if texts, ok := s.at[commit]; ok {

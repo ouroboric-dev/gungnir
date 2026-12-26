@@ -26,7 +26,7 @@ import (
 // Source reads one repository. The tests of the checks have one in memory.
 type Source interface {
 	// Read reads a commit, or the head of the default branch when commit is "". An error starts with the address and is
-	// one line.
+	// one line. Several goroutines call it at a time.
 	Read(ctx context.Context, a schema.Address, commit string) (Level, error)
 }
 

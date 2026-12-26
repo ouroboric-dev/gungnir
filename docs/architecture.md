@@ -725,6 +725,10 @@ repository that holds `<dir>`, by default the current folder.
   that file or of `hierarchy.yaml`. The holder of the record and the layers above it are not below it, whoever lists them.
 - **The limits of a walk.** A layer lists at most 1,000 repositories, those below `standards/` too; more is an error. One walk comes to at most 1,000
   repositories, with those that failed, and all walks of one check end after 10 minutes. What is left then counts as not read, and never as looked at.
+- **Reading side by side.** With `--children` the check reads up to eight repositories at a time, each once, and holds at most seven that it has not
+  come to. The checks themselves run one after another, so the result, its order and the exit code are those of reading one by one. Only what the
+  check would read is read, until a limit ends it: then up to seven more may have been asked for. So a walk for a scope that starts above the checked
+  repository, which may end at any name, goes one by one. A signal, or an end of the time, ends them all, and the check waits for each.
 - **The hosts of a walk** are the layer's own, those of the repositories that it lists itself, and those under `hosts:` in its own
   `hierarchy.yaml`. What a repository further down lists on another host is not asked for, and the message holds the line to add. The `hosts:` of
   another layer opens nothing for this walk. A port is part of the host; the usual one, 443 for `https` and 22 for `ssh`, is left out in `hosts:`.

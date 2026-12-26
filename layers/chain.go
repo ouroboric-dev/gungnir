@@ -63,7 +63,7 @@ func Resolve(ctx context.Context, o Options) (*Result, error) {
 }
 
 func newResolver(o Options) *resolver {
-	c := &resolver{git: newGitSource(), source: o.Source, walkLimit: 10 * time.Minute, mostKept: 64 << 20, known: map[string]*node{}, commits: map[string]*node{}, asked: map[string]answer{}}
+	c := &resolver{git: newGitSource(), source: o.Source, walkLimit: 10 * time.Minute, mostKept: 64 << 20, mostAhead: readsAhead, known: map[string]*node{}, commits: map[string]*node{}, asked: map[string]answer{}}
 	if c.source == nil {
 		c.source = c.git
 	}
@@ -71,6 +71,7 @@ func newResolver(o Options) *resolver {
 }
 
 func (c *resolver) run(ctx context.Context, o Options) (*Result, error) {
+	defer c.closeAhead()
 	r, unsure, err := c.resolve(ctx, o)
 	switch {
 	case ctx.Err() != nil:
@@ -106,6 +107,9 @@ type resolver struct {
 
 	walkLimit time.Duration // of all the walks of one check together
 	walkEnd   time.Time     // is set by the first one
+
+	ahead     *ahead // with Children, from the first walk on
+	mostAhead int    // the reads that it may hold; with 0 there are none
 
 	checked  int                 // the place in a chain of the repository that is checked
 	below    bool                // the tree below it is checked too
