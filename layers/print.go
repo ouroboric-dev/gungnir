@@ -5,6 +5,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/ouroboric-dev/gungnir/schema"
 )
 
 // Print writes what Resolve gave, and returns the exit code of the check: 0 with no problem, 1 with one, and 2 when it could
@@ -59,9 +61,16 @@ func Print(stdout, stderr io.Writer, word string, r *Result, err error) int {
 	return code
 }
 
-// isIn reports whether a line of an error is about the repository, or about a commit of it.
+// isIn reports whether a line of an error is about the repository, or about a commit of it. The line may write its address
+// in another way than the list by which it was found first.
 func (l Level) isIn(line string) bool {
-	return strings.HasPrefix(line, onOneLine(l.Name)+": ") || strings.HasPrefix(line, "cannot check "+l.Addr.String()+": ")
+	if strings.HasPrefix(line, onOneLine(l.Name)+": ") {
+		return true
+	}
+	rest, _ := strings.CutPrefix(line, "cannot check ")
+	address, _, _ := strings.Cut(rest, ": ")
+	a, err := schema.ParseRemote(address, schema.Address{})
+	return err == nil && key(a) == key(l.Addr)
 }
 
 func count(n int, what string) string {

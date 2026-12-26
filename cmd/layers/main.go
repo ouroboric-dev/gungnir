@@ -33,7 +33,7 @@ func main() { os.Exit(stoppable()) }
 // stoppable ends the calls of git and removes the temporary folders on a signal too: each git has a session of its own,
 // so none of these signals reaches it.
 func stoppable() int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	defer stop()
 	return run(ctx, os.Args[1:], layers.GitSource(), time.Now, os.Stdout, os.Stderr)
 }

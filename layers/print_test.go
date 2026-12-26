@@ -58,6 +58,33 @@ func TestAResultThatIsNotPrinted(t *testing.T) {
 	}
 }
 
+func TestWhichRepositoryAnErrorIsAbout(t *testing.T) {
+	below := []Level{{Name: "leaf", Addr: parse(t, hub+"leaf")}, {Name: "leaf2", Addr: parse(t, hub+"leaf2")}}
+	for line, want := range map[string]string{
+		"leaf2: EX-2026-001: cannot check the scope: x": "leaf",
+		"leaf: EX-2026-001: cannot check the scope: x":  "leaf2",
+		// The list that pins it may write its address in another way.
+		"cannot check " + hub + "leaf: it is not there (at 1, which top pins)":                       "leaf2",
+		"cannot check " + hub + "leaf.git: it is not there (at 1, which top pins)":                   "leaf2",
+		"cannot check https://GitHub.com/Org/Leaf: it is not there (at 1, which top pins)":           "leaf2",
+		"cannot check git@github.com:org/leaf.git: it is not there (at 1, which top pins)":           "leaf2",
+		"cannot check ssh://git@github.com:22/org/leaf2.git: it is not there (at 1, which top pins)": "leaf",
+		"cannot check the tree below top: the rest, after 1,000 chains":                              "leaf leaf2",
+		"cannot check what the default branch pins: " + hub + "top: it is not there":                 "leaf leaf2",
+	} {
+		out, _, _ := printed(&Result{Chain: []Level{{Name: "top"}}, Below: below}, errors.New(line))
+		var ok []string
+		for _, l := range below {
+			if strings.Contains(out, "layers: "+l.Name+": ok\n") {
+				ok = append(ok, l.Name)
+			}
+		}
+		if got := strings.Join(ok, " "); got != want {
+			t.Errorf("%s: ok %q, want %q", line, got, want)
+		}
+	}
+}
+
 func TestPrintedText(t *testing.T) {
 	s, own := threeLevels(t)
 	s.repos[hub+"mid"]["standards/a\x1b[2J\u202e\n::error::x.md"] = "## OU-AA-01 (MUST) \x1b[31mred\u202e\n"

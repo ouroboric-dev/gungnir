@@ -502,7 +502,7 @@ func TestAnInterrupt(t *testing.T) {
 	h := serve(t, true)
 	h.commit(t, "top", texts{up: place("", "leaf")})
 	dir := checkout(t, "leaf", texts{up: place("top")}, nil)
-	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT} {
 		temporary := t.TempDir()
 		cmd := exec.Command(program, "check", dir)
 		cmd.Env = append(os.Environ(), "TMPDIR="+temporary)
