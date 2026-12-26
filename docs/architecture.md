@@ -60,6 +60,9 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   A `merge` or `pointer` node may set `recheck` (change checks-run-once, CO-T05): `always`, the default, runs
   its checks again; `changed` lets Odin keep the checks that passed on the same commit with the same inputs.
   `Node.Rechecks()` reads it, `always` when unset.
+  An `init` node MAY have `creates: true` (`Node.Creates`): it creates the repositories that the leaves file names and the project
+  lacks. Only a graph that builds new software says so. Without the key the node creates none, and Odin refuses such a leaves file. No parameter sets it,
+  and every other kind refuses the key.
   A `fanout` may set `attempts` (1 to 10, `DefaultAttempts` when unset): the tries for one item within one run of
   the node. A `publish` may take a `fanout` as `from` only when the fanout assembles `ygg.ui/v1`.
   A `fanout` may review each item (change ui-design-quality, UI-Q09): its body may hold a second node after the item's

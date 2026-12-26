@@ -42,7 +42,7 @@ const (
 	KindForeach NodeKind = "foreach" // repeats its body for every ready task of the plan, in the leaf the task names (spec §4.2)
 	KindPublish NodeKind = "publish" // Odin copies a scratch agent's output into the project and commits it (spec §3.3 rule 1)
 	KindTasks   NodeKind = "tasks"   // Odin reads the plan's typed output, checks every task is ready, and writes features.json (spec §4.2)
-	KindInit    NodeKind = "init"    // Odin creates the leaves the spec names, each from its realm's template (spec §4.2, §4.1)
+	KindInit    NodeKind = "init"    // makes the spec's leaves part of the run; with creates: true, Odin creates those the project lacks, each from its realm's template (spec §4.2, §4.1)
 	KindFanout  NodeKind = "fanout"  // runs its one scratch agent once for each item of an earlier agent's list, a review node after it when the body holds one, and Odin assembles the answers into one contract
 	KindGrade   NodeKind = "grade"   // Odin stops every sandbox, exports the project's /app and grades it against the hidden suite; the last node of a graph (spec §11)
 )
@@ -163,6 +163,10 @@ type Node struct {
 	// Parts makes a tasks node ask for the parts of a plan that changes more than one repository (Plan.Parts). Whether
 	// a plan has the parts its graph asks for is Odin's check.
 	Parts bool `yaml:"parts"`
+
+	// Creates makes an init node create the repositories that the leaves file names and the project lacks: a graph that
+	// builds new software says so. Without it, the node creates none, and Odin refuses such a leaves file.
+	Creates bool `yaml:"creates"`
 
 	Over      string `yaml:"over"`     // foreach: what it repeats for; only "tasks". fanout: the earlier agent node whose output holds the list
 	Body      []Node `yaml:"nodes"`    // foreach: the nodes that run for each task, in the task's leaf. fanout: one scratch agent, run once for each item, and after it at most one review node (ReviewNode)
@@ -364,8 +368,11 @@ func refuseNewerSchema(file string, data []byte) error {
 // partsBelong is the reason for the key parts on a node of another kind.
 const partsBelong = "parts belongs to a tasks node, which reads the plan"
 
-// refuseStrayKeys refuses render on a node that is no fanout, parts on a node that is no tasks node, and
-// scenarios_timeout on a node that is no loop with scenarios: true, before the JSON schema runs. The schema refuses the keys there too, but its reason is one line
+// createsBelong is the reason for the key creates on a node of another kind.
+const createsBelong = "creates belongs to an init node, the only one that creates repositories"
+
+// refuseStrayKeys refuses render on a node that is no fanout, parts on a node that is no tasks node, creates on a node that is
+// no init node, and scenarios_timeout on a node that is no loop with scenarios: true, before the JSON schema runs. The schema refuses the keys there too, but its reason is one line
 // among those of every kind of node the node is not. A node with no id or no kind is left to the schema.
 func refuseStrayKeys(file string, data []byte) error {
 	doc, err := decodeYAML(file, data)
@@ -382,6 +389,9 @@ func refuseStrayKeys(file string, data []byte) error {
 		}
 		if _, has := n["parts"]; has && named && kind != "" && kind != string(KindTasks) {
 			return fmt.Errorf("%s: node %s: %s; its kind is %s", file, id, partsBelong, kind)
+		}
+		if _, has := n["creates"]; has && named && kind != "" && kind != string(KindInit) {
+			return fmt.Errorf("%s: node %s: %s; its kind is %s", file, id, createsBelong, kind)
 		}
 		if _, has := n["scenarios_timeout"]; has && named && kind != "" {
 			if why := strayOnNode(n, kind); why != "" {
