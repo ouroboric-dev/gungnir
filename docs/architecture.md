@@ -564,7 +564,8 @@ as its `parent`.
   `/` at the end do not count, nor does the case of the host, and on `github.com` that of the path. The path is compared decoded. A port counts.
   On a plain ssh server two addresses may count as the same and be two folders: `git@h:a/b` is below the home folder and
   `ssh://git@h/a/b` is not, and `~` in `ssh://alice@h/~/x` and `ssh://bob@h/~/x` is the home folder of each user.
-- Strict YAML (`DecodeStrictYAML`): the file is refused when it is not UTF-8, does not parse, is larger than 1 MiB, or holds
+- Strict YAML (`DecodeStrictYAML`): the file is refused when it is not UTF-8, does not parse, is larger than 1 MiB, holds
+  a byte order mark (U+FEFF) anywhere but at its very start, since other readers indent the line after it otherwise, or holds
   a second document, a key twice, a key that is no string, a tag of any kind, an anchor, an alias, a merge key `<<`, a
   number that is not finite or more than 10,000 values (each scalar, list and mapping is one; a key is none). The message names the file, and the line where there is one. `DecodeLintConfig` is the same for
   `.pre-commit-config.yaml`, but it resolves aliases. It refuses an alias inside its own anchor, and counts an

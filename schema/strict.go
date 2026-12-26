@@ -18,9 +18,9 @@ const (
 )
 
 // DecodeStrictYAML reads one YAML document as decodeYAML does, and refuses what another reader could take differently
-// (change layers-resolve-show-check, R7): a file that is not UTF-8 or is larger than 1 MiB, a second document, a key
-// twice, a key that is no string, a tag of any kind, an anchor, an alias, a merge key, a number that is not finite and
-// more than 10,000 values.
+// (change layers-resolve-show-check, R7): a file that is not UTF-8, is larger than 1 MiB or holds a
+// byte order mark after its start, a second document, a key twice, a key that is no string, a tag of any kind, an
+// anchor, an alias, a merge key, a number that is not finite and more than 10,000 values.
 func DecodeStrictYAML(file string, data []byte) (any, error) {
 	return decodeChecked(file, data, false)
 }
@@ -38,6 +38,11 @@ func decodeChecked(file string, data []byte, aliases bool) (_ any, err error) {
 	}
 	if !utf8.Valid(data) {
 		return nil, fmt.Errorf("%s: not UTF-8", file)
+	}
+	// Go's reader and the one of Python take a mark at the start of a line for spaces of another number, so that a key
+	// belongs to one mapping here and to another there.
+	if bytes.Contains(bytes.TrimPrefix(data, []byte("\ufeff")), []byte("\ufeff")) {
+		return nil, fmt.Errorf("%s: a byte order mark inside the text", file)
 	}
 	// Decoding into a node compares no keys. decodeYAML compares each key of a mapping with every other, so nothing
 	// may reach it that is not held to the limits: neither a large mapping nor a second document.
