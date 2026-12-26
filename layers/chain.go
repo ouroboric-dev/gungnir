@@ -76,9 +76,25 @@ func (c *resolver) run(ctx context.Context, o Options) (*Result, error) {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
 	case err != nil:
-		return nil, errors.New(onOneLine(err.Error()))
+		text := errors.New(onOneLine(err.Error()))
+		if IsUsage(err) {
+			return nil, badUsage{text}
+		}
+		return nil, text
 	}
 	return r, unsure
+}
+
+// badUsage is an error about what the caller gave, and not about a repository.
+type badUsage struct{ error }
+
+func (b badUsage) Unwrap() error { return b.error }
+
+// IsUsage reports whether an error of Resolve is bad usage: an option of the wrong form, or a folder that is none or that is
+// in no repository. A command then prints its usage too.
+func IsUsage(err error) bool {
+	var b badUsage
+	return errors.As(err, &b)
 }
 
 type resolver struct {
@@ -109,12 +125,12 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	var repo, wanted schema.Address
 	if o.Repo != nil {
 		if repo, err = onServer(flags.Repo, github, *o.Repo); err != nil {
-			return nil, nil, err
+			return nil, nil, badUsage{err}
 		}
 	}
 	if o.Parent != nil {
 		if wanted, err = onServer(flags.Parent, github, *o.Parent); err != nil {
-			return nil, nil, err
+			return nil, nil, badUsage{err}
 		}
 	}
 	top, err := c.top(ctx, cmp.Or(o.Dir, "."))
@@ -290,10 +306,10 @@ func onServer(name, server, value string) (schema.Address, error) {
 func (c *resolver) top(ctx context.Context, dir string) (string, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
-		return "", fmt.Errorf("%s: %s", dir, reason(err))
+		return "", badUsage{fmt.Errorf("%s: %s", dir, reason(err))}
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("%s: is not a folder", dir)
+		return "", badUsage{fmt.Errorf("%s: is not a folder", dir)}
 	}
 	at, err := filepath.Abs(dir)
 	if err != nil {
@@ -330,7 +346,7 @@ func (c *resolver) top(ctx context.Context, dir string) (string, error) {
 			return at, nil
 		}
 		if at == filepath.Dir(at) {
-			return "", fmt.Errorf("%s: is in no git repository", dir)
+			return "", badUsage{fmt.Errorf("%s: is in no git repository", dir)}
 		}
 		at = filepath.Dir(at)
 	}

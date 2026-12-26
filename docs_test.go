@@ -215,3 +215,27 @@ func TestTheArchitecturePageNamesVersion2OfTheTrackerProtocol(t *testing.T) {
 		}
 	}
 }
+
+// The architecture page has the part on the layers, with the command as it is used, and says which programs that needs.
+func TestTheArchitecturePageNamesTheLayers(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("docs", "architecture.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := func(name string) string {
+		_, after, _ := strings.Cut(string(b), "\n## "+name+"\n")
+		text, _, _ := strings.Cut(after, "\n## ")
+		return text
+	}
+	for name, wants := range map[string][]string{
+		"Layers": {"`layers check [--children] [--parent <owner>/<repository>] [--repo <owner>/<repository>] [<dir>]`", "`layers: <repository>:<file>: <message>`", "`warning:`",
+			"`layers: ok (<n> warnings); chain: top > mid > leaf`", "`Resolve`", "`Print`", "`GitSource`", "exit code"},
+		"Depends on": {"`git`", "`sh`", "`cmd/layers`"},
+	} {
+		for _, want := range wants {
+			if !strings.Contains(part(name), want) {
+				t.Errorf("docs/architecture.md, %s, does not mention %q", name, want)
+			}
+		}
+	}
+}

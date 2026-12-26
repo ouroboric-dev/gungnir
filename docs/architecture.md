@@ -672,6 +672,23 @@ as its `parent`.
 - A problem is printed on one line. A character that does not print, such as a line end or an escape in a key or a path, is
   written as its number (`\u000a`), so that no text of a layer starts a line of its own in a CI log.
 
+### The command
+
+`layers check [--children] [--parent <owner>/<repository>] [--repo <owner>/<repository>] [<dir>]` (`cmd/layers`) checks the
+repository that holds `<dir>`, by default the current folder.
+
+- A problem is one line, `layers: <repository>:<file>: <message>`, and a warning has `warning:` before its message. With `--children`,
+  a repository below with neither has the line `layers: <repository>: ok`. What could not be checked is one line each on standard error.
+- The last line is `layers: ok (<n> warnings); chain: top > mid > leaf`, or `layers: <n> problems; chain: ...`. When not all could be checked, it
+  is `layers: <n> problems, and not all could be checked; chain: ...`. When the chain itself could not be read, there is none.
+- The exit code is 0 with no problem, 1 with one, and 2 when it could not check all and found none, or could not print that it passed. A signal that
+  ends it stops its git and removes its temporary folders first, with exit code 2.
+- Bad usage is exit code 2, with the usage on standard error: a first word that is not `check`, an unknown option, one that is given twice or has
+  a value of the wrong form, two folders, and a `<dir>` that is no folder or is in no repository (`IsUsage`).
+- No option, variable or setting of the command changes where a layer is read from, which day it is, or which transports are allowed. A test
+  gives these to the function `run` behind it. Another program does the same with `Resolve`, `GitSource`, the source that reads with git, and `Print`,
+  which writes these lines after a first word of its own.
+
 ### The chain
 
 `Resolve` reads the chain of a repository and makes every check of it.
@@ -770,7 +787,8 @@ as its `parent`.
 
 ## Depends on
 
-- Nothing.
+- No other component.
+- The package `layers`, and so `cmd/layers`, runs `git` and `sh` of the machine, and git runs `ssh` for an address with `ssh`.
 
 ## Source
 
