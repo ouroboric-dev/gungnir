@@ -706,6 +706,18 @@ as its `parent`.
   missing hook says what to write. A `--parent` that names the repository's own `parent` gives no second problem beside that of the link. A text of the
   config that may hold a password is not repeated. An alias is read as what it stands for. A release that is older
   than the one in the checked repository's own hook is a warning. The hook at a pinned commit, and that of the checked repository, are not judged.
+- **A child that joins** (`joining`). An entry says that the layer lists a child that does not name it yet. It is good up to its last day, in UTC,
+  which is at most 30 days ahead, for a repository that the layer lists and whose head does not name the layer. Any other entry is a problem of the
+  layer that holds it and has no effect; `--children` is needed to see that the child names the layer already. No other check looks at one, and the
+  check of the child does not.
+  - In the check of the layer that holds it, all that is found in the child and below it is a warning, with one more for the entry. So it is for a
+    pinned commit of the child, unless that commit names the layer.
+  - In the check of every layer above that one it softens nothing. Each such problem ends in `(joining: <layer> lists <repository> until <day>)`.
+  - An invalid `hierarchy.yaml`, a repository that cannot be read and a host that is not open are never softened.
+  - A heading of the layer itself that reads as a rule only since the child has rules with its prefix is a warning while the child joins, and a problem
+    from then on.
+  - A listing with a good entry does not make a repository listed twice. What is found under another layer too, where nothing is joining, counts
+    as it does there.
 - **What cannot be checked** below is an error beside the result, one line for each repository, and the others are checked. The limits of a walk hold,
   with three more: 1,000 chains, 100 repositories in one chain, and 64 MiB of data and rules. Of a repository below, the check keeps these, not the
   text. Beside a chain that is too long the others are checked. One layer is read for 2 minutes at most, above the checked repository too.

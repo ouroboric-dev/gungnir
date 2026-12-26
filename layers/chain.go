@@ -181,7 +181,7 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	}
 	var tree []*node
 	var closed []closedChild
-	all := &report{said: map[Problem]bool{}, doubted: map[string]bool{}}
+	all := &report{said: map[Problem]int{}, doubted: map[string]bool{}}
 	if o.Children {
 		if err := c.readPins(ctx, top, line[checked]); err != nil {
 			return nil, nil, err
@@ -213,13 +213,15 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 		}
 		all.add(found...)
 	}
+	_, wrong := c.entries(line[checked], now)
+	all.add(wrong...)
 	found := c.check(ctx, line, now)
-	all.addAll(found)
+	all.addAll(window{}, found)
 	r = &Result{Chain: levelsOf(line), Rules: found.rules, Data: found.data}
 	if o.Children {
 		r.Below = shown(c.checkBelow(ctx, line, tree, closed, now, all))
 	}
-	r.Problems = all.problems
+	r.Problems = all.problems()
 	return r, all.err(), nil
 }
 
