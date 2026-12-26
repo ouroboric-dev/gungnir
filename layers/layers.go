@@ -15,11 +15,12 @@ import (
 // Level is one repository of a chain, as the check reads it: from a working tree, or from a fetched commit. A chain
 // stands from the top down.
 type Level struct {
-	Name  string         // how a message names it: the repository's last segment, such as odin, or <host>/<path> where two have one
-	Addr  schema.Address // the zero value when it is not known
-	Files Files          // the regular files that the check reads (isRead)
-	Odd   []Odd          // everything else that was found where the check reads
-	At    string         // the commit; empty for a working tree
+	Name  string            // how a message names it: the repository's last segment, such as odin, or <host>/<path> where two have one
+	Addr  schema.Address    // the zero value when it is not known
+	Files Files             // the regular files that the check reads (isRead)
+	Odd   []Odd             // everything else that was found where the check reads
+	At    string            // the commit; empty for a working tree
+	Pins  map[string]string // the commit of each submodule of .gitmodules, by its path; nil for a working tree
 
 	parsed *parsed // the rules, when their files are not kept
 }

@@ -82,6 +82,17 @@ func (c *resolver) keep(n *node) error {
 		c.kept += len(files[path])
 	}
 	n.level.Files = files
+	return c.keepLists(n)
+}
+
+// keepLists counts what a repository lists.
+func (c *resolver) keepLists(n *node) error {
+	for _, l := range n.children {
+		c.kept += ruleSize + len(l.addr.String())
+		for _, m := range l.modules {
+			c.kept += len(m.name) + len(m.path)
+		}
+	}
 	if c.kept > c.mostKept {
 		return fmt.Errorf("%s: the data of the tree is larger than %d MiB", n.level.Addr, c.mostKept>>20)
 	}

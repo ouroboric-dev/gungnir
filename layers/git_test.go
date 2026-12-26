@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/http/cgi"
@@ -143,7 +144,11 @@ func (h *host) commit(t *testing.T, name string, entries map[string]entry) strin
 	for _, path := range sortedKeys(entries) {
 		switch e := entries[path]; e.mode {
 		case submoduleMode:
-			fmt.Fprintf(&in, "M 160000 %040d %s\n", 1, path)
+			commit := strings.Repeat("0", 39) + "1"
+			if commitID.MatchString(e.text) {
+				commit = e.text
+			}
+			fmt.Fprintf(&in, "M 160000 %s %s\n", commit, path)
 		case linkMode:
 			if path == gitmodules {
 				forbidden = e.text
@@ -221,6 +226,37 @@ func TestReadAtHeadAndAtACommit(t *testing.T) {
 		if got, ok := l.Files[path]; !ok || string(got) != text {
 			t.Errorf("%q: %q", path, got)
 		}
+	}
+}
+
+func TestThePinsOfACommit(t *testing.T) {
+	h := serve(t)
+	id := func(c string) string { return strings.Repeat(c, 40) }
+	all := files(texts{"x.txt": "x", "folder/y.txt": "y",
+		gitmodules: submodule("a", "a", "../a") + submodule("b", "deep/er/b/", "../b") + submodule("c", ":(top)c*", "../c") + submodule("d", "deep/none", "../d") +
+			submodule("e", "x.txt", "../e") + submodule("f", "folder", "../f") + submodule("g", "../up", "../g") + submodule("h", "/abs", "../h") + submodule("i", "-i", "../i") +
+			"[submodule \"j\"]\n\tpath = j\n\tpath = a\n\turl = ../j\n[submodule \"k\"]\n\turl = ../k\n"})
+	for path, commit := range map[string]string{"a": id("a"), "deep/er/b": id("b"), ":(top)c*": id("c"), "cc": id("d"), "j": id("e"), "other": id("f"), "-i": id("9")} {
+		all[path] = entry{submoduleMode, commit}
+	}
+	first := h.commit(t, "top", all)
+	a := h.address(t, "top")
+	want := map[string]string{"a": id("a"), "deep/er/b": id("b"), ":(top)c*": id("c")}
+	if l := readAt(t, a, ""); !maps.Equal(l.Pins, want) {
+		t.Errorf("pins %q", l.Pins)
+	}
+	all["a"] = entry{submoduleMode, id("2")}
+	h.commit(t, "top", all)
+	if l := readAt(t, a, first); !maps.Equal(l.Pins, want) {
+		t.Errorf("at the first commit: %q", l.Pins)
+	}
+	if l := readAt(t, a, ""); l.Pins["a"] != id("2") {
+		t.Errorf("at the head: %q", l.Pins)
+	}
+	// A list that git cannot read is a problem of the check, and does not stop the read.
+	h.commit(t, "bad", files(texts{gitmodules: "[submodule\n"}))
+	if l := readAt(t, h.address(t, "bad"), ""); l.Pins != nil {
+		t.Errorf("pins %q", l.Pins)
 	}
 }
 

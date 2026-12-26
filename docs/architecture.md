@@ -740,6 +740,17 @@ as its `parent`.
     from then on.
   - A listing with a good entry does not make a repository listed twice. What is found under another layer too, where nothing is joining, counts
     as it does there.
+- **A repository that is gone** (`left`). The check compares the tree of now with the approved one: the children that the checked repository still
+  lists, each at the commit that its default branch pins, and all that these commits list, at the commits that they pin. So a layer below cannot
+  choose what it is compared with, and a pull request that only moves the pin past a removal fails too.
+  - A repository that the approved tree has and that nothing below lists now is a problem, `<repository> is gone: ...`, with the names of what was
+    below it. A move inside the tree is none. An address under `left:` confirms it, for the repository that holds the file and no other.
+  - An address under `left:` is a problem while its repository is still below, and a warning once the default branch pins no commit that lists it.
+  - A repository that no commit of the approved tree lists yet is a warning. So is a layer with children of its own and no pinned commit, since what
+    leaves its list is not seen.
+  - When a pinned commit, the default branch or a part of the tree of now cannot be read, that is an error, and nothing is called gone.
+  - This reads the default branch of the checked repository, when it has a submodule, and each commit that was not read yet, 1,000 at most, within the
+    10 minutes of the walks. A commit on a host that is not open is not read.
 - **What cannot be checked** below is an error beside the result, one line for each repository, and the others are checked. The limits of a walk hold,
   with three more: 1,000 chains, 100 repositories in one chain, and 64 MiB of data and rules. Of a repository below, the check keeps these, not the
   text. Beside a chain that is too long the others are checked. One layer is read for 2 minutes at most, above the checked repository too.

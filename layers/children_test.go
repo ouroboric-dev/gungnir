@@ -823,6 +823,9 @@ func TestLongNamesFromBelow(t *testing.T) {
 	s.repos[hub+"leaf"][up] = parent(hub+long, "https://evil.example/"+long)
 	s.repos[hub+"side"][up] = parent(hub+"mid", hub+long)
 	r, err := Resolve(t.Context(), s.below("top"))
+	if r != nil {
+		r.Problems = withoutPins(r.Problems)
+	}
 	if r == nil || err == nil || len(r.Problems) != 3 {
 		t.Fatalf("result %+v, error %v", r, err)
 	}
@@ -836,7 +839,7 @@ func TestLongNamesFromBelow(t *testing.T) {
 	s.repos[hub+"leaf"][up] = parent(hub+"mid", hub+long)
 	s.repos[hub+"side"][up] = parent(hub+"mid", hub+long)
 	r, _ = Resolve(t.Context(), s.below("top"))
-	if got := noted(r.Problems); len(got) != 1 || len(got[0]) > 1200 || !strings.HasPrefix(got[0], "side:") {
+	if got := noted(withoutPins(r.Problems)); len(got) != 1 || len(got[0]) > 1200 || !strings.HasPrefix(got[0], "side:") {
 		t.Errorf("%d problems", len(got))
 	}
 }

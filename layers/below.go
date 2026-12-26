@@ -95,8 +95,9 @@ type closedChild struct {
 	why    string
 }
 
-// readBelow reads the tree below the last one of a chain, and names its repositories apart.
-func (c *resolver) readBelow(ctx context.Context, chain []*node, r *report) (tree []*node, closed []closedChild) {
+// readBelow reads the tree below the last one of a chain, and names its repositories apart. partly says
+// that it may lack some.
+func (c *resolver) readBelow(ctx context.Context, chain []*node, r *report) (tree []*node, closed []closedChild, partly bool) {
 	rest := c.walk(ctx, chain, func(by *node, listed child, n *node, why string) bool {
 		if why != "" {
 			closed = append(closed, closedChild{by, listed, cutAt(why, 1000)})
@@ -117,7 +118,7 @@ func (c *resolver) readBelow(ctx context.Context, chain []*node, r *report) (tre
 	for i, n := range all {
 		n.level.Name = levels[i].Name
 	}
-	return tree, closed
+	return tree, closed, rest != "" || len(closed) > 0
 }
 
 // notAll is the error for a tree that was not checked to its end.
@@ -131,7 +132,7 @@ func (c *resolver) late() string { return fmt.Sprintf("the rest, after %s", c.wa
 func shown(nodes []*node) []Level {
 	levels := levelsOf(nodes)
 	for i := range levels {
-		levels[i].Files, levels[i].Odd, levels[i].parsed = nil, nil, nil
+		levels[i].Files, levels[i].Odd, levels[i].Pins, levels[i].parsed = nil, nil, nil, nil
 	}
 	return levels
 }
@@ -291,8 +292,9 @@ func (c *resolver) checkPins(ctx context.Context, line []*node, head *node, list
 }
 
 func (c *resolver) checkPin(ctx context.Context, line []*node, head *node, listed child, commit string, now time.Time, in window, r *report) {
-	at := fmt.Sprintf(" (at %s, which %s pins)", commit, line[len(line)-1].level.Name)
+	at := pinnedAt(commit, line[len(line)-1].level.Name)
 	n := c.read(ctx, listed.addr, commit)
+	c.remember(n, commit)
 	if n.err != nil {
 		r.cannot("cannot check " + cutAt(n.err.Error(), 1000) + at)
 		return

@@ -136,7 +136,16 @@ func resolved(t *testing.T, o Options) *Result {
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.Problems = withoutPins(r.Problems)
 	return r
+}
+
+// withoutPins leaves out the warnings on what the check cannot compare, since most trees of these tests have no pins. The
+// tests of gone_test.go ask for them.
+func withoutPins(problems []Problem) []Problem {
+	return slices.DeleteFunc(problems, func(p Problem) bool {
+		return p.Warning && (strings.HasSuffix(p.Message, " is not reported") || strings.HasSuffix(p.Message, " pins yet"))
+	})
 }
 
 // stopped asks for an error of one line that holds each text, and no result.
