@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -449,13 +450,16 @@ func TestACancelledWalk(t *testing.T) {
 	if r, err := Resolve(ctx, Options{Dir: dir, Children: true}); r != nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("result %+v, error %v", r, err)
 	}
-	select {
-	case <-h.left:
-	case <-time.After(20 * time.Second):
-		t.Error("the child of git still runs")
-	}
-	if n := h.fetches.Load() - before; n != 1 {
+	n := h.fetches.Load() - before // both are read side by side, so the cancel may come before or after the second
+	if n < 1 || n > 2 {
 		t.Errorf("%d repositories were asked for", n)
+	}
+	for range n {
+		select {
+		case <-h.left:
+		case <-time.After(20 * time.Second):
+			t.Fatal("a child of git still runs")
+		}
 	}
 	if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
 		t.Errorf("left %v, %v", left, err)
@@ -568,6 +572,7 @@ func TestTheLimitsOfTheTree(t *testing.T) {
 	pin(t, o.Dir, "b", strings.Repeat("b", 40))
 	asked := 0
 	c = newResolver(o)
+	c.mostAhead = 0 // side by side, the time ends for all that are read then
 	c.walkLimit = 2 * time.Second
 	c.source = answers(func(ctx context.Context, _ schema.Address) (Level, error) {
 		if asked++; asked == 2 { // the first pin
@@ -663,12 +668,11 @@ func TestTheTimeOfTheChecks(t *testing.T) {
 	pin(t, o.Dir, "m", strings.Repeat("a", 40))
 	c = newResolver(o)
 	c.walkLimit = 2 * time.Second
-	first := true
+	var second atomic.Bool
 	c.source = answers(func(ctx context.Context, a schema.Address) (Level, error) {
-		if !first {
+		if second.Swap(true) {
 			<-ctx.Done()
 		}
-		first = false
 		return s.Read(ctx, a, "")
 	})
 	if _, err := c.run(t.Context(), o); fmt.Sprint(err) != strings.Replace(want, "10m0s", "2s", 1) {

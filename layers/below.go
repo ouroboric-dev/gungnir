@@ -165,9 +165,12 @@ func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed [
 		by := line[len(line)-1]
 		joining, wrong := c.entries(by, now)
 		r.addIn(in, wrong...)
-		for _, listed := range by.children {
+		for i, listed := range by.children {
 			if ended || ctx.Err() != nil {
 				return
+			}
+			if len(line) == len(chain) {
+				c.startPins(line, by.children[i:])
 			}
 			n := c.known[listed.key]
 			name := listed.name
@@ -247,6 +250,9 @@ func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed [
 			under(longer, inner)
 		}
 	}
+	if len(chain[len(chain)-1].children) > 0 {
+		c.start(chain[len(chain)-1].level.Addr, "") // for checkGone, which comes last
+	}
 	under(chain, window{})
 	if limited.Err() != nil && !ended { // a walk or a read of the last check may have ended early
 		r.cannot(c.notAll(chain, c.late()))
@@ -291,10 +297,31 @@ func (c *resolver) checkPins(ctx context.Context, line []*node, head *node, list
 	}
 }
 
+// startPins reads the commits of the index ahead for the children that checkPins comes to next.
+func (c *resolver) startPins(line []*node, next []child) {
+	for _, listed := range next {
+		n := c.known[listed.key]
+		if n == nil || n.err != nil || slices.Contains(line, n) {
+			continue
+		}
+		for _, m := range listed.modules {
+			for _, commit := range c.pins[m.path] {
+				if commit != n.level.At && !c.start(listed.addr, commit) {
+					return
+				}
+			}
+		}
+	}
+}
+
 func (c *resolver) checkPin(ctx context.Context, line []*node, head *node, listed child, commit string, now time.Time, in window, r *report) {
 	at := pinnedAt(commit, line[len(line)-1].level.Name)
 	n := c.read(ctx, listed.addr, commit)
 	c.remember(n, commit)
+	if ctx.Err() != nil { // which is no fault of the repository
+		r.cannot(c.notAll(line, c.late()))
+		return
+	}
 	if n.err != nil {
 		r.cannot("cannot check " + cutAt(n.err.Error(), 1000) + at)
 		return

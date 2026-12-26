@@ -105,7 +105,7 @@ func (c *resolver) keepLists(n *node) error {
 // read reads a repository at a commit, or at its head.
 func (c *resolver) read(ctx context.Context, a schema.Address, commit string) *node {
 	n := &node{}
-	n.level, n.err = c.source.Read(ctx, a, commit)
+	n.level, n.err = c.fetch(ctx, a, commit)
 	n.level.Name, n.level.Addr = a.Name(), a
 	if n.err == nil {
 		n.hierarchy, n.err = hierarchyOf(n.level, a.String())
@@ -135,6 +135,7 @@ func (c *resolver) walk(ctx context.Context, chain []*node, visit func(by *node,
 	if c.walkEnd.IsZero() {
 		c.walkEnd = time.Now().Add(c.walkLimit)
 	}
+	c.openAhead(ctx)
 	limited, cancel := context.WithDeadline(ctx, c.walkEnd)
 	defer cancel()
 	type step struct {
@@ -176,6 +177,14 @@ func (c *resolver) walk(ctx context.Context, chain []*node, visit func(by *node,
 	opens := chain[min(len(chain)-1, c.checked)]
 	hosts := hostsOf(opens)
 	for ; len(next) > 0; next = next[1:] {
+		for _, s := range next { // the ones that come next
+			if len(chain) <= c.checked { // the walk may end before it comes to them
+				break
+			}
+			if s.listed.addr != (schema.Address{}) && hosts[hostOf(s.listed.addr)] && c.known[s.listed.key] == nil && !c.start(s.listed.addr, "") {
+				break
+			}
+		}
 		by, listed := next[0].by, next[0].listed
 		var n *node
 		closed := ""

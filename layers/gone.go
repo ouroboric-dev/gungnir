@@ -68,7 +68,7 @@ func (c *resolver) approvals(ctx context.Context, line []*node, r *report) appro
 	defaultBranch := "the default branch of " + cut(own.level.Name)
 	if len(own.children) > 0 { // one that is no submodule now may be one there
 		// Its hierarchy.yaml holds no commit, so it does not matter here: one that is invalid there could not be mended otherwise.
-		level, err := c.source.Read(ctx, own.level.Addr, "")
+		level, err := c.fetch(ctx, own.level.Addr, "")
 		if err == nil {
 			level.Name, level.Addr = own.level.Name, own.level.Addr
 			level.Odd = slices.DeleteFunc(slices.Clone(level.Odd), func(o Odd) bool { return sameName(o.Path) != gitmodules })
@@ -123,6 +123,11 @@ func (c *resolver) approvals(ctx context.Context, line []*node, r *report) appro
 	}
 	hosts := hostsOf(own)
 	for count := 0; len(next) > 0; next = next[1:] {
+		for _, s := range next { // the ones that come next
+			if hosts[hostOf(s.listed.addr)] && c.readBefore(s.listed, s.commit) == nil && !c.start(s.listed.addr, s.commit) {
+				break
+			}
+		}
 		s := next[0]
 		if !hosts[hostOf(s.listed.addr)] { // which is a problem already, or it is gone
 			continue
@@ -158,13 +163,17 @@ func (c *resolver) approvals(ctx context.Context, line []*node, r *report) appro
 
 // commit reads the lists of a repository at a commit, or gives those that were read before.
 func (c *resolver) commit(ctx context.Context, listed child, commit string) *node {
-	if n := c.known[listed.key]; n != nil && n.err == nil && n.level.At == commit {
-		return n
-	}
-	if n := c.commits[listed.key+"@"+commit]; n != nil {
+	if n := c.readBefore(listed, commit); n != nil {
 		return n
 	}
 	return c.remember(c.read(ctx, listed.addr, commit), commit)
+}
+
+func (c *resolver) readBefore(listed child, commit string) *node {
+	if n := c.known[listed.key]; n != nil && n.err == nil && n.level.At == commit {
+		return n
+	}
+	return c.commits[listed.key+"@"+commit]
 }
 
 // remember keeps the lists of a repository at a commit.
