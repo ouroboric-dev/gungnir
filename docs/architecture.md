@@ -486,6 +486,19 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `ViewAnswer` (method, path, status) that brings the state about. Whether a view is in the design is the DoR check's, which
   is Odin's. `pack.yaml` `leaf.captures` names a check of `leaf.checks` that photographs screens. The source `screens` is
   the kept pictures of the attempt; like `change`, only a loop and its reviewers declare it.
+- The parts of a plan (change changes-across-repositories, cross-repo-T002). `ygg.plan/v1` MAY hold `parts`, one `Part`
+  for each repository that a task names as its `layer`: `repository`, `alone` (why it is safe to merge when no other part
+  follows) and `needs`. A `Need` names another part's `repository`, with a `reason`, and MAY hold `files` (1 to
+  `MaxNeedFiles`, 20, paths from the top of that repository) and `live` (what has to be live, and why). `CheckParts`,
+  which `Plan.Check` calls, refuses a repository that comes twice, a part with no task and a task with no part, a need of
+  the part itself or of no part, a ring, a task that depends on a task of another part that its own part does not name in
+  `needs`, and a file that is absolute, not in its shortest form, has `..`, starts with `.git`, or holds a backslash or a
+  control character. Its error tells every fault, one on a line, with what to change; the ring and the dependencies are
+  looked at only when the parts and their needs are sound. `ygg-submit` judges by the schema alone, so the descriptions
+  of `plan.schema.json` say these rules, and `files` has a pattern for the simple ones; a session learns of the others
+  from Odin, after it ended. `CheckParts` passes a plan with no parts, and does not judge a blocked one. A `tasks` node MAY have
+  `parts: true` (`Node.Parts`), which no parameter sets; every other kind refuses the key. Whether a plan has the parts
+  that its graph asks for, what meets a need, and the order of the parts are Odin's.
 - A scratch agent MAY declare `when: ui-realm` (`WhenUIRealm`): it runs only when the spec among its inputs names a
   leaf of a UI realm. `CheckTypes` refuses one with no `ygg.spec/v1` input.
 - The source `earlier_ui` stands for the screens and product components of the project's earlier UI designs (change

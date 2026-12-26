@@ -49,6 +49,15 @@
         "$ref": "#/$defs/task"
       }
     },
+    "parts": {
+      "description": "The parts of a plan that changes several repositories: one for each repository that a task names, once. Leave the field out unless the step asks for it.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/part"
+      }
+    },
     "blocked": {
       "$ref": "#/$defs/blocked"
     },
@@ -206,7 +215,7 @@
           ]
         },
         "depends_on": {
-          "description": "Ids of the tasks that come first.",
+          "description": "Ids of the tasks that come first. In a plan with parts, a task may depend on a task of another part only when its own part names that part in needs, directly.",
           "type": "array",
           "maxItems": 50,
           "items": {
@@ -259,6 +268,80 @@
           "items": {
             "$ref": "#/$defs/view"
           }
+        }
+      }
+    },
+    "part": {
+      "description": "The tasks of one repository, which are merged together.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "alone",
+        "needs"
+      ],
+      "properties": {
+        "repository": {
+          "description": "The repository, as the layer of its tasks.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "alone": {
+          "description": "Why it is safe to merge this part when no other part follows.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "needs": {
+          "description": "The other parts that this one relies on; empty when it relies on none. A task of this part may depend on a task of another part only when its own part names that part in needs, directly. The needs make no ring: a ring means that the change is two requests, so answer with blocked and say so.",
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/need"
+          }
+        }
+      }
+    },
+    "need": {
+      "description": "Another part that has to come first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "reason"
+      ],
+      "properties": {
+        "repository": {
+          "description": "The repository of the other part.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "reason": {
+          "description": "What this part relies on there.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "files": {
+          "description": "The files of the other repository that the tasks of this part read, once it is merged. Each is a plain path from its top folder, with no \"..\", no \"/\" at either end and no \"\\\", and does not start with \".git\" (so no .github and no .gitmodules).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^[^/\\\\\\x00-\\x1f\\x7f-\\x9f]+(/[^/\\\\\\x00-\\x1f\\x7f-\\x9f]+)*$"
+          }
+        },
+        "live": {
+          "description": "What has to be live before this part starts, and why. Leave the field out when a merge is enough.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
         }
       }
     },

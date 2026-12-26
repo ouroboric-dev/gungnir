@@ -66,6 +66,7 @@ var aboutFields = map[string]string{
 	"to":                "The folder of the project that the published files go to.",
 	"layout":            "Where a publish node's files go: docs, the default, or change, the change folder of the proposal the graph made.",
 	"leaves":            "The leaves file of the spec stage: a task may name one of its leaves as its layer, as well as a leaf the project has.",
+	"parts":             "With the value true, a plan that changes more than one repository must say its parts: one for each repository, and what each needs of another.",
 	"over":              "What the body runs for: on a foreach, always tasks, the ready tasks of the plan; on a fanout, the earlier agent node whose output holds the list.",
 	"nodes":             "The body of the node: the nodes a foreach runs for each task, or the scratch agent a fanout runs for each item and, after it, at most one review node.",
 	"assemble":          "The contract that Odin joins the answers of the sessions into; it is the output of the node.",

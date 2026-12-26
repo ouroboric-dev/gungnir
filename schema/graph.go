@@ -160,6 +160,10 @@ type Node struct {
 	BackTo  string `yaml:"back_to"` // merge, pointer, tasks: the earlier agent or loop node a refusal goes back into, with the refusal as its input
 	Returns int    `yaml:"returns"` // merge, pointer, tasks: how many times it may go back; DefaultReturns when back_to is set and this is not
 
+	// Parts makes a tasks node ask for the parts of a plan that changes more than one repository (Plan.Parts). Whether
+	// a plan has the parts its graph asks for is Odin's check.
+	Parts bool `yaml:"parts"`
+
 	Over      string `yaml:"over"`     // foreach: what it repeats for; only "tasks". fanout: the earlier agent node whose output holds the list
 	Body      []Node `yaml:"nodes"`    // foreach: the nodes that run for each task, in the task's leaf. fanout: one scratch agent, run once for each item, and after it at most one review node (ReviewNode)
 	Assemble  string `yaml:"assemble"` // fanout: the contract Odin joins the answers into; it is the node's output
@@ -357,8 +361,11 @@ func refuseNewerSchema(file string, data []byte) error {
 	return nil
 }
 
-// refuseStrayKeys refuses render on a node that is no fanout, and scenarios_timeout on a node that is no loop with
-// scenarios: true, before the JSON schema runs. The schema refuses the keys there too, but its reason is one line
+// partsBelong is the reason for the key parts on a node of another kind.
+const partsBelong = "parts belongs to a tasks node, which reads the plan"
+
+// refuseStrayKeys refuses render on a node that is no fanout, parts on a node that is no tasks node, and
+// scenarios_timeout on a node that is no loop with scenarios: true, before the JSON schema runs. The schema refuses the keys there too, but its reason is one line
 // among those of every kind of node the node is not. A node with no id or no kind is left to the schema.
 func refuseStrayKeys(file string, data []byte) error {
 	doc, err := decodeYAML(file, data)
@@ -372,6 +379,9 @@ func refuseStrayKeys(file string, data []byte) error {
 		kind, _ := n["kind"].(string)
 		if _, has := n["render"]; has && named && kind != "" && kind != string(KindFanout) {
 			return fmt.Errorf("%s: node %s: %s; its kind is %s", file, id, renderBelongs, kind)
+		}
+		if _, has := n["parts"]; has && named && kind != "" && kind != string(KindTasks) {
+			return fmt.Errorf("%s: node %s: %s; its kind is %s", file, id, partsBelong, kind)
 		}
 		if _, has := n["scenarios_timeout"]; has && named && kind != "" {
 			if why := strayOnNode(n, kind); why != "" {
