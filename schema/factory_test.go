@@ -106,6 +106,17 @@ func TestFactoryRefusesWhatItCannotReadExactly(t *testing.T) {
 	}
 }
 
+func TestPartDoneTakesNoOverride(t *testing.T) {
+	for _, mode := range []string{"step-by-step", "key-points", "unattended"} {
+		for _, value := range []string{"auto", "stop"} {
+			_, err := ParseFactory("factory.yaml", []byte("mode: "+mode+"\ngates: { part-done: "+value+" }\n"+scriptedRoles+fullCaps), ad)
+			if err == nil || !strings.Contains(err.Error(), "part-done is a hard approval point") {
+				t.Errorf("part-done: %s in %s: ParseFactory() = %v, want the hard approval point refusal", value, mode, err)
+			}
+		}
+	}
+}
+
 func TestFactoryGateOverrides(t *testing.T) {
 	parse := func(mode, gates string) error {
 		_, err := ParseFactory("factory.yaml", []byte("mode: "+mode+"\ngates: "+gates+"\n"+scriptedRoles+fullCaps), ad)

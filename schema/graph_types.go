@@ -40,6 +40,10 @@ const (
 	SourceScenarioSteps = "scenario_steps" // the step patterns file of the web leaf's realm (pack.yaml scenarios.steps), for the scenarios step: an agent whose output is ygg.scenarios/v1
 )
 
+// SourceMergedFiles is the files that a need of the task's part names (Need.Files), read at the merged commit of the
+// other repository (change changes-across-repositories). Odin puts them in the input folder of a loop's sessions.
+const SourceMergedFiles = "merged_files"
+
 // SourceResources is the files an operator gives a run (page briefs, reference documents, the company's rules); every
 // agent node, loop and reviewer may read it wherever it stands.
 const SourceResources = "resources"
@@ -50,23 +54,24 @@ const SourceProject = "project"
 
 // loopSources are the built-in sources a loop itself produces: its findings, its check results and its change;
 // screens, the pictures of the attempt, which only a loop and its reviewers read; api_contract, a file Odin
-// writes into the loop's leaf; and scenarios, the feature files of the task's scenarios.
+// writes into the loop's leaf; scenarios, the feature files of the task's scenarios; and merged_files, the files that
+// the task's part needs of another repository.
 // Only a loop's implementer and reviewers read them, wherever the loop is; task is the one source that exists
 // only inside a foreach body.
-var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults, SourceScreens, SourceAPIContract, SourceScenarios}
+var loopSources = []string{SourceChange, SourceOpenFindings, SourceCheckResults, SourceScreens, SourceAPIContract, SourceScenarios, SourceMergedFiles}
 
 // BuiltinSources lists the built-in sources of input, in a fixed order.
 func BuiltinSources() []string {
 	return []string{SourceBrief, SourceDecisions, SourceTask, SourceChange, SourceOpenFindings, SourceCheckResults,
 		SourceRejection, SourceRefusal, SourceRecord, SourceDate, SourceDesignInput, SourceEarlierUI, SourceScreens,
-		SourceRealmRules, SourceAPIContract, SourceScenarios, SourceScenarioSteps, SourceResources, SourceProject}
+		SourceRealmRules, SourceAPIContract, SourceMergedFiles, SourceScenarios, SourceScenarioSteps, SourceResources, SourceProject}
 }
 
 // CheckTypes checks that the graph's joins type-check: every agent node, every loop (its implementer) and every
 // reviewer declares one output, a contract of Contracts(); every input is a node before it (in its scope: the
 // graph, or the nodes before a foreach and those before it in its body) that has an output, or a built-in
 // source, and is listed once; a loop returns the implementation (ygg.implement/v1) and its reviewers the review
-// (ygg.review/v1); change, open_findings, check_results, screens, api_contract and scenarios are sources only for a loop and its reviewers, task only
+// (ygg.review/v1); change, open_findings, check_results, screens, api_contract, scenarios and merged_files are sources only for a loop and its reviewers, task only
 // inside a foreach body, record only for a node after the grade, realm_rules only for a scratch agent, and
 // scenario_steps only for an agent whose output is the scenarios (ygg.scenarios/v1); a loop with scenarios: true
 // declares the input scenarios, so its implementer sees what it is checked on; a reviews: node counts as an input; a publish node publishes a node with an

@@ -29,13 +29,14 @@ const (
 	GatePolicyViolation Gate = "policy-violation"
 	GateShrinkGuard     Gate = "shrink-guard"
 	GateGuardrailChange Gate = "guardrail-change"
+	GatePartDone        Gate = "part-done"  // change changes-across-repositories: the next part of the plan waits for a merge, or for what is live
 	GateRepoAdmin       Gate = "repo-admin" // change remote-creates-repos: an action that needs admin rights on a hosted repo
 )
 
 var (
 	softGates = []Gate{GateDesign, GateSpec, GateUI, GateScenarios, GatePlan, GateFeature, GateMerge, GatePointer, GatePointerContract, GateEscalation}
 	hardGates = []Gate{GateDeployProd, GateStoreSubmit, GateRealSecrets, GateBudgetCap, GateExternalInput,
-		GatePolicyViolation, GateShrinkGuard, GateGuardrailChange, GateRepoAdmin}
+		GatePolicyViolation, GateShrinkGuard, GateGuardrailChange, GateRepoAdmin, GatePartDone}
 )
 
 // Hard reports whether g is a hard approval point.

@@ -309,6 +309,31 @@ func TestOnlyALoopAndItsReviewersReadTheAPIContract(t *testing.T) {
 	}
 }
 
+// A loop and its reviewers may read the files that a need of their part names, at the merged commit (change
+// changes-across-repositories, R13); no other node does.
+func TestMergedFilesIsAnInput(t *testing.T) {
+	loop := func(impl, rev string) string {
+		return "  - { id: implement, kind: loop, repo: repos/web, role: implementer, prompt: i.md, checks: [vet], input: [" + impl +
+			"], output: ygg.implement/v1, reviewers: [{ id: r, role: reviewer, prompt: r.md, input: [" + rev + "], output: ygg.review/v1 }] }\n"
+	}
+	for name, nodes := range map[string]string{"the implementer": loop("merged_files", "change"), "a reviewer": loop("change", "merged_files"),
+		"both": loop("merged_files", "merged_files")} {
+		if _, err := ParseGraph("graph.yaml", typed(nodes)); err != nil {
+			t.Errorf("%s: ParseGraph() = %v", name, err)
+		}
+	}
+	other := "  - { id: x, kind: agent, role: planner, prompt: x.md, scratch: true, input: [merged_files], output: ygg.spec/v1 }\n"
+	if _, err := ParseGraph("graph.yaml", typed(other)); err == nil || !strings.Contains(err.Error(), "node x: input merged_files is a source only for a loop and its reviewers") {
+		t.Errorf("an agent reading merged_files: ParseGraph() = %v", err)
+	}
+	if !slices.Contains(BuiltinSources(), SourceMergedFiles) || SourceMergedFiles != "merged_files" {
+		t.Errorf("BuiltinSources() = %v", BuiltinSources())
+	}
+	if got := PromptInputs("Read your input `merged_files`.", nil); !slices.Equal(got, []string{"merged_files"}) {
+		t.Errorf("PromptInputs() = %v, want [merged_files]", got)
+	}
+}
+
 func TestCheckTypesRefusesANameBothReadAndUnbound(t *testing.T) {
 	g := &Graph{Nodes: []Node{
 		{ID: "design", Kind: KindAgent, Role: "planner", Prompt: "p.md", Input: []string{SourceBrief}, Output: string(ContractDesign)},

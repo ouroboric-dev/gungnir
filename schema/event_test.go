@@ -163,3 +163,36 @@ func TestTaskRetriedIsAnEvent(t *testing.T) {
 		t.Errorf("ValidateEvent() = %v", err)
 	}
 }
+
+// The lines of a part (change changes-across-repositories): the repository on each, the commit where there is one, and
+// the login name of the person who answered in a field of its own, so that no report takes it with a note.
+func TestTheLedgerTakesPartDoneAndItsLines(t *testing.T) {
+	for name, want := range map[gungnir.EventName]string{gungnir.EventPartDelivered: "part_delivered",
+		gungnir.EventPartMerged: "part_merged", gungnir.EventPartLive: "part_live"} {
+		if !slices.Contains(gungnir.Events(), name) || string(name) != want {
+			t.Errorf("the event %q is not in Events() as %q", name, want)
+		}
+		e := event(name)
+		e.Repository, e.Login, e.Commit = "repos/api", "sam", strings.Repeat("a", 40)
+		line, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateEvent(line); err != nil {
+			t.Errorf("%s: %v", want, err)
+		}
+		for _, key := range []string{`"ygg.part.repository":"repos/api"`, `"ygg.person.login":"sam"`} {
+			if !strings.Contains(string(line), key) {
+				t.Errorf("%s: %s has no %s", want, line, key)
+			}
+			empty := strings.Replace(string(line), key, key[:strings.Index(key, ":")]+`:""`, 1)
+			if err := ValidateEvent([]byte(empty)); err == nil {
+				t.Errorf("%s: an empty value passes: %s", want, empty)
+			}
+		}
+	}
+	plain, _ := json.Marshal(event(gungnir.EventRunStarted))
+	if strings.Contains(string(plain), "ygg.part") || strings.Contains(string(plain), "ygg.person") {
+		t.Errorf("a line of no part writes the keys: %s", plain)
+	}
+}

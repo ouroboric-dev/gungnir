@@ -14,7 +14,7 @@
         "enum": ["design", "spec", "ui", "scenarios", "plan", "feature", "merge", "pointer", "pointer-contract", "escalation",
                  "deploy-prod", "store-submit", "real-secrets-or-user-data", "budget-cap",
                  "external-input", "policy-violation", "shrink-guard", "guardrail-change",
-                 "repo-admin"]
+                 "repo-admin", "part-done"]
       },
       "additionalProperties": { "enum": ["stop", "auto"] }
     },

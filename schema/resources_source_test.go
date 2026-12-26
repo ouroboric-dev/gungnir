@@ -26,7 +26,7 @@ func TestANodeMayNotBeNamedResources(t *testing.T) {
 func TestResourcesStandsJustBeforeProject(t *testing.T) {
 	got := BuiltinSources()
 	want := []string{"scenarios", "scenario_steps", "resources", "project"}
-	if len(got) != 19 || !slices.Equal(got[len(got)-4:], want) {
+	if len(got) != 20 || !slices.Equal(got[len(got)-4:], want) {
 		t.Errorf("BuiltinSources() = %v", got)
 	}
 }

@@ -23,9 +23,9 @@ func TestScenariosIsASoftApprovalPoint(t *testing.T) {
 	}
 	want := []Gate{GateDesign, GateSpec, GateUI, GateScenarios, GatePlan, GateFeature, GateMerge, GatePointer, GatePointerContract, GateEscalation,
 		GateDeployProd, GateStoreSubmit, GateRealSecrets, GateBudgetCap, GateExternalInput, GatePolicyViolation, GateShrinkGuard,
-		GateGuardrailChange, GateRepoAdmin}
+		GateGuardrailChange, GateRepoAdmin, GatePartDone}
 	if got := Gates(); !slices.Equal(got, want) {
-		t.Errorf("Gates() = %v, want %v: the scenarios point added after ui, and no other changed", got, want)
+		t.Errorf("Gates() = %v, want %v", got, want)
 	}
 }
 
@@ -33,6 +33,14 @@ func TestScenariosIsASoftApprovalPoint(t *testing.T) {
 func TestRepoAdminIsHard(t *testing.T) {
 	if GateRepoAdmin != "repo-admin" || !GateRepoAdmin.Known() || !GateRepoAdmin.Hard() {
 		t.Errorf("repo-admin: known %v, hard %v; want a known, hard approval point", GateRepoAdmin.Known(), GateRepoAdmin.Hard())
+	}
+}
+
+// A run of several parts stops before a part that waits for a merge (change changes-across-repositories, R7). It is a
+// hard approval point, so it stops in every mode; TestPartDoneTakesNoOverride holds that no config changes it.
+func TestPartDoneAlwaysStops(t *testing.T) {
+	if GatePartDone != "part-done" || !GatePartDone.Known() || !GatePartDone.Hard() {
+		t.Errorf("part-done: %q known %v, hard %v; want a known, hard approval point", GatePartDone, GatePartDone.Known(), GatePartDone.Hard())
 	}
 }
 

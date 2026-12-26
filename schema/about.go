@@ -97,6 +97,7 @@ var aboutSources = map[string]string{
 	SourceProject:      "A copy of the project's committed files, for a scratch agent to read.",
 	SourceAPIContract:  "The contract of the leaf that the task's leaf consumes, as the project records it, which Odin copies into the leaf for a loop and its reviewers.",
 
+	SourceMergedFiles:   "The files that the part of the task needs of another repository, as they were merged there, for a loop and its reviewers.",
 	SourceScenarios:     "The feature files of the scenarios that the task names, and the ids of those that will run, for a loop and its reviewers.",
 	SourceScenarioSteps: "The step patterns of the web leaf's realm, which every step of a scenario must match, for the step that writes the scenarios.",
 }

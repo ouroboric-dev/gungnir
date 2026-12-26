@@ -21,7 +21,8 @@
                "finding_closed", "finding_reopened", "finding_overruled", "realm_loaded", "docs_published", "tasks_ready",
                "node_returned", "task_started", "task_done", "task_blocked", "task_retried", "conformance_checked", "grade_started", "grade_finished",
                "grade_refused", "routing_index_built", "pointer_contract_checked", "deps_checked", "deps_bump", "dispute_ignored",
-               "output_refused", "output_repaired", "judged", "retro_written"]
+               "output_refused", "output_repaired", "judged", "retro_written",
+               "part_delivered", "part_merged", "part_live"]
     },
     "ygg.attempt": { "type": "integer", "minimum": 1 },
     "gen_ai.agent.name": { "type": "string" },
@@ -48,6 +49,8 @@
     "ygg.realm.name": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" },
     "ygg.realm.version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
     "ygg.task.id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "ygg.part.repository": { "type": "string", "minLength": 1 },
+    "ygg.person.login": { "type": "string", "minLength": 1 },
     "ygg.finding.id": { "type": "string", "minLength": 1 },
     "ygg.finding.source": { "type": "string", "minLength": 1 },
     "ygg.finding.severity": { "enum": ["blocker", "major", "minor"] },
