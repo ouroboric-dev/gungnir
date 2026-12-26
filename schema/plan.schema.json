@@ -215,7 +215,7 @@
           ]
         },
         "depends_on": {
-          "description": "Ids of the tasks that come first.",
+          "description": "Ids of the tasks that come first. In a plan with parts, a task may depend on a task of another part only when its own part names that part in needs, directly.",
           "type": "array",
           "maxItems": 50,
           "items": {
@@ -294,7 +294,7 @@
           "maxLength": 4096
         },
         "needs": {
-          "description": "The other parts that this one relies on; empty when it relies on none. The needs make no ring.",
+          "description": "The other parts that this one relies on; empty when it relies on none. A task of this part may depend on a task of another part only when its own part names that part in needs, directly. The needs make no ring: a ring means that the change is two requests, so answer with blocked and say so.",
           "type": "array",
           "maxItems": 200,
           "items": {
@@ -325,7 +325,7 @@
           "maxLength": 4096
         },
         "files": {
-          "description": "The files of the other repository that the tasks of this part read, once it is merged: paths from its top folder.",
+          "description": "The files of the other repository that the tasks of this part read, once it is merged. Each is a plain path from its top folder, with no \"..\", no \"/\" at either end and no \"\\\", and does not start with \".git\" (so no .github and no .gitmodules).",
           "type": "array",
           "minItems": 1,
           "maxItems": 20,
@@ -333,7 +333,8 @@
           "items": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 500
+            "maxLength": 500,
+            "pattern": "^[^/\\\\\\x00-\\x1f\\x7f-\\x9f]+(/[^/\\\\\\x00-\\x1f\\x7f-\\x9f]+)*$"
           }
         },
         "live": {

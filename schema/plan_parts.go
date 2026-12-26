@@ -28,46 +28,54 @@ type Need struct {
 // MaxNeedFiles is the most files one need lists.
 const MaxNeedFiles = 20
 
-// Check refuses parts that do not hold together (CheckParts). Decode calls it, so a session learns of it when it
-// submits its plan.
+// Check refuses parts that do not hold together (CheckParts). Decode calls it. ygg-submit judges by the schema alone, so
+// a session learns of these faults from Odin, after it ended; the descriptions of the schema say the rules before that.
 func (p Plan) Check() error { return CheckParts(p) }
 
 // CheckParts refuses, in a plan with parts: a repository that comes twice, a part with no task, a task whose
-// repository has no part, a need of the part itself or of no part, a file that is no plain path in its repository, a
-// ring of needs, and a task that depends on a task of another part which its own part does not need. The error names the
-// part. A plan with no parts passes, and so does a blocked one, whose content nobody reads. Whether the plan must have
-// parts depends on its graph, and is Odin's check.
+// repository has no part, a need of the part itself or of no part, a file that is no plain path in its repository or is
+// git's by its name, a ring of needs, and a task that depends on a task of another part which its own part does not
+// need. The error tells every fault, one on a line, with the part and what to change, since a planner repairs its plan
+// once; the ring and the dependencies are looked at only when the parts and their needs are sound. A plan with no parts
+// passes, and so does a blocked one, whose content nobody reads. Whether the plan must have parts depends on its graph,
+// and is Odin's check.
 func CheckParts(p Plan) error {
 	if len(p.Parts) == 0 || p.Blocked != nil {
 		return nil
 	}
+	var faults []error
+	add := func(format string, a ...any) { faults = append(faults, fmt.Errorf(format, a...)) }
 	parts := map[string]Part{}
 	for _, part := range p.Parts {
 		if _, twice := parts[part.Repository]; twice {
-			return fmt.Errorf("the part %q comes twice: a plan has one part for each repository", part.Repository)
+			add("the part %q comes twice: a plan has one part for each repository, so join them", part.Repository)
+			continue
 		}
 		parts[part.Repository] = part
 	}
 	tasks := map[string]PlanTask{}
 	worked := map[string]bool{}
 	for _, t := range p.Tasks {
-		if _, ok := parts[t.Layer]; !ok {
-			return fmt.Errorf("the repository %q of the task %s has no part", t.Layer, t.ID)
+		if _, ok := parts[t.Layer]; !ok && !worked[t.Layer] {
+			add("the repository %q of the task %s has no part: add one", t.Layer, t.ID)
 		}
 		tasks[t.ID], worked[t.Layer] = t, true
 	}
 	for _, part := range p.Parts {
 		if !worked[part.Repository] {
-			return fmt.Errorf("the part %q has no task", part.Repository)
+			add("the part %q has no task: leave the part out", part.Repository)
 		}
 		for _, n := range part.Needs {
-			if err := checkNeed(n, part.Repository, parts); err != nil {
-				return fmt.Errorf("the part %q %w", part.Repository, err)
+			for _, fault := range needFaults(n, part.Repository, parts) {
+				add("the part %q %s", part.Repository, fault)
 			}
 		}
 	}
+	if len(faults) > 0 {
+		return errors.Join(faults...)
+	}
 	if ring := needsRing(p.Parts, parts); ring != nil {
-		return fmt.Errorf("the part %s: no order of merges meets that, so such a change is two requests", strings.Join(ring, " needs "))
+		add("the part %s: no order of merges meets that, so the change is two requests: answer with blocked, and say so in its reason", strings.Join(ring, " needs "))
 	}
 	for _, t := range p.Tasks {
 		for _, id := range t.DependsOn {
@@ -75,41 +83,49 @@ func CheckParts(p Plan) error {
 			if !ok || first.Layer == t.Layer || parts[t.Layer].needs(first.Layer) {
 				continue // an id that is no task is readiness's to refuse
 			}
-			return fmt.Errorf("the part %q has no need of the part %q, but its task %s depends on %s there", t.Layer, first.Layer, t.ID, id)
+			add("the part %q has no need of the part %q, but its task %s depends on %s there: add %q to its needs, or drop the dependency",
+				t.Layer, first.Layer, t.ID, id, first.Layer)
 		}
 	}
-	return nil
+	return errors.Join(faults...)
 }
 
 func (p Part) needs(repository string) bool {
 	return slices.ContainsFunc(p.Needs, func(n Need) bool { return n.Repository == repository })
 }
 
-// checkNeed checks one need of the part of repository; its error goes on from the part's name.
-func checkNeed(n Need, repository string, parts map[string]Part) error {
+// needFaults lists what is wrong with one need of the part of repository; each goes on from the part's name.
+func needFaults(n Need, repository string, parts map[string]Part) []string {
+	var faults []string
+	add := func(format string, a ...any) { faults = append(faults, fmt.Sprintf(format, a...)) }
 	if n.Repository == repository {
-		return errors.New("needs itself")
-	}
-	if _, ok := parts[n.Repository]; !ok {
-		return fmt.Errorf("needs %q, which has no part in the plan", n.Repository)
+		add("needs itself: take that need out")
+	} else if _, ok := parts[n.Repository]; !ok {
+		add("needs %q, which has no part in the plan: take that need out, or add that part and its tasks", n.Repository)
 	}
 	if len(n.Files) > MaxNeedFiles {
-		return fmt.Errorf("needs %d files of %q: at most %d", len(n.Files), n.Repository, MaxNeedFiles)
+		add("needs %d files of %q: name at most %d", len(n.Files), n.Repository, MaxNeedFiles)
 	}
 	for _, f := range n.Files {
-		if !needFile(f) {
-			return fmt.Errorf("needs the file %q of %q: it must be a plain path from the top of that repository, with no \"..\", and not start with .git", f, n.Repository)
+		switch {
+		case gitFile(f):
+			add("needs the file %q of %q, which starts with \".git\": no need names such a file (.github and .gitmodules are such files too), so take it out", f, n.Repository)
+		case !needFile(f):
+			add("needs the file %q of %q: give a plain path from the top of that repository, with no \"..\", no \"/\" at either end and no \"\\\"", f, n.Repository)
 		}
 	}
-	return nil
+	return faults
 }
 
-// needFile reports whether f is a path that a need may name: a file below the top of its repository, in its one
-// shortest form, whose name does not start with .git. Odin prints it, and asks git for it.
+// needFile reports whether f is a file below the top of its repository, in its one shortest form. Odin prints it, and
+// asks git for it. The pattern of the schema refuses the part of this that a pattern can say simply.
 func needFile(f string) bool {
 	return f != "." && f != ".." && !path.IsAbs(f) && !strings.HasPrefix(f, "../") && path.Clean(f) == f &&
-		!strings.HasPrefix(strings.ToLower(f), ".git") && !strings.Contains(f, `\`) && !strings.ContainsFunc(f, unicode.IsControl)
+		!strings.Contains(f, `\`) && !strings.ContainsFunc(f, unicode.IsControl)
 }
+
+// gitFile reports whether the path starts with .git, in any case: git's own folder and files, and .github with them.
+func gitFile(f string) bool { return strings.HasPrefix(strings.ToLower(f), ".git") }
 
 // needsRing returns the first ring of needs, quoted, with its first part again at the end, or nil.
 func needsRing(order []Part, parts map[string]Part) []string {

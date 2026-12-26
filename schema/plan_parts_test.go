@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // partTask is one task of a plan in the tests: its number, its repository and the tasks it depends on, as JSON.
@@ -45,14 +48,15 @@ func TestPlanParts(t *testing.T) {
 		planPart("tools/report", planNeed("repos/api", `,"files":["openapi.yaml","docs/price.md"]`), planNeed("repos/web", "")))
 	threeTasks := []string{partTask(1, "repos/api"), partTask(2, "repos/web", 1), partTask(3, "tools/report", 1, 2), partTask(4, "repos/api", 1)}
 	for name, text := range map[string]string{
-		"three parts":           partsPlan(three, threeTasks...),
-		"one part":              partsPlan(partList(planPart("repos/api")), partTask(1, "repos/api")),
-		"the project itself":    partsPlan(partList(planPart(".")), partTask(1, ".")),
-		"no parts, one leaf":    partsPlan("", partTask(1, "repos/api")),
-		"no parts, two leaves":  partsPlan("", partTask(1, "repos/api"), partTask(2, "repos/web", 1)),
-		"a list of needs twice": partsPlan(partList(planPart("a"), planPart("b", planNeed("a", `,"files":["x"]`), planNeed("a", `,"live":"It runs."`))), partTask(1, "a"), partTask(2, "b")),
-		"20 files":              partsPlan(partList(planPart("a"), planPart("b", planNeed("a", needFiles(20)))), partTask(1, "a"), partTask(2, "b")),
-		"a dotted file":         partsPlan(partList(planPart("a"), planPart("b", planNeed("a", `,"files":["a..b/.env.example"]`))), partTask(1, "a"), partTask(2, "b")),
+		"three parts":             partsPlan(three, threeTasks...),
+		"one part":                partsPlan(partList(planPart("repos/api")), partTask(1, "repos/api")),
+		"the project itself":      partsPlan(partList(planPart(".")), partTask(1, ".")),
+		"no parts, one leaf":      partsPlan("", partTask(1, "repos/api")),
+		"no parts, two leaves":    partsPlan("", partTask(1, "repos/api"), partTask(2, "repos/web", 1)),
+		"a list of needs twice":   partsPlan(partList(planPart("a"), planPart("b", planNeed("a", `,"files":["x"]`), planNeed("a", `,"live":"It runs."`))), partTask(1, "a"), partTask(2, "b")),
+		"20 files":                partsPlan(partList(planPart("a"), planPart("b", planNeed("a", needFiles(20)))), partTask(1, "a"), partTask(2, "b")),
+		"a depends_on of no task": partsPlan(partList(planPart("a"), planPart("b")), partTask(1, "a"), partTask(2, "b", 9)), // readiness's to refuse
+		"a dotted file":           partsPlan(partList(planPart("a"), planPart("b", planNeed("a", `,"files":["a..b/.env.example"]`))), partTask(1, "a"), partTask(2, "b")),
 	} {
 		p, err := Decode[Plan](ContractPlan, []byte(text))
 		if err != nil {
@@ -104,18 +108,18 @@ func TestPlanPartsRefusals(t *testing.T) {
 		tasks []string
 		want  []string
 	}{
-		"a repository twice": {partList(planPart("repos/a"), planPart("repos/b"), planPart("repos/a")), ab, []string{"repos/a", "twice"}},
+		"a repository twice": {partList(planPart("repos/a"), planPart("repos/b"), planPart("repos/a")), ab, []string{"repos/a", "twice", "join them"}},
 		"a part with no task": {partList(planPart("repos/a"), planPart("repos/b"), planPart("repos/c")), ab,
-			[]string{"repos/c", "no task"}},
-		"a task's repository with no part": {partList(planPart("repos/a")), ab, []string{"repos/b", "shop-T002", "no part"}},
-		"a need of the part itself":        {partList(planPart("repos/a", planNeed("repos/a", "")), planPart("repos/b")), ab, []string{"repos/a", "itself"}},
-		"a need of no part":                {partList(planPart("repos/a"), planPart("repos/b", planNeed("repos/x", ""))), ab, []string{"repos/b", "repos/x", "no part"}},
+			[]string{"repos/c", "no task", "leave the part out"}},
+		"a task's repository with no part": {partList(planPart("repos/a")), ab, []string{"repos/b", "shop-T002", "no part", "add one"}},
+		"a need of the part itself":        {partList(planPart("repos/a", planNeed("repos/a", "")), planPart("repos/b")), ab, []string{"repos/a", "itself", "take that need out"}},
+		"a need of no part":                {partList(planPart("repos/a"), planPart("repos/b", planNeed("repos/x", ""))), ab, []string{"repos/b", "repos/x", "no part", "add that part"}},
 		"a ring of two": {partList(planPart("repos/a", planNeed("repos/b", "")), planPart("repos/b", planNeed("repos/a", ""))), ab,
-			[]string{`"repos/a" needs "repos/b" needs "repos/a"`, "two requests"}},
+			[]string{`"repos/a" needs "repos/b" needs "repos/a"`, "two requests", "blocked"}},
 		"a ring behind a part": {partList(planPart("repos/a", planNeed("repos/b", "")), planPart("repos/b", planNeed("repos/c", "")), planPart("repos/c", planNeed("repos/b", ""))), abc,
-			[]string{`"repos/b" needs "repos/c" needs "repos/b"`, "two requests"}},
+			[]string{`"repos/b" needs "repos/c" needs "repos/b"`, "two requests", "blocked"}},
 		"a task that depends on a part with no need": {partList(planPart("repos/a"), planPart("repos/b")),
-			[]string{partTask(1, "repos/a"), partTask(2, "repos/b", 1)}, []string{"repos/b", "repos/a", "shop-T001", "shop-T002", "no need"}},
+			[]string{partTask(1, "repos/a"), partTask(2, "repos/b", 1)}, []string{"repos/b", "repos/a", "shop-T001", "shop-T002", "no need", `add "repos/a" to its needs, or drop the dependency`}},
 		"a task that depends against the need": {partList(planPart("repos/a"), planPart("repos/b", planNeed("repos/a", ""))),
 			[]string{partTask(1, "repos/a", 2), partTask(2, "repos/b")}, []string{"repos/a", "repos/b", "shop-T001", "shop-T002", "no need"}},
 		"a task that depends on the first part of its first part": {
@@ -145,14 +149,19 @@ func TestPlanPartsRefusals(t *testing.T) {
 		}
 	}
 
-	// The paths in files, with the part in the message.
-	for _, file := range []string{"/etc/passwd", "..", "../x", "a/../x", "a/..", ".git", ".git/config", ".gitmodules",
-		".GIT/config", ".", "./x", "a//b", "a/", `a\\b`, `a\u0000b`, `a\u001bb`, `a\nb`, `a\u0085b`} {
-		text := partsPlan(partList(planPart("repos/a"), planPart("repos/b", planNeed("repos/a", `,"files":["ok","`+file+`"]`))), ab...)
-		if _, err := Decode[Plan](ContractPlan, []byte(text)); err == nil || !strings.Contains(err.Error(), "repos/b") {
-			t.Errorf("the file %s: Decode() = %v, want an error with repos/b", file, err)
-		} else if strings.ContainsAny(err.Error(), "\x00\x1b\n\u0085") {
-			t.Errorf("the file %s: the message holds a control character: %q", file, err)
+	// The paths in files. The message names the part, and for a file of git the rule itself.
+	for _, file := range append(slices.Clone(badFiles), gitFiles...) {
+		p := filePlan(file)
+		err := CheckParts(p)
+		if err == nil || !strings.Contains(err.Error(), "repos/b") {
+			t.Errorf("the file %q: CheckParts() = %v, want an error with repos/b", file, err)
+			continue
+		}
+		if strings.ContainsAny(err.Error(), "\x00\x1b\n\u0085") {
+			t.Errorf("the file %q: the message holds a control character: %q", file, err)
+		}
+		if named := strings.Contains(err.Error(), `starts with ".git"`); named != slices.Contains(gitFiles, file) {
+			t.Errorf("the file %q: CheckParts() = %v; the rule of .git is named: %v", file, err, named)
 		}
 	}
 
@@ -173,6 +182,8 @@ func TestPlanPartsRefusals(t *testing.T) {
 		"a file twice":     partList(planPart("repos/a"), planPart("repos/b", planNeed("repos/a", `,"files":["x","x"]`))),
 		"an empty live":    partList(planPart("repos/a"), planPart("repos/b", planNeed("repos/a", `,"live":""`))),
 		"live as a switch": partList(planPart("repos/a"), planPart("repos/b", planNeed("repos/a", `,"live":true`))),
+		"an empty alone":   partList(planPart("repos/a"), `{"repository":"repos/b","alone":"","needs":[]}`),
+		"an empty reason":  partList(planPart("repos/a"), planPart("repos/b", `{"repository":"repos/a","reason":""}`)),
 		"no alone":         partList(planPart("repos/a"), `{"repository":"repos/b","needs":[]}`),
 		"no needs":         partList(planPart("repos/a"), `{"repository":"repos/b","alone":"It is new."}`),
 		"no reason":        partList(planPart("repos/a"), planPart("repos/b", `{"repository":"repos/a"}`)),
@@ -181,6 +192,122 @@ func TestPlanPartsRefusals(t *testing.T) {
 		var ve *ValidationError
 		if err := Validate(ContractPlan, []byte(partsPlan(parts, ab...))); !errors.As(err, &ve) {
 			t.Errorf("%s: Validate() = %v, want a *ValidationError", name, err)
+		}
+	}
+}
+
+// Files that no need may name: badFiles are no plain path, and gitFiles are git's own by their name.
+var (
+	badFiles = []string{"/etc/passwd", "..", "../x", "a/../x", "a/..", ".", "./x", "a/./b", "a//b", "a/", `a\b`, "a\x00b", "a\x1bb", "a\nb",
+		"a\n", "a\x7fb", "a\u0085b"}
+	gitFiles = []string{".git", ".git/config", ".gitmodules", ".github/workflows/ci.yml", ".GIT/config"}
+)
+
+// filePlan is a sound plan but for the file that its second part names.
+func filePlan(file string) Plan {
+	return Plan{Tasks: []PlanTask{{ID: "shop-T001", Layer: "repos/a"}, {ID: "shop-T002", Layer: "repos/b"}},
+		Parts: []Part{{Repository: "repos/a"}, {Repository: "repos/b", Needs: []Need{{Repository: "repos/a", Files: []string{file}}}}}}
+}
+
+// A planner repairs its plan once, so it is told every fault at once, one on a line.
+func TestPlanPartsTellsEveryFault(t *testing.T) {
+	need := func(repository string, files ...string) Need { return Need{Repository: repository, Files: files} }
+	for name, c := range map[string]struct {
+		plan Plan
+		want []string // what each line holds, in order
+	}{
+		"parts and needs": {Plan{
+			Tasks: []PlanTask{{ID: "x-T001", Layer: "a"}, {ID: "x-T002", Layer: "d"}, {ID: "x-T003", Layer: "d", DependsOn: []string{"x-T001"}}},
+			Parts: []Part{{Repository: "a", Needs: []Need{need("a"), need("z")}}, {Repository: "b", Needs: []Need{need("a", "../x", ".github/y")}}}},
+			[]string{`"d" of the task x-T002 has no part`, `"a" needs itself`, `"a" needs "z"`, `"b" has no task`, `"../x"`, `".github/y"`}},
+		"dependencies": {Plan{
+			Tasks: []PlanTask{{ID: "x-T001", Layer: "a"}, {ID: "x-T002", Layer: "b", DependsOn: []string{"x-T001"}}, {ID: "x-T003", Layer: "c", DependsOn: []string{"x-T001", "x-T002"}}},
+			Parts: []Part{{Repository: "a"}, {Repository: "b"}, {Repository: "c", Needs: []Need{need("b")}}}},
+			[]string{"x-T002 depends on x-T001", "x-T003 depends on x-T001"}},
+	} {
+		err := CheckParts(c.plan)
+		if err == nil {
+			t.Errorf("%s: CheckParts() passes", name)
+			continue
+		}
+		lines := strings.Split(err.Error(), "\n")
+		if len(lines) != len(c.want) {
+			t.Errorf("%s: %d faults, want %d:\n%v", name, len(lines), len(c.want), err)
+			continue
+		}
+		for i, w := range c.want {
+			if !strings.Contains(lines[i], w) {
+				t.Errorf("%s: line %d is %q, want it to hold %q", name, i+1, lines[i], w)
+			}
+		}
+	}
+}
+
+// The message of a ring names the parts of the ring, and not the one that led to it.
+func TestPlanPartsNamesTheRingAlone(t *testing.T) {
+	p := Plan{Tasks: []PlanTask{{ID: "x-T001", Layer: "lead"}, {ID: "x-T002", Layer: "b"}, {ID: "x-T003", Layer: "c"}},
+		Parts: []Part{{Repository: "lead", Needs: []Need{{Repository: "b"}}}, {Repository: "b", Needs: []Need{{Repository: "c"}}},
+			{Repository: "c", Needs: []Need{{Repository: "b"}}}}}
+	if err := CheckParts(p); err == nil || !strings.Contains(err.Error(), `"b" needs "c" needs "b"`) || strings.Contains(err.Error(), "lead") {
+		t.Errorf("CheckParts() = %v, want the ring of b and c without lead", err)
+	}
+}
+
+// The search for a ring looks at a part once: with 200 parts that each need all earlier ones, a search of every path
+// would not end.
+func TestPlanPartsOfTheMostNeeds(t *testing.T) {
+	var p Plan
+	for i := range 200 {
+		part := Part{Repository: fmt.Sprintf("r%d", i)}
+		for j := range i {
+			part.Needs = append(part.Needs, Need{Repository: fmt.Sprintf("r%d", j)})
+		}
+		p.Parts = append([]Part{part}, p.Parts...)
+		p.Tasks = append(p.Tasks, PlanTask{ID: fmt.Sprintf("x-T%03d", i), Layer: part.Repository})
+	}
+	done := make(chan error, 1)
+	go func() { done <- CheckParts(p) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("CheckParts() = %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("CheckParts() does not end")
+	}
+}
+
+// ygg-submit judges a plan by its schema alone, so the pattern of files refuses there what a pattern can say simply. It
+// never refuses a file that CheckParts takes; dot folders and .git are left to CheckParts and the description.
+func TestTheSchemaOfFilesAgreesWithCheckParts(t *testing.T) {
+	leftToCheck := append([]string{"..", "../x", "a/../x", "a/..", ".", "./x", "a/./b"}, gitFiles...)
+	good := []string{"x", "a/b.go", "a..b/.env.example", ".env", "docs/a b.md", "docs/é.md", "a/.github"}
+	for _, file := range slices.Concat(good, badFiles, gitFiles) {
+		quoted, err := json.Marshal(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := partsPlan(partList(planPart("repos/a"), planPart("repos/b", planNeed("repos/a", `,"files":[`+string(quoted)+`]`))),
+			partTask(1, "repos/a"), partTask(2, "repos/b"))
+		schema, check := Validate(ContractPlan, []byte(text)) == nil, CheckParts(filePlan(file)) == nil
+		if check != slices.Contains(good, file) {
+			t.Errorf("the file %q: CheckParts takes it: %v", file, check)
+		}
+		if want := check || slices.Contains(leftToCheck, file); schema != want {
+			t.Errorf("the file %q: the schema takes it: %v, want %v", file, schema, want)
+		}
+	}
+}
+
+// What the schema cannot check, its descriptions say, since a session sees nothing else before it ends.
+func TestThePlanSchemaSaysTheRulesOfParts(t *testing.T) {
+	raw, err := fs.ReadFile(SchemaFS(), "plan.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"only when its own part names that part in needs, directly", `no \"..\"`, `not start with \".git\"`, "two requests", "blocked"} {
+		if !strings.Contains(string(raw), w) {
+			t.Errorf("plan.schema.json does not say %q", w)
 		}
 	}
 }
