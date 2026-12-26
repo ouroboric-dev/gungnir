@@ -489,6 +489,7 @@ func TestAGraphParameterNamesAPathAndAField(t *testing.T) {
 		{"count", "3", "land.checks", "which no parameter may set"},
 		{"count", "3", "land.back_to", "which no parameter may set"},
 		{"count", "3", "plan.read_only", "which no parameter may set"},
+		{"count", "3", "ready.parts", "which no parameter may set"},
 		{"count", "3", "gate.reruns", "which no parameter may set"},
 		{"count", "3", "spec-gate.deviation_from", "which no parameter may set"},
 		{"count", "3", "tasks.over", "which no parameter may set"},

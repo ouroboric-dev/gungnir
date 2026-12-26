@@ -447,7 +447,7 @@ func GraphSetKind(field string) (ParamKind, bool) {
 // neverSet is spec §3.5's list of what no parameter may set (design §7.4). A loop's implementer: leaf is a value,
 // not a field: the resolver refuses it.
 var neverSet = []string{"kind", "gate", "reruns", "deviation_from", "back_to", "checks", "acceptance", "generated",
-	"realm", "repo", "run", "scratch", "read_only", "when", "input", "output", "from", "to", "leaves", "over",
+	"realm", "repo", "run", "scratch", "read_only", "when", "input", "output", "from", "to", "leaves", "parts", "over",
 	"assemble", "render", "prompt", "nodes"}
 
 // fieldName is the form of a node's field, which may hold an underscore; a parameter's name holds none.

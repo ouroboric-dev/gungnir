@@ -11,6 +11,7 @@ type Plan struct {
 	Decisions []Decided        `json:"decisions,omitzero"`
 	Risks     []string         `json:"risks,omitzero"`
 	Tasks     []PlanTask       `json:"tasks,omitzero"`
+	Parts     []Part           `json:"parts,omitzero"` // the plan's repositories, when its graph asks for them (CheckParts)
 	Blocked   *gungnir.Blocked `json:"blocked,omitempty"`
 	Notes     []string         `json:"notes,omitzero"`
 }

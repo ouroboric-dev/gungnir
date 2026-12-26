@@ -179,6 +179,7 @@
             "kind": { "const": "tasks" },
             "from": { "$ref": "#/$defs/id" },
             "leaves": { "type": "string", "minLength": 1 },
+            "parts": { "type": "boolean", "description": "true: a plan for more than one repository must have parts; false when unset, and a plan with parts is refused" },
             "back_to": { "$ref": "#/$defs/id" },
             "returns": { "type": "integer", "minimum": 1, "maximum": 5 }
           },
