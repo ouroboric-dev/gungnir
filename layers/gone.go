@@ -1,10 +1,12 @@
 package layers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/ouroboric-dev/gungnir/schema"
 )
@@ -21,11 +23,12 @@ type approval struct {
 // approvedTree is that of a repository, as far as it is known.
 type approvedTree struct {
 	all    []approval
-	unsure bool            // a part of it could not be read, which is an error already
-	loose  map[string]bool // the repositories in it with no commit, so that nobody can say what they listed
-	gaps   []string        // the lists in it that are wrong or lack a commit; one of today may mend them, so they are no error
-	holes  bool            // a list is wrong, so that all may lack some
-	told   map[string]bool // those of loose that a gap names
+	unsure bool                // a part of it could not be read, which is an error already
+	loose  map[string]bool     // the repositories in it with no commit, so that nobody can say what they listed
+	gaps   []string            // the lists in it that are wrong or lack a commit; one of today may mend them, so they are no error
+	holes  bool                // a list is wrong, so that all may lack some
+	told   map[string]bool     // those of loose that a gap names
+	pinned map[string][]string // the commits that the default branch pins, by the key of the repository
 }
 
 // approvals finds the approved tree of the last one of a chain.
@@ -64,7 +67,8 @@ func (c *resolver) approvals(ctx context.Context, line []*node, r *report) appro
 	if late() {
 		return tree
 	}
-	pinned := map[string][]string{} // by the default branch, by the key of the repository
+	pinned := map[string][]string{}
+	tree.pinned = pinned
 	defaultBranch := "the default branch of " + cut(own.level.Name)
 	if len(own.children) > 0 { // one that is no submodule now may be one there
 		// Its hierarchy.yaml holds no commit, so it does not matter here: one that is invalid there could not be mended otherwise.
@@ -271,6 +275,11 @@ func (c *resolver) checkGone(ctx context.Context, line, tree []*node, partly boo
 		}
 		say(false, `%s; when that is right, add the line "- %s" to left:`, what, asChild(a.listed.addr))
 	}
+	for _, l := range own.children {
+		for _, warning := range c.shorter(ctx, l, approved.pinned[l.key], func(k string) bool { return left[k] || told[k] }, now) {
+			say(true, "%s", warning)
+		}
+	}
 	if approved.unsure {
 		return
 	}
@@ -296,4 +305,74 @@ func (c *resolver) checkGone(ctx context.Context, line, tree []*node, partly boo
 			next = append(next, n.children...)
 		}
 	}
+}
+
+// shorter compares the commits of a submodule in the index with those that the default branch pins, for a repository that
+// only the latter list. The index may be the older one, as on a branch that is behind, so it does not say which way a pin
+// moves. The repository may still be below, as when a pin goes back, so it is a warning. known are the repositories that
+// something is said of already, and below those of the tree of now.
+func (c *resolver) shorter(ctx context.Context, l child, usual []string, known func(key string) bool, below map[string]bool) []string {
+	usual = slices.Compact(slices.Sorted(slices.Values(usual))) // it may be at two paths
+	var here []string
+	lists := map[string]bool{}
+	for _, m := range l.modules {
+		for _, commit := range c.pins[m.path] {
+			if !slices.Contains(here, commit) {
+				here = append(here, commit)
+			}
+		}
+	}
+	if len(usual) == 0 || !slices.ContainsFunc(here, func(commit string) bool { return !slices.Contains(usual, commit) }) { // a new one, a gap or no change
+		return nil
+	}
+	for _, commit := range here { // what another pin of it lists is not lost
+		for _, entry := range c.commit(ctx, l, commit).children {
+			lists[entry.key] = true
+		}
+	}
+	var lost few
+	var by []string
+	unread := ""
+	for _, commit := range usual {
+		n := c.commit(ctx, l, commit)
+		if n.err != nil { // of one that is wrong, a gap says that nothing is seen
+			unread = cmp.Or(unread, n.err.Error())
+		}
+		for _, entry := range n.children {
+			if lists[entry.key] || known(entry.key) {
+				continue
+			}
+			lists[entry.key] = true
+			what := cut(c.nameOf(entry))
+			if below[entry.key] {
+				what += " (still below)"
+			}
+			lost.add(what)
+			if !slices.Contains(by, commit) {
+				by = append(by, commit)
+			}
+		}
+	}
+	if ctx.Err() != nil { // which is an error already
+		return nil
+	}
+	var all []string
+	name := cut(c.nameOf(l))
+	for _, commit := range here {
+		if slices.Contains(usual, commit) {
+			continue
+		}
+		n := c.commit(ctx, l, commit)
+		doubt := n.holes.String()
+		if n.err != nil {
+			doubt = n.err.Error()
+		}
+		if doubt == "" && lost.count > 0 {
+			all = append(all, fmt.Sprintf("the pin of %s here is %s; the default branch pins %s, which also lists %s", name, commit, strings.Join(by, " and "), lost))
+		}
+		if doubt = cmp.Or(doubt, unread); doubt != "" {
+			all = append(all, fmt.Sprintf("cannot tell whether the pin of %s here, %s, lists all that the default branch pins at %s: %s", name, commit, strings.Join(usual, " and "), doubt))
+		}
+	}
+	return all
 }

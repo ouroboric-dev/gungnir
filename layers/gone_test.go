@@ -287,16 +287,16 @@ func TestAPinThatCannotBeRead(t *testing.T) {
 	p.change("mid", func(r *member) { r.more = texts{"standards/m.md": "x"} })
 	p.fails[old] = true
 	want := "cannot check " + hub + "mid: it cannot be read (at " + old + ", which top pins)"
-	fails := func(how func(*member)) {
+	fails := func(how func(*member), warnings int) {
 		t.Helper()
 		r, err := p.trial("top", how)
-		if err == nil || err.Error() != want || len(r.Problems) != 0 {
+		if err == nil || err.Error() != want || len(r.Problems) != warnings || warnings == 1 && !r.Problems[0].Warning {
 			t.Errorf("error %v, %q", err, noted(r.Problems))
 		}
 	}
-	fails(func(*member) {})
+	fails(func(*member) {}, 0)
 	move := func(r *member) { r.pins["mid"] = p.head["mid"] }
-	fails(move) // the old one is the one that counts
+	fails(move, 1) // the old one is the one that counts, and the move cannot be compared with it
 	// The way out.
 	p.change("top", none)
 	p.exits(0, "top")
@@ -684,5 +684,192 @@ func TestTheTimeOfTheApprovedTree(t *testing.T) {
 	c.walkLimit = 2 * time.Second
 	if _, err := c.run(t.Context(), o); err == nil || err.Error() != "cannot check the tree below top: the rest, after 2s" {
 		t.Errorf("error %v", err)
+	}
+}
+
+// fewer is the warning for a pin of mid that lists fewer repositories than that of the default branch.
+func fewer(usual, here, names string) string {
+	return topFile + "warning: the pin of mid here is " + here + "; the default branch pins " + usual + ", which also lists " + names
+}
+
+func TestAPinThatMovesToAShorterList(t *testing.T) {
+	// The head of mid lists leaf, so it is still below; the commit to which the pin goes back does not.
+	p := linked3(t)
+	all := p.head["mid"]
+	p.change("mid", none)
+	short := p.head["mid"]
+	p.change("mid", func(r *member) { r.children = []string{"leaf"} })
+	back := func(r *member) { r.pins["mid"] = short }
+	r, err := p.trial("top", back)
+	if got := said(t, r, err); !slices.Equal(got, []string{fewer(all, short, "leaf (still below)")}) {
+		t.Errorf("%q", got)
+	}
+	// Both ways of the pin that lose nothing say nothing.
+	p.change("top", back)
+	p.exits(0, "top")
+	r, err = p.trial("top", func(r *member) { r.pins["mid"] = all })
+	if got := said(t, r, err); slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "the pin of mid") }) {
+		t.Errorf("%q", got)
+	}
+	// left confirms that a repository goes, but while it is below that is a problem of its own.
+	p = linked3(t)
+	all = p.head["mid"]
+	p.change("mid", none)
+	short = p.head["mid"]
+	r, err = p.trial("top", func(r *member) { back(r); leftLeaf(r) })
+	if got := said(t, r, err); len(got) != 0 {
+		t.Errorf("%q", got)
+	}
+	// One that is gone is a problem, and is not told twice.
+	r, err = p.trial("top", back)
+	if got := said(t, r, err); !slices.Equal(got, []string{topFile + "leaf is gone: mid listed it at " + all + ", which top pins, and lists it no longer" + confirm("leaf")}) {
+		t.Errorf("%q", got)
+	}
+}
+
+// On a branch that is behind, the default branch has the newer pin, and nothing moves back.
+func TestAPinOfABranchThatIsBehind(t *testing.T) {
+	p := newPlay(t, true, map[string]*member{"top": {children: []string{"mid"}}, "mid": {parent: "top"}, "leaf": {parent: "mid"}})
+	old := p.head["mid"]
+	p.change("mid", func(r *member) { r.children = []string{"leaf"} })
+	p.change("top", func(r *member) { r.pins["mid"] = p.head["mid"] })
+	r, err := p.trial("top", func(r *member) { r.pins["mid"] = old })
+	if got := said(t, r, err); !slices.Equal(got, []string{fewer(p.head["mid"], old, "leaf (still below)")}) {
+		t.Errorf("%q", got)
+	}
+}
+
+// A child at two paths has two pins. What one of them still lists is not lost.
+func TestAChildWithTwoPins(t *testing.T) {
+	p := linked3(t)
+	all := p.head["mid"]
+	p.change("top", func(r *member) {
+		r.more, r.pins["again"] = texts{gitmodules: submodule("again", "again", "../mid")}, all
+	})
+	p.change("mid", none)
+	short := p.head["mid"]
+	p.change("mid", func(r *member) { r.children = []string{"leaf"} })
+	for name, c := range map[string]struct {
+		mid, again string
+		want       []string
+	}{
+		"one":       {short, all, nil},
+		"the other": {all, short, nil},
+		"both":      {short, short, []string{fewer(all, short, "leaf (still below)")}},
+	} {
+		r, err := p.trial("top", func(r *member) { r.pins["mid"], r.pins["again"] = c.mid, c.again })
+		if got := said(t, r, err); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	p.fails[short] = true
+	r, err := p.trial("top", func(r *member) { r.pins["again"] = short })
+	if err == nil || !slices.ContainsFunc(noted(r.Problems), func(s string) bool {
+		return strings.HasSuffix(s, "that the default branch pins at "+all+": "+hub+"mid: it cannot be read")
+	}) {
+		t.Errorf("error %v, %q", err, noted(r.Problems))
+	}
+	// The pin that is as before is not named.
+	delete(p.fails, short)
+	p.change("top", func(r *member) { r.pins["again"] = short })
+	p.change("mid", func(r *member) { r.children, r.more = nil, texts{"standards/m.md": "x"} })
+	other := p.head["mid"]
+	p.change("mid", func(r *member) { r.children = []string{"leaf"} })
+	r, err = p.trial("top", func(r *member) { r.pins["mid"] = other })
+	if got := said(t, r, err); !slices.Equal(got, []string{fewer(all, other, "leaf (still below)")}) {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAPinThatLosesSeveral(t *testing.T) {
+	children := []string{"a", "b", "c"}
+	p := newPlay(t, true, map[string]*member{"top": {children: []string{"mid", "side"}}, "mid": {parent: "top", children: children}, "side": {parent: "top"},
+		"a": {parent: "mid"}, "b": {parent: "mid"}, "c": {parent: "mid"}})
+	all := p.head["mid"]
+	p.change("mid", func(r *member) { r.children = []string{"b"} })
+	short := p.head["mid"]
+	p.change("mid", func(r *member) { r.children = children })
+	r, err := p.trial("top", func(r *member) { r.pins["mid"] = short })
+	if got := said(t, r, err); !slices.Equal(got, []string{fewer(all, short, "a (still below), c (still below)")}) {
+		t.Errorf("%q", got)
+	}
+	// It counts too that a repository moved to another layer below: the pinned tree has it no longer under this one.
+	p.change("mid", func(r *member) { r.children = []string{"b", "c"} })
+	p.change("side", func(r *member) { r.children = []string{"a"} })
+	p.change("a", func(r *member) { r.parent = "side" })
+	r, err = p.trial("top", func(r *member) { r.pins["mid"] = p.head["mid"] })
+	if got := said(t, r, err); !slices.Contains(got, fewer(all, p.head["mid"], "a (still below)")) {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAPinThatMovesAndCannotBeCompared(t *testing.T) {
+	const cannot = topFile + "warning: cannot tell whether the pin of mid here, "
+	for name, c := range map[string]struct {
+		spoil func(p *play, all, short string)
+		exit  int
+		want  string
+	}{
+		// What cannot be read is an error already, and a list that is wrong a problem. Of an old one that is wrong, the
+		// warning in TestAnApprovedListThatIsWrong says that what left it is not seen.
+		"the new commit cannot be read": {func(p *play, _, short string) { p.fails[short] = true }, 2, hub + "mid: it cannot be read"},
+		"the old one cannot be read":    {func(p *play, all, _ string) { p.fails[all] = true }, 2, hub + "mid: it cannot be read"},
+		"the new list is wrong":         {func(p *play, _, short string) { p.at[short][gitmodules] = "[submodule\n" }, 1, hub + "mid: .gitmodules: "},
+	} {
+		p := linked3(t)
+		all := p.head["mid"]
+		p.change("mid", none)
+		short := p.head["mid"]
+		p.change("mid", func(r *member) { r.children, r.more = []string{"leaf"}, texts{"standards/m.md": "x"} })
+		c.spoil(p, all, short)
+		p.now["top"].pins["mid"] = short
+		r, err := p.check("top")
+		if (err != nil) != (c.exit == 2) || r == nil {
+			t.Fatalf("%s: result %v, error %v", name, r, err)
+		}
+		got := noted(r.Problems)
+		if !slices.ContainsFunc(got, func(s string) bool {
+			return strings.HasPrefix(s, cannot+short+", lists all that the default branch pins at "+all+": "+c.want)
+		}) || slices.ContainsFunc(r.Problems, func(p Problem) bool { return !p.Warning }) != (c.exit == 1) || strings.Contains(strings.Join(got, "\n"), "also lists") {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestAPinThatIsNew(t *testing.T) {
+	p := newPlay(t, true, map[string]*member{"top": {}, "mid": {parent: "top"}})
+	p.change("mid", func(r *member) { r.more = texts{"standards/m.md": "x"} })
+	first := ""
+	for commit := range p.at { // the older one of mid
+		if commit[:20] == p.of("mid") && commit != p.head["mid"] {
+			first = commit
+		}
+	}
+	p.fails[first] = true
+	r, err := p.trial("top", func(r *member) { r.children, r.pins["mid"] = []string{"mid"}, first })
+	if err == nil || len(r.Problems) != 0 {
+		t.Errorf("error %v, %q", err, noted(r.Problems))
+	}
+}
+
+func TestTheTimeOfAPinThatMoves(t *testing.T) {
+	p := linked3(t)
+	old := p.head["mid"]
+	p.change("mid", func(r *member) { r.more = texts{"standards/m.md": "x"} })
+	o := options(p.tree, checkout(t, hub+"top", p.files(p.now["top"])))
+	pin(t, o.Dir, "mid", p.head["mid"])
+	o.Children = true
+	o.Source = readsWith(func(ctx context.Context, a schema.Address, commit string) (Level, error) {
+		if commit == old {
+			<-ctx.Done()
+			return Level{}, ctx.Err()
+		}
+		return p.Read(ctx, a, commit)
+	})
+	c := newResolver(o)
+	c.walkLimit = 2 * time.Second
+	r, err := c.run(t.Context(), o)
+	if err == nil || err.Error() != "cannot check the tree below top: the rest, after 2s" || len(r.Problems) != 0 {
+		t.Errorf("error %v, %q", err, noted(r.Problems))
 	}
 }

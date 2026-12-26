@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ouroboric-dev/gungnir/schema"
@@ -142,8 +143,10 @@ func (p *play) checkOf(name string, r *member) (*Result, error) {
 		o.Parent = new("org/" + r.parent)
 	}
 	if p.submodules {
-		for _, child := range r.children {
-			pin(p.t, o.Dir, child, r.pins[child])
+		for path, commit := range r.pins {
+			if strings.Contains(p.files(r)[gitmodules], "path = "+path+"\n") {
+				pin(p.t, o.Dir, path, commit)
+			}
 		}
 	}
 	return Resolve(p.t.Context(), o)
