@@ -538,9 +538,9 @@ A repository's place in the tree of layers (change layers-resolve-show-check). A
 as its `parent`.
 
 - `.ygg/guardrails/hierarchy.yaml` (`schema.HierarchyFile`, `Hierarchy`, `hierarchy.schema.json`) holds `version: 1`. It MAY
-  hold `parent`, one address; `children`, a list of addresses; `joining`, a list of `repository` and `until`, a day; and
-  `hosts`, a list of host names, each with a port or without, and with no pattern. A repository in `children`, one in
-  `joining` and a name in `hosts` is there once, in whichever spelling. A file with no `parent` is that of the top of a tree. Any other key is refused, with the file and
+  hold `parent`, one address; `children`, a list of addresses; `joining`, a list of `repository` and `until`, a day; `left`,
+  a list of addresses of repositories that are rightly gone from the list of a lower layer; and `hosts`, a list of host names, each with a port or without, and with no pattern. A repository in `children`, one in
+  `joining`, one in `left` and a name in `hosts` is there once, in whichever spelling. A file with no `parent` is that of the top of a tree. Any other key is refused, with the file and
   the key in the message.
 - `LoadHierarchy` reads the file of a working tree. A missing file or folder wraps `fs.ErrNotExist`, so the caller first
   shows that the folder is the top of a repository. A link at `.ygg`, at
@@ -564,7 +564,8 @@ as its `parent`.
   `/` at the end do not count, nor does the case of the host, and on `github.com` that of the path. The path is compared decoded. A port counts.
   On a plain ssh server two addresses may count as the same and be two folders: `git@h:a/b` is below the home folder and
   `ssh://git@h/a/b` is not, and `~` in `ssh://alice@h/~/x` and `ssh://bob@h/~/x` is the home folder of each user.
-- Strict YAML (`DecodeStrictYAML`): the file is refused when it is not UTF-8, does not parse, is larger than 1 MiB, or holds
+- Strict YAML (`DecodeStrictYAML`): the file is refused when it is not UTF-8, does not parse, is larger than 1 MiB, holds
+  a byte order mark (U+FEFF) anywhere but at its very start, since other readers indent the line after it otherwise, or holds
   a second document, a key twice, a key that is no string, a tag of any kind, an anchor, an alias, a merge key `<<`, a
   number that is not finite or more than 10,000 values (each scalar, list and mapping is one; a key is none). The message names the file, and the line where there is one. `DecodeLintConfig` is the same for
   `.pre-commit-config.yaml`, but it resolves aliases. It refuses an alias inside its own anchor, and counts an

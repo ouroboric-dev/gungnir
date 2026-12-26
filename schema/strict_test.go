@@ -44,6 +44,10 @@ var strictRefusals = []struct {
 	{name: "a negative one", text: "a: -.INF\n", at: "line 1"},
 	{name: "bytes that are not UTF-8", text: "a: \"\xff\"\n", at: "UTF-8"},
 	{name: "UTF-16", text: "\xff\xfea\x00:\x00 \x001\x00", at: "UTF-8"},
+	{name: "a byte order mark on a later line", text: "a:\n  b: 1\n\ufeff  c: 2\n", at: "a byte order mark inside the text"},
+	{name: "two byte order marks", text: "\ufeff\ufeffa: 1\n", at: "a byte order mark inside the text"},
+	{name: "a byte order mark in a comment", text: "a: 1 # \ufeff\n", at: "a byte order mark inside the text"},
+	{name: "a byte order mark at the end", text: "a: 1\n\ufeff", at: "a byte order mark inside the text"},
 	{name: "1 MiB and a byte", text: "a: 1\n#" + strings.Repeat("x", 1<<20-5), at: "1 MiB"},
 	{name: "10,001 values", text: "[" + strings.Repeat("1,", 9999) + "1]", at: "10,000 values"}, // the list is a value too
 	{name: "1 MiB of keys", text: manyKeys(1 << 20), at: "10,000 values"},
@@ -96,6 +100,7 @@ func TestStrictYAML(t *testing.T) {
 		`{"\u003c\u003c":{"on":"x"},"a":14,"b":"14","c":[true,null,1.5,"! x","\u003c\u003c","*x","a \u0026 b"]}`)
 	decodes(t, DecodeStrictYAML, "%YAML 1.1\n---\na: 1\n...\n", `{"a":1}`)
 	decodes(t, DecodeStrictYAML, "", `null`)
+	decodes(t, DecodeStrictYAML, "\ufeffa: \"\\uFEFF\"\n", "{\"a\":\"\ufeff\"}")    // at the start, and written as its number
 	decodes(t, DecodeStrictYAML, "a: 1\n#"+strings.Repeat("x", 1<<20-6), `{"a":1}`) // 1 MiB
 
 	// factory.yaml and the other files are read as before.
@@ -111,6 +116,7 @@ func TestLintConfigYAML(t *testing.T) {
 	decodes(t, DecodeLintConfig, "repos:\n  - repo: a\n    hooks: &h [{id: x, args: [--a]}]\n  - repo: b\n    hooks: *h\n",
 		`{"repos":[{"hooks":[{"args":["--a"],"id":"x"}],"repo":"a"},{"hooks":[{"args":["--a"],"id":"x"}],"repo":"b"}]}`)
 	decodes(t, DecodeLintConfig, "a: &k b\n*k : 1\n", `{"a":"b","b":1}`)
+	decodes(t, DecodeLintConfig, "\ufeffa: 1\n", `{"a":1}`)
 
 	list := func(n int) string { return "[" + strings.TrimSuffix(strings.Repeat("1,", n), ",") + "]" }
 	grows := "a: &a " + list(10) + "\n"

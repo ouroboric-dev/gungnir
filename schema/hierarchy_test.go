@@ -99,7 +99,6 @@ func TestHierarchyRefuses(t *testing.T) {
 		{"parent: https://github.com/o/up\n", "version"},
 		{"version: \"1\"\n", "version"},
 		{"version: 1\nparrent: https://github.com/o/up\n", "parrent"},
-		{"version: 1\nleft: [https://github.com/o/a]\n", "left"}, // R27 brings the key, with T027
 		{"version: 1\nparent: \"\"\n", "parent"},
 		{"version: 1\nparent:\n", "parent"},
 		{"version: 1\nparent: 5\n", "parent"},
@@ -189,6 +188,7 @@ func TestAddressRefuses(t *testing.T) {
 		}
 		refusesHierarchy(t, "version: 1\nparent: "+quote(s)+"\n", "parent")
 		refusesHierarchy(t, "version: 1\nchildren: [https://github.com/o/a, "+quote(s)+"]\n", "children", "1")
+		refusesHierarchy(t, "version: 1\nleft: ["+quote(s)+"]\n", "left")
 		refusesHierarchy(t, "version: 1\njoining: [{repository: "+quote(s)+", until: 2027-01-10}]\n", "joining", "0", "repository")
 	}
 	for _, s := range []string{"ssh://git@host:2222/a", "ssh://host/a", "https://a_b-c.example:65535/a/b/c.git", "https://host/a%20b/_git/c", "https://host/a@b"} {
@@ -385,4 +385,25 @@ func TestHostsLoad(t *testing.T) {
 		refusesHierarchy(t, "version: 1\nhosts: [git.example, \""+host+"\"]\n", "hosts", "1")
 	}
 	refusesHierarchy(t, "version: 1\nhosts: [git.example, git.example]\n", "hosts[1]")
+}
+
+func TestLeftLoads(t *testing.T) {
+	const one, two = "https://github.com/o/a.git", "ssh://git@git.example:2222/o/b"
+	h, err := ParseHierarchy(hierarchyName, []byte("version: 1\nleft:\n  - "+one+"\n  - "+two+"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.Left) != 2 || h.Left[0].String() != one || h.Left[1].String() != two || h.Children != nil {
+		t.Errorf("loaded %+v", h)
+	}
+	for _, again := range []string{one, "https://GitHub.com/O/A", "ssh://git@github.com/o/a/"} {
+		refusesHierarchy(t, "version: 1\nleft: ["+one+", "+two+", "+again+"]\n", "left[2]", "the same repository as left[0]")
+	}
+	for _, text := range []string{"left:", "left: " + one, "left: [5]", "left: ['']", "left: [{repository: " + one + "}]"} {
+		refusesHierarchy(t, "version: 1\n"+text+"\n", "left")
+	}
+	// A repository may be named there and among the children: that is for the check to judge, not for the file.
+	if _, err := ParseHierarchy(hierarchyName, []byte("version: 1\nchildren: ["+one+"]\nleft: ["+one+"]\n")); err != nil {
+		t.Error(err)
+	}
 }

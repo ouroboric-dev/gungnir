@@ -27,6 +27,11 @@
         }
       }
     },
+    "left": {
+      "type": "array",
+      "description": "the addresses of the repositories that are rightly gone from the list of a lower layer",
+      "items": { "type": "string", "minLength": 1 }
+    },
     "hosts": {
       "type": "array",
       "description": "the other hosts that a check from above may reach, each a name with a port or without; no pattern",
