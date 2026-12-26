@@ -23,7 +23,7 @@ var aboutKinds = map[string]string{
 	string(KindFanout):  "Runs its scratch agent once for each item of an earlier agent's list, and its review node after it when the body holds one; Odin joins the answers into one contract.",
 	string(KindPublish): "Odin copies the output of a scratch agent, or of a fanout, into a folder of the project and commits it.",
 	string(KindTasks):   "Odin reads the plan, checks that every task is ready and writes features.json.",
-	string(KindInit):    "Odin creates each leaf that the leaves file names and the project lacks, from the template of its realm.",
+	string(KindInit):    "Odin makes the leaves that the leaves file names part of the run. It creates those that the project lacks, from the template of their realm, only when the node says creates.",
 	string(KindGrade):   "Odin stops every sandbox, then grades the product against the hidden suite.",
 	KindReviewer:        "A read-only agent that reviews each attempt of its loop once the checks pass, and reports typed findings.",
 }
@@ -67,6 +67,7 @@ var aboutFields = map[string]string{
 	"layout":            "Where a publish node's files go: docs, the default, or change, the change folder of the proposal the graph made.",
 	"leaves":            "The leaves file of the spec stage: a task may name one of its leaves as its layer, as well as a leaf the project has.",
 	"parts":             "With the value true, a plan that changes more than one repository must say its parts: one for each repository, and what each needs of another.",
+	"creates":           "With the value true, the node creates the repositories that the leaves file names and the project lacks, for a graph that builds new software; without it, Odin refuses such a leaves file.",
 	"over":              "What the body runs for: on a foreach, always tasks, the ready tasks of the plan; on a fanout, the earlier agent node whose output holds the list.",
 	"nodes":             "The body of the node: the nodes a foreach runs for each task, or the scratch agent a fanout runs for each item and, after it, at most one review node.",
 	"assemble":          "The contract that Odin joins the answers of the sessions into; it is the output of the node.",

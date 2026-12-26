@@ -168,7 +168,8 @@
           "properties": {
             "id": { "$ref": "#/$defs/id" },
             "kind": { "const": "init" },
-            "from": { "type": "string", "minLength": 1 }
+            "from": { "type": "string", "minLength": 1 },
+            "creates": { "type": "boolean", "description": "true: the node creates the repositories that the leaves file names and the project lacks, for a graph that builds new software; false when unset, and such a leaves file is refused" }
           }
         },
         {

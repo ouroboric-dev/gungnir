@@ -72,6 +72,7 @@ func TestDeliveryRoundTrip(t *testing.T) {
 		"three repositories":          goodDelivery,
 		"no repository":               "{\n  \"version\": 1,\n  \"run\": \"20261225-100000-abc123\",\n  \"repositories\": []\n}\n",
 		"a pending with no reason":    changed(t, pendingReason, ""),
+		"a delivered with a reason":   changed(t, `"state": "delivered",`, `"state": "delivered",`+"\n"+`      "reason": "your comments are not in it",`),
 		"a single":                    changed(t, `"kind": "umbrella"`, `"kind": "single"`),
 		"a commit id of SHA-256":      changed(t, `"previous": "`+commitC+`"`, `"previous": "`+strings.Repeat("3", 64)+`"`),
 		"an ssh address with a user":  changed(t, "https://host.example/odin.git", "ssh://git@host.example:22/odin.git"),

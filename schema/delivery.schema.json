@@ -33,7 +33,7 @@
           "description": "pending: to be delivered, and not known to be there; kept: it stays in the copy until a push, since the leaf is not checked out",
           "enum": ["pending", "delivered", "kept"]
         },
-        "reason": { "type": "string", "minLength": 1, "description": "why it is kept, or why the last try of a pending one failed" },
+        "reason": { "type": "string", "minLength": 1, "description": "why it is kept, why the last try of a pending one failed, or what the person has to know of a delivered one" },
         "created": { "type": "boolean", "description": "the run made the repository" },
         "branch": { "type": "string", "minLength": 1, "description": "ygg/ and the run" },
         "base": { "$ref": "#/$defs/commit" },

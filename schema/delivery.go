@@ -29,7 +29,7 @@ type DeliveredRepo struct {
 	Path     string `json:"path"`                // from the project; "." is the project, and no leaf
 	Kind     string `json:"kind"`                // umbrella, leaf or single
 	State    string `json:"state"`               // pending, delivered or kept
-	Reason   string `json:"reason,omitempty"`    // why it is kept (required then), or why the last try of a pending one failed
+	Reason   string `json:"reason,omitempty"`    // why it is kept (required then), why the last try of a pending one failed, or what the person has to know of a delivered one
 	Created  bool   `json:"created,omitempty"`   // the run made the repository
 	Branch   string `json:"branch"`              // ygg/<run>, in the operator's repository
 	Base     string `json:"base"`                // the commit it started from; of a created one, its first commit
