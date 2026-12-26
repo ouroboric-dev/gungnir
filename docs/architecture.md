@@ -714,6 +714,8 @@ as its `parent`.
     pinned commit of the child, unless that commit names the layer.
   - In the check of every layer above that one it softens nothing. Each such problem ends in `(joining: <layer> lists <repository> until <day>)`.
   - An invalid `hierarchy.yaml`, a repository that cannot be read and a host that is not open are never softened.
+  - A heading of the layer itself that reads as a rule only since the child has rules with its prefix is a warning while the child joins, and a problem
+    from then on.
   - A listing with a good entry does not make a repository listed twice. What is found under another layer too, where nothing is joining, counts
     as it does there.
 - **What cannot be checked** below is an error beside the result, one line for each repository, and the others are checked. The limits of a walk hold,

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // joining is the part of a hierarchy.yaml with an entry for each address, up to a day.
@@ -69,7 +70,7 @@ func theWindow(t *testing.T, until string) *tree {
 func TestTheWindow(t *testing.T) {
 	five := []string{
 		"leaf:" + up + ": %sits hierarchy.yaml names no parent; mid lists it",
-		"leaf:.pre-commit-config.yaml: %sno .pre-commit-config.yaml, so no check-layers hook",
+		"leaf:.pre-commit-config.yaml: %sno .pre-commit-config.yaml, so no check-layers hook; add it with args: [--parent, org/mid]",
 		"leaf:standards/l.md:1: %sduplicate rule ID MM-01 (also in mid:standards/b.md:1)",
 		"leaf:standards/" + baseline + ": %simages.min_age_days: 1 loosens 7 (top)",
 		"under:standards/hvergelmir/pins.yaml: %sa: drops 1 from mid",
@@ -277,7 +278,7 @@ func TestAJoinedChildIsChecked(t *testing.T) {
 	s.repos[hub+"leaf"] = texts{up: parent(hub+"mid", hub+"under"), "standards/" + baseline: "images: {min_age_days: 1}\n", "standards/hvergelmir/pins.yaml": "a: [1]\n"}
 	s.repos[hub+"under"]["standards/hvergelmir/pins.yaml"] = "a: [1, 2]\n"
 	for _, name := range []string{"mid", "top"} {
-		saysAll(t, resolved(t, s.below(name)), "mid:"+up+": joining: leaf names mid already; take the entry out", "leaf:standards/"+baseline+": images.min_age_days: 1 loosens 7 (top)")
+		saysAll(t, resolved(t, s.below(name)), "mid:"+up+": joining: leaf names mid already; take the entry out, and move the pointer when it is a submodule", "leaf:standards/"+baseline+": images.min_age_days: 1 loosens 7 (top)")
 	}
 }
 
@@ -350,6 +351,153 @@ func TestAWindowThatIsNotTheOnlyWay(t *testing.T) {
 	}
 }
 
+// threeLists is mid with three children that each list under; those named are joining.
+func threeLists(t *testing.T, joins ...string) *tree {
+	s := deepTree(t)
+	s.repos[hub+"mid"][up] = parent(hub+"top", hub+"leaf", hub+"side", hub+"third")
+	for i, name := range joins {
+		joins[i] = hub + name
+	}
+	if len(joins) > 0 {
+		s.repos[hub+"mid"][up] += joining("2026-12-31", joins...)
+	}
+	for _, name := range []string{"leaf", "side", "third"} {
+		above := hub + "mid"
+		if slices.Contains(joins, hub+name) {
+			above = ""
+		}
+		s.repos[hub+name] = texts{up: parent(above, hub+"under")}
+	}
+	s.repos[hub+"under"] = texts{up: parent(hub + "leaf")}
+	return s
+}
+
+func TestWhichListCountsAsTheFirst(t *testing.T) {
+	twice := func(kind, a, b string) string {
+		return b + ":" + up + ": " + kind + "under is listed twice, by " + a + " and by " + b
+	}
+	for _, c := range []struct{ joins, want []string }{
+		{nil, []string{twice("", "leaf", "side"), twice("", "leaf", "third")}},
+		{[]string{"leaf"}, []string{twice("warning: ", "leaf", "side"), twice("", "side", "third")}},
+		{[]string{"leaf", "side"}, []string{twice("warning: ", "leaf", "side"), twice("warning: ", "leaf", "third")}},
+	} {
+		got := noted(resolved(t, threeLists(t, slices.Clone(c.joins)...).below("mid")).Problems)
+		got = slices.DeleteFunc(got, func(text string) bool { return !strings.Contains(text, "listed twice") })
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%q: %q", c.joins, got)
+		}
+	}
+	// A layer that is found in the window first and then outside of it: its list is one of a bound layer then.
+	s := deepTree(t)
+	s.repos[hub+"mid"][up] = parent(hub+"top", hub+"leaf", hub+"side", hub+"third") + joining("2026-12-31", hub+"leaf")
+	s.repos[hub+"leaf"][up] = parent("", hub+"under")
+	s.repos[hub+"side"][up] = parent(hub+"mid", hub+"under")
+	s.repos[hub+"under"] = texts{up: parent(hub+"side", hub+"lowest")}
+	s.repos[hub+"lowest"] = texts{up: parent(hub + "under")}
+	s.repos[hub+"third"] = texts{up: parent(hub+"mid", hub+"lowest")}
+	if got := noted(resolved(t, s.below("mid")).Problems); !slices.Contains(got, "third:"+up+": lowest is listed twice, by under and by third") || strings.Contains(strings.Join(got, ""), "by under and by under") {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestTheDayOfAnEntry(t *testing.T) {
+	// The day is that of UTC, whatever the zone of the clock.
+	east, west := time.FixedZone("", 3*3600), time.FixedZone("", -3*3600)
+	for _, c := range []struct {
+		now         time.Time
+		until, want string
+	}{
+		{time.Date(2026, 12, 26, 1, 0, 0, 0, east), "2026-12-25", ""},
+		{time.Date(2026, 12, 26, 1, 0, 0, 0, east), "2027-01-25", "leaf: 2027-01-25 is more than 30 days ahead"},
+		{time.Date(2026, 12, 24, 23, 0, 0, 0, west), "2026-12-24", "leaf: 2026-12-24 is over"},
+		{time.Date(2026, 12, 24, 23, 0, 0, 0, west), "2027-01-24", ""},
+	} {
+		s := deepTree(t)
+		s.repos[hub+"mid"][up] = parent(hub+"top", hub+"leaf") + joining(c.until, hub+"leaf")
+		o := s.from("mid")
+		o.Now = c.now
+		var want []string
+		if c.want != "" {
+			want = []string{"mid:" + up + ": joining: " + c.want}
+		}
+		saysAll(t, resolved(t, o), want...)
+	}
+}
+
+func TestEntriesOfOneName(t *testing.T) {
+	const other = "https://github.com/two/leaf"
+	s := deepTree(t)
+	s.repos[hub+"leaf"][up] = parent(hub + "mid")
+	s.repos[other] = texts{up: parent(""), lintConfig: hooked("[--parent, org/mid]")}
+	for until, want := range map[string]string{
+		"2026-12-31": "warning: joining: github.com/two/leaf is not bound by mid until it names it; last day 2026-12-31",
+		"2026-12-24": "joining: github.com/two/leaf: 2026-12-24 is over",
+	} {
+		s.repos[hub+"mid"][up] = parent(hub+"top", hub+"leaf", other) + joining(until, other)
+		if got := noted(resolved(t, s.below("mid")).Problems); len(got) != 2 || got[0] != "mid:"+up+": "+want || !strings.HasPrefix(got[1], "github.com/two/leaf:") {
+			t.Errorf("%q", got)
+		}
+	}
+	s.repos[hub+"mid"][up] = parent(hub+"top", hub+"leaf", other) + joining("2026-12-31", other)
+	if got := noted(resolved(t, s.below("top")).Problems); !slices.Equal(got, []string{"github.com/two/leaf:" + up + ": github.com/two/leaf is joining: mid lists it until 2026-12-31, and it does not name mid yet"}) {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAnEntryThatIsDoneInsideAWindow(t *testing.T) {
+	s := theWindow(t, "2026-12-31")
+	s.repos[hub+"leaf"][up] = parent("", hub+"under") + joining("2026-12-30", hub+"under") // which names leaf
+	const done = "joining: under names leaf already; take the entry out, and move the pointer when it is a submodule"
+	for name, want := range map[string]string{"mid": "warning: " + done, "top": done + " (joining: mid lists leaf until 2026-12-31)"} {
+		if got := noted(resolved(t, s.below(name)).Problems); !slices.Contains(got, "leaf:"+up+": "+want) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestAHeadingOfTheLayerInAWindow(t *testing.T) {
+	// It counts as a rule only since the child has rules with its prefix.
+	s := deepTree(t)
+	s.repos[hub+"mid"]["standards/b.md"] = "## qq-07 of the queue\n"
+	const wrong = `rule heading does not parse: "## qq-07 of the queue"`
+	for _, joins := range []bool{true, false} {
+		s.repos[hub+"leaf"] = texts{up: parent(hub + "mid"), "standards/l.md": "## QQ-01 (MUST) x\n"}
+		s.repos[hub+"mid"][up] = parent(hub+"top", hub+"leaf")
+		kind := ""
+		if joins {
+			s.repos[hub+"leaf"][up], kind = parent(""), "warning: "
+			s.repos[hub+"mid"][up] += joining("2026-12-31", hub+"leaf")
+		}
+		got := noted(resolved(t, s.below("mid")).Problems)
+		if !slices.ContainsFunc(got, func(text string) bool { return strings.HasPrefix(text, "mid:standards/b.md:1: "+kind+wrong) }) {
+			t.Errorf("%q", got)
+		}
+	}
+}
+
+func TestLongNamesInAWindow(t *testing.T) {
+	long := func(c string) string { return strings.Repeat(c, 3000) }
+	address := func(c string) string { return hub + long(c) }
+	from := func(until, child string) *tree {
+		return &tree{t: t, repos: map[string]map[string]string{
+			hub + "top":  {up: parent("", address("m"))},
+			address("m"): {up: parent(hub+"top", address("l")) + joining(until, child)},
+			address("l"): {up: parent(""), "standards/x.md": "## x-1 (MUST) x\n"},
+		}}
+	}
+	for _, c := range []struct{ until, child string }{{"2026-12-31", address("l")}, {"2026-12-24", address("l")}, {"2026-12-31", address("x")}} {
+		r := resolved(t, from(c.until, c.child).below("top"))
+		if !strings.Contains(strings.Join(noted(r.Problems), ""), "joining: ") {
+			t.Error("no such problem")
+		}
+		for _, p := range r.Problems {
+			if before, end, joins := strings.Cut(p.Message, "joining"); joins && (len(end) > 1100 || strings.HasPrefix(before, "l") && len(before) > 200) {
+				t.Errorf("%d bytes: %.300s", len(p.Message), p.Message)
+			}
+		}
+	}
+}
+
 func TestThePinInAWindow(t *testing.T) {
 	bound, free := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	s := deepTree(t)
@@ -360,7 +508,7 @@ func TestThePinInAWindow(t *testing.T) {
 	s.at = map[string]map[string]string{free: {up: parent(""), "standards/l.md": "x\n\n## MM-01 (MUST) x\n"}, bound: {up: parent(hub + "mid"), "standards/l.md": "## MM-01 (MUST) x\n"}}
 	head := []string{"mid:" + up + ": warning: joining: leaf is not bound by mid until it names it; last day 2026-12-31",
 		"leaf:" + up + ": warning: its hierarchy.yaml names no parent; mid lists it",
-		"leaf:.pre-commit-config.yaml: warning: no .pre-commit-config.yaml, so no check-layers hook",
+		"leaf:.pre-commit-config.yaml: warning: no .pre-commit-config.yaml, so no check-layers hook; add it with args: [--parent, org/mid]",
 		"leaf:standards/l.md:1: warning: " + rule}
 	o := s.below("mid")
 	pin(t, o.Dir, "l", free)

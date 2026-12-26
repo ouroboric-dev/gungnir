@@ -190,13 +190,15 @@ func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed [
 			until, isJoining := joining[listed.key]
 			if isJoining && n != nil && n.err == nil && linked(by, n) {
 				isJoining = false
-				r.addIn(in, joiningProblem(by, "%s names %s already; take the entry out", name, by.level.Name))
+				r.addIn(in, joiningProblem(by, "%s names %s already; take the entry out, and move the pointer when it is a submodule", name, by.level.Name))
 			}
 			if before, ok := first[listed.key]; isJoining {
 			} else if !ok {
 				first[listed.key] = listing{by, in}
-			} else if before.by != by {
-				say(window{in.soft || before.in.soft, cmp.Or(in.ends, before.in.ends)}, "%s is listed twice, by %s and by %s", name, before.by.level.Name, by.level.Name)
+			} else {
+				if before.by != by {
+					say(window{in.soft || before.in.soft, cmp.Or(in.ends, before.in.ends)}, "%s is listed twice, by %s and by %s", name, before.by.level.Name, by.level.Name)
+				}
 				if before.in.soft && !in.soft { // a third one is no better for it
 					first[listed.key] = listing{by, in}
 				}
@@ -231,7 +233,7 @@ func (c *resolver) checkBelow(ctx context.Context, chain, tree []*node, closed [
 				r.add(p)
 			} else if isJoining { // the layer above did not agree to it, so nothing is softened
 				inner.ends = cmp.Or(in.ends, fmt.Sprintf(" (joining: %s lists %s until %s)", cut(by.level.Name), cut(name), until))
-				link[0].Message = fmt.Sprintf("%s is joining: %s lists it until %s, and it does not name %s yet", name, by.level.Name, until, by.level.Name)
+				link[0].Message = fmt.Sprintf("%s is joining: %s lists it until %s, and it does not name %s yet", cut(name), cut(by.level.Name), until, cut(by.level.Name))
 				r.addIn(in, link...)
 				link = nil
 			}
