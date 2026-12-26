@@ -85,8 +85,11 @@ func (c *resolver) keep(n *node) error {
 	return c.keepLists(n)
 }
 
-// keepLists counts what a repository lists.
+// keepLists counts what a repository lists, and why that may not be all.
 func (c *resolver) keepLists(n *node) error {
+	for _, text := range n.holes.first {
+		c.kept += len(text)
+	}
 	for _, l := range n.children {
 		c.kept += ruleSize + len(l.addr.String())
 		for _, m := range l.modules {

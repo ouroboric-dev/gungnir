@@ -36,7 +36,7 @@ func TestAChildWithNoHook(t *testing.T) {
 		}
 	}
 	// With no name that --parent could have, it goes without.
-	other := &tree{t: t, repos: map[string]map[string]string{"https://git.example/org/mid": {up: parent("https://git.example/org/top"), lintConfig: "no file"}}}
+	other := &tree{t: t, repos: map[string]map[string]string{"https://git.example/org/top": {}, "https://git.example/org/mid": {up: parent("https://git.example/org/top"), lintConfig: "no file"}}}
 	o := options(other, checkout(t, "https://git.example/org/top", texts{up: parent("", "https://git.example/org/mid")}))
 	o.Children = true
 	if got := noted(resolved(t, o).Problems); !slices.Equal(got, []string{"mid:.pre-commit-config.yaml: no .pre-commit-config.yaml, so no check-layers hook; add it with no args"}) {
@@ -170,6 +170,7 @@ func TestTheHookUnderAnotherHost(t *testing.T) {
 		"[--parent=x, --parent=y]": "args hold --parent twice",
 	} {
 		s := &tree{t: t, repos: map[string]map[string]string{
+			"https://git.example/org/top": {},
 			"https://git.example/org/mid": {up: parent("https://git.example/org/top"), lintConfig: hooked(args)},
 		}}
 		o := options(s, checkout(t, "https://git.example/org/top", texts{up: parent("", "https://git.example/org/mid")}))

@@ -253,6 +253,19 @@ func TestThePinsOfACommit(t *testing.T) {
 	if l := readAt(t, a, ""); l.Pins["a"] != id("2") {
 		t.Errorf("at the head: %q", l.Pins)
 	}
+	// With no path that git takes there is nothing to ask for, and not everything. So it is with too many.
+	h.commit(t, "none", map[string]entry{gitmodules: {"", submodule("i", "-i", "../i")}, up: {"", parent("")}, "a": {submoduleMode, id("a")}})
+	if l := readAt(t, h.address(t, "none"), ""); len(l.Pins) != 0 {
+		t.Errorf("pins %q", l.Pins)
+	}
+	var many strings.Builder
+	for n := range mostChildren + 1 {
+		many.WriteString(submodule(fmt.Sprint(n), fmt.Sprint(n), "../a"))
+	}
+	h.commit(t, "many", map[string]entry{gitmodules: {"", many.String()}, up: {"", parent("")}, "7": {submoduleMode, id("a")}})
+	if l := readAt(t, h.address(t, "many"), ""); len(l.Pins) != 0 {
+		t.Errorf("pins %q", l.Pins)
+	}
 	// A list that git cannot read is a problem of the check, and does not stop the read.
 	h.commit(t, "bad", files(texts{gitmodules: "[submodule\n"}))
 	if l := readAt(t, h.address(t, "bad"), ""); l.Pins != nil {

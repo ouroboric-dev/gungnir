@@ -28,6 +28,8 @@ type module struct{ name, path string }
 // mostChildren is how many repositories one layer lists, those below standards/ too.
 const mostChildren = 1000
 
+var errTooMany = errors.New("lists more than 1,000 repositories")
+
 func lists(children []child, a schema.Address) bool {
 	k := key(a)
 	return k != "" && slices.ContainsFunc(children, func(c child) bool { return c.key == k })
@@ -95,7 +97,7 @@ func (c *resolver) children(ctx context.Context, level Level, h *schema.Hierarch
 		return nil, nil, err
 	}
 	if len(submodules)+len(h.Children) > mostChildren {
-		return nil, nil, errors.New("lists more than 1,000 repositories")
+		return nil, nil, errTooMany
 	}
 	holder := map[string]string{} // the submodule at each path
 	for _, name := range sortedKeys(submodules) {

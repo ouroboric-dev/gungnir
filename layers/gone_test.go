@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ouroboric-dev/gungnir/schema"
 )
@@ -15,6 +16,11 @@ const topFile = "top:" + up + ": "
 // linked3 is top > mid > leaf, each a submodule of the one above.
 func linked3(t *testing.T) *play {
 	return newPlay(t, true, map[string]*member{"top": {children: []string{"mid"}}, "mid": {parent: "top", children: []string{"leaf"}}, "leaf": {parent: "mid"}})
+}
+
+// confirm is the end of the message for a repository that is gone.
+func confirm(name string) string {
+	return `; when that is right, add the line "- ` + hub + name + `.git" to left:`
 }
 
 func none(r *member)     { r.children = nil }
@@ -36,7 +42,7 @@ func TestARepositoryIsGone(t *testing.T) {
 	p.change("mid", none)
 	p.exits(0, "mid")
 	r, err := p.check("top")
-	if got, want := said(t, r, err), topFile+"leaf is gone: mid listed it at "+old+", which top pins, and lists it no longer"; !slices.Equal(got, []string{want}) {
+	if got, want := said(t, r, err), topFile+"leaf is gone: mid listed it at "+old+", which top pins, and lists it no longer"+confirm("leaf"); !slices.Equal(got, []string{want}) {
 		t.Errorf("%q\nwant %q", got, want)
 	}
 	if len(slices.Compact(slices.Sorted(slices.Values(p.asked)))) != len(p.asked) {
@@ -146,7 +152,7 @@ func TestEachLayerConfirms(t *testing.T) {
 	p.exits(0, "mid")
 	p.exits(1, "top", "upper")
 	r, err := p.check("top")
-	if got := said(t, r, err); !slices.Equal(got, []string{topFile + "one is gone: mid listed it at " + old + ", which upper pins, and lists it no longer"}) {
+	if got := said(t, r, err); !slices.Equal(got, []string{topFile + "one is gone: mid listed it at " + old + ", which upper pins, and lists it no longer" + confirm("one")}) {
 		t.Errorf("%q", got)
 	}
 	left := func(r *member) { r.left = []string{"one"} }
@@ -161,7 +167,7 @@ func TestALayerIsGone(t *testing.T) {
 	p := deep(t)
 	old := p.head["upper"]
 	p.change("upper", none)
-	want := topFile + "mid is gone: upper listed it at " + old + ", which top pins, and lists it no longer; below it were one, two"
+	want := topFile + "mid is gone: upper listed it at " + old + ", which top pins, and lists it no longer; below it were one, two" + confirm("mid")
 	r, err := p.check("top")
 	if got := said(t, r, err); !slices.Equal(got, []string{want}) {
 		t.Errorf("%q\nwant %q", got, want)
@@ -178,7 +184,7 @@ func TestALayerIsGone(t *testing.T) {
 	p.change("two", func(r *member) { r.parent = "upper" })
 	p.change("upper", func(r *member) { r.children = []string{"one", "two"} })
 	r, err = p.check("top")
-	if got := said(t, r, err); !slices.Equal(got, []string{strings.TrimSuffix(want, "; below it were one, two")}) {
+	if got := said(t, r, err); !slices.Equal(got, []string{strings.Replace(want, "; below it were one, two", "", 1)}) {
 		t.Errorf("%q", got)
 	}
 	// What two layers listed is gone when the one that is still there drops it.
@@ -214,7 +220,7 @@ func TestMovesAreNotGone(t *testing.T) {
 	p.exits(0, "top", "a", "b")
 	p.exits(1, "upper") // which is above a and not above b
 	r, err := p.check("upper")
-	if got := said(t, r, err); len(got) != 1 || !strings.HasSuffix(got[0], "and lists it no longer; below it was y") {
+	if got := said(t, r, err); len(got) != 1 || !strings.HasSuffix(got[0], "and lists it no longer; below it was y"+confirm("x")) {
 		t.Errorf("%q", got)
 	}
 	p.change("upper", func(r *member) { r.left = []string{"x"} })
@@ -265,8 +271,8 @@ func TestALayerWithNoPin(t *testing.T) {
 	if got := said(t, r, err); !slices.Equal(got, []string{topFile + "warning: " + loose}) {
 		t.Errorf("%q", got)
 	}
-	if slices.Contains(p.asked, hub+"top") {
-		t.Errorf("asked for %q", p.asked) // there is no pin to look for
+	if !slices.Contains(p.asked, hub+"top") { // the default branch may have a pin where the working tree has none
+		t.Errorf("asked for %q", p.asked)
 	}
 	p.change("mid", none)
 	r, err = p.check("top")
@@ -339,7 +345,7 @@ func TestTheLimitsOfPinnedCommits(t *testing.T) {
 	o := Options{Now: noon("2026-12-25"), Children: true, Dir: checkout(t, hub+"top", texts{up: parent(""), gitmodules: submodule("a", "a", "../a")})}
 	id := func(n int) string { return fmt.Sprintf("%040x", n) }
 	pin(t, o.Dir, "a", id(1))
-	long := false
+	long, last := false, 1<<30
 	source := commits(func(name, commit string) Level {
 		own := parent(hub + "top")
 		if commit == "" && name == "a" { // which lists nothing now
@@ -349,6 +355,9 @@ func TestTheLimitsOfPinnedCommits(t *testing.T) {
 		fmt.Sscanf(commit, "%x", &n)
 		if long {
 			own = parent(hub+"top", flock(strings.Repeat("x", 200), 900)...)
+		}
+		if n == last { // it lists nothing
+			return Level{Files: Files{up: []byte(own)}, At: commit}
 		}
 		return Level{Files: Files{up: []byte(own), gitmodules: []byte(submodule("a", "a", "../a"))}, At: commit, Pins: map[string]string{"a": id(n + 1)}}
 	})
@@ -363,12 +372,30 @@ func TestTheLimitsOfPinnedCommits(t *testing.T) {
 		}
 		return err.Error()
 	}
+	last = 1000
+	if r, err := Resolve(t.Context(), o); err != nil || len(withoutPins(r.Problems)) != 0 {
+		t.Errorf("1,000 commits: error %v", err)
+	}
+	last = 1001
 	if got := run(func(*resolver) {}); got != "cannot check the tree below top: the rest, after 1,000 pinned commits" {
 		t.Errorf("error %.300q", got)
 	}
-	long = true
+	long, last = true, 1<<30
 	if got := run(func(c *resolver) { c.mostKept = 1 << 20 }); !strings.HasPrefix(got, "cannot check "+hub+"a: the data of the tree is larger than 1 MiB (at ") {
 		t.Errorf("error %.300q", got)
+	}
+}
+
+func TestWhyAListIsNotWholeIsCounted(t *testing.T) {
+	c := newResolver(Options{})
+	c.mostKept = 1000
+	n := &node{}
+	n.holes.add(strings.Repeat("x", 600))
+	if err := c.keepLists(n); err != nil {
+		t.Error(err)
+	}
+	if err := c.keepLists(n); err == nil {
+		t.Error("no limit")
 	}
 }
 
@@ -443,5 +470,219 @@ func TestALayerWithAPinAndWithout(t *testing.T) {
 	r, err = p.check("top")
 	if got := said(t, r, err); !slices.Equal(got, []string{loose}) {
 		t.Errorf("%q", got)
+	}
+}
+
+// notWhole asks for one warning alone, which says that a list is not all known.
+func notWhole(t *testing.T, r *Result, err error, what, why string) {
+	t.Helper()
+	got := said(t, r, err)
+	if len(got) != 1 || !strings.HasPrefix(got[0], topFile+"warning: not all that "+what+" is known (") || !strings.Contains(got[0], why) ||
+		!strings.HasSuffix(got[0], "); a repository that left its list is not reported") {
+		t.Errorf("%q, want %q", got, what)
+	}
+}
+
+func TestAnApprovedListThatIsWrong(t *testing.T) {
+	const refused = "file:///x"
+	var tooMany strings.Builder
+	for n := range mostChildren + 1 {
+		tooMany.WriteString(submodule(fmt.Sprint(n), fmt.Sprint(n), "../a"))
+	}
+	mend := func(r *member) { r.more, r.children = nil, []string{"mid"} }
+	// The default branch lists mid in a way that the check cannot read, and the pull request mends it. It has to pass.
+	for text, why := range map[string]string{"[submodule\n": ".gitmodules: does not parse", submodule("mid", "mid", refused): `submodule "mid": `,
+		"a link": ".gitmodules: is a symbolic link", tooMany.String(): "lists more than 1,000 repositories"} {
+		p := linked3(t)
+		p.change("top", func(r *member) { r.more, r.children = texts{gitmodules: text}, nil })
+		p.change("mid", none)
+		r, err := p.trial("top", mend)
+		notWhole(t, r, err, "the default branch of top lists", why)
+		// Nor is it said that an entry can go, or that a repository is new.
+		p = linked3(t)
+		p.change("top", func(r *member) { r.more, r.children = texts{gitmodules: text}, nil })
+		r, err = p.trial("top", func(r *member) { mend(r); r.left = []string{"x"} })
+		notWhole(t, r, err, "the default branch of top lists", why)
+	}
+	// The same at a commit that it pins.
+	for text, why := range map[string]string{"[submodule\n": ".gitmodules: does not parse", submodule("leaf", "leaf", refused): `submodule "leaf": `} {
+		p := linked3(t)
+		p.change("mid", func(r *member) { r.more, r.children = texts{gitmodules: text}, nil })
+		old := p.head["mid"]
+		p.change("top", func(r *member) { r.pins["mid"] = old })
+		p.change("mid", func(r *member) { r.more = nil })
+		p.change("leaf", func(r *member) { r.parent = "" })
+		r, err := p.trial("top", func(r *member) { r.pins["mid"] = p.head["mid"] })
+		notWhole(t, r, err, "mid lists at "+old+", which top pins,", why)
+		// Also when the check of the pins has read it.
+		r, err = p.check("top")
+		if got := said(t, r, err); !strings.Contains(strings.Join(got, ""), "warning: not all that mid lists at "+old) {
+			t.Errorf("%q", got)
+		}
+	}
+	// Its hierarchy.yaml names no commit, so nothing is lost with it.
+	p := linked3(t)
+	p.change("top", func(*member) {})
+	p.repos[hub+"top"][up] = "a link"
+	r, err := p.check("top")
+	if got := said(t, r, err); len(got) != 0 {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestASubmoduleThatBecomesAnEntry(t *testing.T) {
+	// The default branch still pins it, so what left its list is seen.
+	p := linked3(t)
+	p.change("mid", none)
+	r, err := p.trial("top", func(r *member) { r.children, r.loose = nil, []string{hub + "mid"} })
+	if got := said(t, r, err); len(got) != 1 || !strings.HasPrefix(got[0], topFile+"leaf is gone: mid listed it at ") {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestASubmoduleWithNoCommit(t *testing.T) {
+	const end = "; a repository that left its list is not reported"
+	p := linked3(t)
+	p.pinned[p.head["top"]] = map[string]string{}
+	p.change("mid", none)
+	r, err := p.check("top")
+	if got := said(t, r, err); !slices.Equal(got, []string{topFile + "warning: the default branch of top lists mid with no commit" + end}) {
+		t.Errorf("%q", got)
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(p.asked), func(a string) bool { return a != hub+"mid" })); n != 1 { // no commit is not the head
+		t.Errorf("asked for %q", p.asked)
+	}
+	// Once, when it has children too.
+	p = linked3(t)
+	p.pinned[p.head["top"]] = map[string]string{}
+	r, err = p.check("top")
+	if got := said(t, r, err); !slices.Equal(got, []string{topFile + "warning: the default branch of top lists mid with no commit" + end}) {
+		t.Errorf("%q", got)
+	}
+	// Further down.
+	p = deep(t)
+	old := p.head["upper"]
+	p.pinned[old] = map[string]string{}
+	p.change("mid", none)
+	r, err = p.check("top")
+	if got := said(t, r, err); !slices.Equal(got, []string{topFile + "warning: upper lists mid with no commit at " + old + ", which top pins" + end}) {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAListWithNoCommitThatDoesNotMatter(t *testing.T) {
+	check := func(want []string, r *Result, err error) {
+		t.Helper()
+		var got []string
+		for _, text := range said(t, r, err) {
+			if strings.Contains(text, " with no commit") {
+				got = append(got, strings.TrimPrefix(text, topFile+"warning: "))
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	// One that the checked repository takes off its own list.
+	p := newPlay(t, true, map[string]*member{"top": {children: []string{"mid", "old"}}, "mid": {parent: "top"}, "old": {parent: "top"}})
+	p.pinned[p.head["top"]] = map[string]string{"mid": p.head["mid"]}
+	r, err := p.trial("top", func(r *member) { r.children = []string{"mid"} })
+	check(nil, r, err)
+	// One above.
+	p = linked3(t)
+	p.change("mid", func(r *member) { r.more = texts{gitmodules: submodule("top", "top", "../top")} })
+	p.change("top", func(r *member) { r.pins["mid"] = p.head["mid"] })
+	p.change("mid", func(r *member) { r.more = nil })
+	r, err = p.check("top")
+	check(nil, r, err)
+	// One that two layers list: it is named once, and not at all when one of them pins it.
+	p = newPlay(t, true, map[string]*member{"top": {children: []string{"a", "b"}}, "a": {parent: "top", children: []string{"x"}}, "b": {parent: "top", children: []string{"x"}}, "x": {parent: "a"}})
+	p.pinned[p.head["b"]] = map[string]string{}
+	r, err = p.check("top")
+	check(nil, r, err)
+	p.pinned[p.head["a"]] = map[string]string{}
+	r, err = p.check("top")
+	check([]string{"a lists x with no commit at " + p.head["a"] + ", which top pins; a repository that left its list is not reported"}, r, err)
+}
+
+func TestWhatIsReadOfTheApprovedTree(t *testing.T) {
+	// A commit that is the head is not read again.
+	p := linked3(t)
+	p.exits(0, "top")
+	if slices.ContainsFunc(p.asked, func(a string) bool { return strings.Contains(a, "@") }) {
+		t.Errorf("asked for %q", p.asked)
+	}
+	// Nor is one that two layers pin.
+	p = newPlay(t, true, map[string]*member{"top": {children: []string{"a", "b"}}, "a": {parent: "top", children: []string{"x"}}, "b": {parent: "top", children: []string{"x"}}, "x": {parent: "a"}})
+	old := p.head["x"]
+	p.change("x", func(r *member) { r.more = texts{"standards/m.md": "x"} })
+	if _, err := p.check("top"); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, a := range p.asked {
+		if a == hub+"x@"+old {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("asked for %q", p.asked)
+	}
+	// While a list of now is not whole, nobody knows what is gone.
+	p = linked3(t)
+	p.change("mid", func(r *member) { r.children, r.more = nil, texts{gitmodules: submodule("leaf", "leaf", "file:///x")} })
+	r, err := p.check("top")
+	if err == nil || !strings.HasPrefix(err.Error(), "cannot tell whether leaf is gone: ") || strings.Contains(strings.Join(noted(r.Problems), ""), "is gone") {
+		t.Errorf("error %v, %q", err, noted(r.Problems))
+	}
+}
+
+func TestPinsThatLookAlike(t *testing.T) {
+	// a and b stand at one commit, as a fork and its origin may, and each lists another. The two pin each other for ever.
+	one, two := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	o := Options{Now: noon("2026-12-25"), Children: true, Dir: checkout(t, hub+"top", texts{up: parent(""), gitmodules: submodule("a", "a", "../a") + submodule("b", "b", "../b")})}
+	pin(t, o.Dir, "a", one)
+	pin(t, o.Dir, "b", one)
+	o.Source = commits(func(name, commit string) Level {
+		if name == "top" {
+			return Level{Files: Files{up: []byte(parent("")), gitmodules: []byte(submodule("a", "a", "../a") + submodule("b", "b", "../b"))}, Pins: map[string]string{"a": one, "b": one}}
+		}
+		if commit == "" || name[0] == 'x' {
+			return Level{Files: Files{up: []byte(parent(hub + "top"))}, At: two}
+		}
+		other := map[string]string{"a": "b", "b": "a"}[name]
+		return Level{Files: Files{up: []byte(parent(hub + "top")), gitmodules: []byte(submodule(other, other, "../"+other) + submodule("x", "x", "../x"+name))},
+			At: commit, Pins: map[string]string{other: one, "x": two}}
+	})
+	r, err := Resolve(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"xa is gone: a listed it at ", "xb is gone: b listed it at "} {
+		if !strings.Contains(strings.Join(noted(r.Problems), ""), topFile+want) {
+			t.Errorf("no %q in %q", want, noted(r.Problems))
+		}
+	}
+}
+
+func TestTheTimeOfTheApprovedTree(t *testing.T) {
+	p := linked3(t)
+	o := options(p.tree, checkout(t, hub+"top", p.files(p.now["top"])))
+	pin(t, o.Dir, "mid", p.head["mid"])
+	o.Children = true
+	o.Source = answers(func(ctx context.Context, a schema.Address) (Level, error) {
+		if a.Name() == "top" { // its default branch is read last
+			select {
+			case <-ctx.Done():
+			case <-time.After(20 * time.Second):
+			}
+			return Level{}, fmt.Errorf("%s: too late", a)
+		}
+		return p.Read(ctx, a, "")
+	})
+	c := newResolver(o)
+	c.walkLimit = 2 * time.Second
+	if _, err := c.run(t.Context(), o); err == nil || err.Error() != "cannot check the tree below top: the rest, after 2s" {
+		t.Errorf("error %v", err)
 	}
 }

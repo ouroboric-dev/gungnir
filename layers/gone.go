@@ -2,6 +2,7 @@ package layers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -17,17 +18,41 @@ type approval struct {
 	listed child
 }
 
-// approvals finds the approved tree of the last one of a chain. unsure says that a part of it could not be read. loose
-// are the repositories in it with no commit, so that nobody can say what they listed.
-func (c *resolver) approvals(ctx context.Context, line []*node, r *report) (all []approval, loose map[string]bool, unsure bool) {
+// approvedTree is that of a repository, as far as it is known.
+type approvedTree struct {
+	all    []approval
+	unsure bool            // a part of it could not be read, which is an error already
+	loose  map[string]bool // the repositories in it with no commit, so that nobody can say what they listed
+	gaps   []string        // the lists in it that are wrong or lack a commit; one of today may mend them, so they are no error
+	holes  bool            // a list is wrong, so that all may lack some
+	told   map[string]bool // those of loose that a gap names
+}
+
+// approvals finds the approved tree of the last one of a chain.
+func (c *resolver) approvals(ctx context.Context, line []*node, r *report) approvedTree {
 	own := line[len(line)-1]
+	tree := approvedTree{loose: map[string]bool{}, told: map[string]bool{}}
+	loose := tree.loose
+	// A list that the check cannot read in full, and a submodule with no commit, are named: what left one is not seen.
+	wrong := func(n *node, whose string) {
+		if n.holes.count > 0 {
+			tree.holes = true
+			tree.gaps = append(tree.gaps, fmt.Sprintf("not all that %s is known (%s)", whose, n.holes))
+		}
+	}
+	type gap struct{ key, what string }
+	var lacking []gap
+	lacks := func(l child, commits []string, whose, at string) {
+		if len(l.modules) > 0 && len(commits) == 0 {
+			lacking = append(lacking, gap{l.key, fmt.Sprintf("%s lists %s with no commit%s", whose, cut(c.nameOf(l)), at)})
+		}
+	}
 	above := map[string]bool{}
 	for _, n := range line {
 		above[key(n.level.Addr)] = true
 	}
-	loose = map[string]bool{}
 	fail := func(what string) {
-		unsure = true
+		tree.unsure = true
 		r.cannot(what)
 	}
 	late := func() bool { // a read may have ended early too
@@ -37,27 +62,35 @@ func (c *resolver) approvals(ctx context.Context, line []*node, r *report) (all 
 		return ctx.Err() != nil
 	}
 	if late() {
-		return nil, loose, unsure
+		return tree
 	}
 	pinned := map[string][]string{} // by the default branch, by the key of the repository
-	if slices.ContainsFunc(own.children, func(l child) bool { return len(l.modules) > 0 }) {
-		// Its hierarchy.yaml does not matter here: one that is invalid there could not be mended otherwise.
+	defaultBranch := "the default branch of " + cut(own.level.Name)
+	if len(own.children) > 0 { // one that is no submodule now may be one there
+		// Its hierarchy.yaml holds no commit, so it does not matter here: one that is invalid there could not be mended otherwise.
 		level, err := c.source.Read(ctx, own.level.Addr, "")
 		if err == nil {
-			level.Addr = own.level.Addr
-			var children []child
-			if children, _, err = c.children(ctx, level, &schema.Hierarchy{}); err == nil {
-				for _, l := range children {
+			level.Name, level.Addr = own.level.Name, own.level.Addr
+			level.Odd = slices.DeleteFunc(slices.Clone(level.Odd), func(o Odd) bool { return sameName(o.Path) != gitmodules })
+			n := &node{level: level}
+			if n.children, n.bad, err = c.children(ctx, level, &schema.Hierarchy{}); err == nil {
+				for _, l := range n.children {
 					pinned[l.key] = pinsOf(l, level.Pins)
+					lacks(l, pinned[l.key], defaultBranch, "")
 				}
+				n.findHoles()
+			} else if errors.Is(err, errTooMany) { // a pull request that mends it has to pass
+				n.holes.add(err.Error())
+				err = nil
 			}
+			wrong(n, defaultBranch+" lists")
 		}
 		if late() {
-			return nil, loose, unsure
+			return tree
 		}
 		if err != nil {
 			fail("cannot check what the default branch pins: " + cutAt(err.Error(), 1000))
-			return nil, loose, unsure
+			return tree
 		}
 	}
 	type step struct {
@@ -71,7 +104,7 @@ func (c *resolver) approvals(ctx context.Context, line []*node, r *report) (all 
 		if above[listed.key] {
 			return
 		}
-		all = append(all, a)
+		tree.all = append(tree.all, a)
 		if _, ok := loose[listed.key]; !ok || len(commits) > 0 {
 			loose[listed.key] = len(commits) == 0
 		}
@@ -84,7 +117,7 @@ func (c *resolver) approvals(ctx context.Context, line []*node, r *report) (all 
 	}
 	for _, l := range own.children {
 		add(approval{listed: l}, pinned[l.key], own.level.Name)
-		if len(l.modules) > 0 { // a new one has no commit there yet
+		if _, there := pinned[l.key]; len(l.modules) > 0 && !there { // a new one has no commit there yet
 			loose[l.key] = false
 		}
 	}
@@ -106,11 +139,21 @@ func (c *resolver) approvals(ctx context.Context, line []*node, r *report) (all 
 			fail("cannot check " + cutAt(n.err.Error(), 1000) + pinnedAt(s.commit, s.pinner))
 			continue
 		}
+		name, at := c.nameOf(s.listed), fmt.Sprintf(" at %s, which %s pins", s.commit, cut(s.pinner))
+		wrong(n, cut(name)+" lists"+at+",")
 		for _, l := range n.children {
-			add(approval{s.listed, s.commit, s.pinner, l}, pinsOf(l, n.level.Pins), c.nameOf(s.listed))
+			commits := pinsOf(l, n.level.Pins)
+			lacks(l, commits, cut(name), at)
+			add(approval{s.listed, s.commit, s.pinner, l}, commits, name)
 		}
 	}
-	return all, loose, unsure
+	for _, g := range lacking {
+		if loose[g.key] && !tree.told[g.key] { // no other list has a commit of it
+			tree.told[g.key] = true
+			tree.gaps = append(tree.gaps, g.what)
+		}
+	}
+	return tree
 }
 
 // commit reads the lists of a repository at a commit, or gives those that were read before.
@@ -126,7 +169,7 @@ func (c *resolver) commit(ctx context.Context, listed child, commit string) *nod
 
 // remember keeps the lists of a repository at a commit.
 func (c *resolver) remember(n *node, commit string) *node {
-	n = &node{level: Level{Addr: n.level.Addr, Pins: n.level.Pins}, children: n.children, err: n.err}
+	n = &node{level: Level{Addr: n.level.Addr, Pins: n.level.Pins}, children: n.children, holes: n.holes, err: n.err}
 	if n.err == nil {
 		n.err = c.keepLists(n)
 	}
@@ -163,7 +206,7 @@ func (c *resolver) checkGone(ctx context.Context, line, tree []*node, partly boo
 	ctx, cancel := context.WithDeadline(ctx, c.walkEnd)
 	defer cancel()
 	own := line[len(line)-1]
-	approved, loose, unsure := c.approvals(ctx, line, r)
+	approved := c.approvals(ctx, line, r)
 	now := map[string]bool{}
 	for _, n := range append([]*node{own}, tree...) {
 		partly = partly || n.err != nil || n.holes.count > 0
@@ -174,8 +217,11 @@ func (c *resolver) checkGone(ctx context.Context, line, tree []*node, partly boo
 	say := func(warning bool, format string, args ...any) {
 		r.add(Problem{Level: own.level.Name, Where: schema.HierarchyFile, Message: cutAt(fmt.Sprintf(format, args...), 10_000), Warning: warning})
 	}
+	for _, gap := range approved.gaps {
+		say(true, "%s; a repository that left its list is not reported", gap)
+	}
 	left, known, lists := map[string]bool{}, map[string]bool{}, map[string][]child{}
-	for _, a := range approved {
+	for _, a := range approved.all {
 		known[a.listed.key] = true
 		lists[a.by.key] = append(lists[a.by.key], a.listed)
 	}
@@ -184,13 +230,13 @@ func (c *resolver) checkGone(ctx context.Context, line, tree []*node, partly boo
 		left[k] = true
 		if name := c.nameOf(child{name: a.Name(), key: k}); now[k] {
 			say(false, "left: %s is still below %s", name, own.level.Name)
-		} else if !known[k] && !unsure {
+		} else if !known[k] && !approved.unsure && !approved.holes {
 			say(true, "left: %s is in no list that the default branch of %s pins; the entry can go", name, own.level.Name)
 		}
 	}
 	gone := func(k string) bool { return k != "" && !now[k] }
 	told := map[string]bool{}
-	for _, a := range approved {
+	for _, a := range approved.all {
 		if told[a.listed.key] || gone(a.by.key) || !gone(a.listed.key) || left[a.listed.key] { // what is below one that is gone goes with it
 			continue
 		}
@@ -214,9 +260,9 @@ func (c *resolver) checkGone(ctx context.Context, line, tree []*node, partly boo
 		case below.count > 1:
 			what += "; below it were " + below.String()
 		}
-		say(false, "%s", what)
+		say(false, `%s; when that is right, add the line "- %s" to left:`, what, asChild(a.listed.addr))
 	}
-	if unsure {
+	if approved.unsure {
 		return
 	}
 	seen := map[string]bool{}
@@ -226,14 +272,16 @@ func (c *resolver) checkGone(ctx context.Context, line, tree []*node, partly boo
 			continue
 		}
 		seen[l.key] = true
-		if !known[l.key] {
+		if !known[l.key] && !approved.holes {
 			say(true, "%s is below %s, and in no list that the default branch of %s pins yet", cut(c.nameOf(l)), own.level.Name, own.level.Name)
 		}
 		n := c.known[l.key]
 		if n == nil || n.err != nil || len(n.children) == 0 {
 			continue
 		}
-		if loose[l.key] {
+		if approved.told[l.key] { // it is named already
+			continue
+		} else if approved.loose[l.key] {
 			say(true, "%s has no pinned commit; a repository that leaves its list is not reported", cut(n.level.Name))
 		} else {
 			next = append(next, n.children...)
