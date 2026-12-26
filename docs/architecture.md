@@ -689,6 +689,34 @@ repository that holds `<dir>`, by default the current folder.
   gives these to the function `run` behind it. Another program does the same with `Resolve`, `GitSource`, the source that reads with git, and `Print`,
   which writes these lines after a first word of its own.
 
+### The hook
+
+`.pre-commit-hooks.yaml` gives the command to `pre-commit` as the hook `check-layers`. A repository names this one in its
+`.pre-commit-config.yaml`, with `rev:` at a release tag, and its own layer:
+
+```yaml
+- repo: https://github.com/ouroboric-dev/gungnir
+  rev: v0.1.0
+  hooks:
+    - id: check-layers
+      args: [--parent, my-org/my-layer]
+```
+
+- The keys that decide whether it runs, and that its lines are seen, stand in the hook file. `stages`, `always_run` and `pass_filenames` hold
+  whatever the top of the repository's config says of `default_stages`, `files` and `exclude`. `verbose` shows the warnings of a check that passed.
+  It needs `pre-commit` 3.2.0, the first that knows the stage `pre-commit`; an older one stops with an error about
+  `stages`.
+- `pre-commit` builds the command once for each `rev:`, with the `go` of the machine, which may fetch the Go that `go.mod` asks for. Without one it
+  downloads Go itself.
+- **What it does not see.** `SKIP=check-layers`, a workflow that runs another stage, and one that does not run `pre-commit` pass it by, and so
+  does `ci: skip` of the lint config on pre-commit.ci. The check reads no workflow; a person who approves a change of one does.
+- **A merge commit** that `git merge` makes on a machine does not run it. The run in CI finds what is wrong then.
+- **`--children` reads the default branch** of the checked repository. While that is over a limit of the reader, such as 1,000 files, 10 MiB or a file
+  over 1 MiB, the check ends with exit code 2, also for the pull request that mends it. Take `--children` out of the `args` in that pull request, and
+  put it back in the next one.
+- **A repository that is not on its host yet** cannot pass `--children` in the layer that lists it, nor in the repository
+  itself. Make it there first, then list it.
+
 ### The chain
 
 `Resolve` reads the chain of a repository and makes every check of it.

@@ -1,0 +1,10 @@
+# What each key is for: docs/architecture.md, "The hook".
+- id: check-layers
+  name: Check the layers above this repository
+  entry: layers check
+  language: golang
+  stages: [pre-commit]
+  pass_filenames: false
+  always_run: true
+  verbose: true
+  minimum_pre_commit_version: 3.2.0

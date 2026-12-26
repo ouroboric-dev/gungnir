@@ -3,8 +3,11 @@ package gungnir
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // The architecture page names the contract of the grader, routing and dependency work: every event it added,
@@ -229,7 +232,7 @@ func TestTheArchitecturePageNamesTheLayers(t *testing.T) {
 	}
 	for name, wants := range map[string][]string{
 		"Layers": {"`layers check [--children] [--parent <owner>/<repository>] [--repo <owner>/<repository>] [<dir>]`", "`layers: <repository>:<file>: <message>`", "`warning:`",
-			"`layers: ok (<n> warnings); chain: top > mid > leaf`", "`Resolve`", "`Print`", "`GitSource`", "exit code"},
+			"`layers: ok (<n> warnings); chain: top > mid > leaf`", "`.pre-commit-hooks.yaml`", "`rev:`", "`SKIP=check-layers`", "`Resolve`", "`Print`", "`GitSource`", "exit code"},
 		"Depends on": {"`git`", "`sh`", "`cmd/layers`"},
 	} {
 		for _, want := range wants {
@@ -237,5 +240,25 @@ func TestTheArchitecturePageNamesTheLayers(t *testing.T) {
 				t.Errorf("docs/architecture.md, %s, does not mention %q", name, want)
 			}
 		}
+	}
+}
+
+// Each key of the hook file is there for a reason that the architecture page gives, and a repository may not change one in
+// its own config: with another value the hook could pass and check nothing.
+func TestTheHookFile(t *testing.T) {
+	b, err := os.ReadFile(".pre-commit-hooks.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hooks []map[string]any
+	if err := yaml.Unmarshal(b, &hooks); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{{
+		"id": "check-layers", "name": "Check the layers above this repository", "entry": "layers check", "language": "golang",
+		"stages": []any{"pre-commit"}, "pass_filenames": false, "always_run": true, "verbose": true, "minimum_pre_commit_version": "3.2.0",
+	}}
+	if !reflect.DeepEqual(hooks, want) { // no language_version either: pre-commit would download a Go beside that of the machine
+		t.Errorf("got %v, want %v", hooks, want)
 	}
 }
