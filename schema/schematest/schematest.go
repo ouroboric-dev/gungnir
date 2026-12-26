@@ -31,6 +31,9 @@ func (Adapters) RunsLocal(name string) bool { return name == "opencode" || name 
 // SandboxOnly is false for scripted only.
 func (Adapters) SandboxOnly(name string) bool { return name != "scripted" }
 
+// optionsName is absolute: the schema library reads a relative name as a URL from the current folder, whose name may not be one.
+const optionsName = "https://github.com/ouroboric-dev/gungnir/schema/schematest/scripted-options.schema.json"
+
 // scriptedOptions is the options schema of the scripted adapter: a script, and nothing else.
 var scriptedOptions = func() *jsonschema.Schema {
 	doc, err := jsonschema.UnmarshalJSON(strings.NewReader(`{"type": "object", "properties": {"script": {"type": "string", "minLength": 1}}, "required": ["script"], "additionalProperties": false}`))
@@ -38,10 +41,10 @@ var scriptedOptions = func() *jsonschema.Schema {
 		panic(err)
 	}
 	c := jsonschema.NewCompiler()
-	if err := c.AddResource("scripted-options.json", doc); err != nil {
+	if err := c.AddResource(optionsName, doc); err != nil {
 		panic(err)
 	}
-	return c.MustCompile("scripted-options.json")
+	return c.MustCompile(optionsName)
 }()
 
 // CheckOptions holds a scripted role's options to its schema; the other adapters take none.

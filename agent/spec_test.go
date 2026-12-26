@@ -106,10 +106,10 @@ func TestRegistryChecksOptionsAgainstTheSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := jsonschema.NewCompiler()
-	if err := c.AddResource("o.json", doc); err != nil {
+	if err := c.AddResource("https://example.com/o.json", doc); err != nil {
 		t.Fatal(err)
 	}
-	r := Registry{{Name: "scripted", Options: c.MustCompile("o.json")}, {Name: "opencode"}}
+	r := Registry{{Name: "scripted", Options: c.MustCompile("https://example.com/o.json")}, {Name: "opencode"}}
 	for name, tc := range map[string]struct {
 		role schema.Role
 		want string // "" means no error
