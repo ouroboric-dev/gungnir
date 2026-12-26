@@ -6,3 +6,5 @@ guarded:
     why: what a sandbox may do
   - path: schema/**
     why: every contract and file format
+  - path: .pre-commit-hooks.yaml
+    why: how the hook check-layers runs, in every repository that names it
