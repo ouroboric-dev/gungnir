@@ -18,6 +18,7 @@ type node struct {
 	children  []child
 	bad       []Problem // of its .gitmodules
 	holes     few       // why children may lack some
+	hook      hook      // with Children, of the checked repository and those below it
 	err       error     // it could not be read, and the rest is empty
 }
 
@@ -53,8 +54,8 @@ func (c *resolver) node(ctx context.Context, listed child) *node {
 // ruleSize is about what a rule or a finding takes besides its title or message.
 const ruleSize = 200
 
-// keep leaves of a repository what a check of it, or of one below it, needs: the data, and the rules in the place of the
-// text that holds them. One may be found again under another layer, so it does not end with its own check.
+// keep leaves of a repository what a check of it, or of one below it, needs: the data, and the rules and the hook in the
+// place of the text that holds them. One may be found again under another layer, so it does not end with its own check.
 func (c *resolver) keep(n *node) error {
 	rules, findings := parseRules(n.level)
 	for i := range rules { // a part of the text would keep all of it
@@ -71,6 +72,10 @@ func (c *resolver) keep(n *node) error {
 		c.kept += ruleSize + len(f.Message)
 	}
 	n.level.parsed = &parsed{rules, findings}
+	n.hook = readHook(n.level)
+	for _, text := range append(slices.Clone(n.hook.wrong), n.hook.parents...) {
+		c.kept += len(text)
+	}
 	files := Files{}
 	for _, path := range n.level.Files.inStandards(yamlExtension) {
 		files[path] = n.level.Files[path]

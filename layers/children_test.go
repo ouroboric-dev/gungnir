@@ -67,7 +67,7 @@ func TestTheTreeBelow(t *testing.T) {
 	s.repos[hub+"side"][up] = parent(hub+"mid", "https://github.com/two/leaf")
 	s.repos["https://github.com/two/leaf"] = texts{up: parent("")}
 	r = resolved(t, s.below("top"))
-	expect(t, r.Problems, "github.com/two/leaf:"+up+": its hierarchy.yaml names no parent; side lists it")
+	expect(t, r.Problems, "github.com/two/leaf:"+up+": its hierarchy.yaml names no parent; side lists it", "github.com/two/leaf:.pre-commit-config.yaml: no ")
 	if names(r.Below) != "mid > github.com/org/leaf > under > lowest > side > github.com/two/leaf" {
 		t.Errorf("below %s", names(r.Below))
 	}
@@ -88,13 +88,18 @@ func TestALostLink(t *testing.T) {
 		// The rest goes on, with the chain by which it was found.
 		s.repos[hub+"under"]["standards/a.md"] = "## MM-01 (MUST) x\n"
 		r := resolved(t, s.below("top"))
-		expect(t, r.Problems, "leaf:"+up+": "+want, "leaf:standards/a.md:1: duplicate rule ID OU-AA-01 (also in top:", "under:standards/a.md:1: duplicate rule ID MM-01 (also in mid:")
+		hook := []string{"leaf:.pre-commit-config.yaml: "}
+		if strings.Contains(want, "names "+hub) { // its hook agrees with that
+			hook = nil
+		}
+		expect(t, r.Problems, slices.Concat([]string{"leaf:" + up + ": " + want}, hook, []string{"leaf:standards/a.md:1: duplicate rule ID OU-AA-01 (also in top:", "under:standards/a.md:1: duplicate rule ID MM-01 (also in mid:"})...)
 		if len(r.Below) != 5 {
 			t.Errorf("below %s", names(r.Below))
 		}
 	}
 	s := deepTree(t)
 	s.repos[hub+"leaf"][up] = parent("ssh://git@github.com:22/org/mid.git", hub+"under")
+	s.repos[hub+"leaf"][lintConfig] = hooked("[--parent, org/mid]")
 	expect(t, resolved(t, s.below("top")).Problems)
 }
 
@@ -279,7 +284,7 @@ func TestAMiddleLayerThatLeft(t *testing.T) {
 	if names(r.Chain) != "mid > leaf" {
 		t.Errorf("chain %s", names(r.Chain))
 	}
-	expect(t, resolved(t, s.below("top")).Problems, "mid:"+up+": its hierarchy.yaml names no parent; top lists it")
+	expect(t, resolved(t, s.below("top")).Problems, "mid:"+up+": its hierarchy.yaml names no parent; top lists it", "mid:.pre-commit-config.yaml: no ")
 }
 
 func TestAChildThatCannotBeRead(t *testing.T) {
@@ -426,8 +431,8 @@ func TestACancelledWalk(t *testing.T) {
 	h := serve(t)
 	home, config := os.Getenv("HOME"), os.Getenv("GIT_CONFIG_GLOBAL")
 	a := func(name string) string { return h.address(t, name).String() }
-	h.commit(t, "one", files(texts{up: parent(a("top"))}))
-	h.commit(t, "two", files(texts{up: parent(a("top"))}))
+	h.commit(t, "one", files(texts{up: parent(a("top")), lintConfig: hooked("[]")}))
+	h.commit(t, "two", files(texts{up: parent(a("top")), lintConfig: hooked("[]")}))
 	dir := checkout(t, a("top"), texts{up: parent("", a("one"), a("two"))})
 	t.Setenv("HOME", home)
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
@@ -540,7 +545,7 @@ func TestTheLimitsOfTheTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, r.Problems)
-	if c.kept != 3*(200+len("x")) || len(r.Below) != 3 || r.Below[0].Files != nil || len(c.known[key(r.Below[0].Addr)].level.Files) != 0 || len(c.known[key(r.Below[0].Addr)].level.parsed.rules) != 1 {
+	if c.kept != 3*(200+len("x")+len("org/top")) || len(r.Below) != 3 || r.Below[0].Files != nil || len(c.known[key(r.Below[0].Addr)].level.Files) != 0 || len(c.known[key(r.Below[0].Addr)].level.parsed.rules) != 1 {
 		t.Errorf("kept %d bytes, below %s", c.kept, names(r.Below))
 	}
 	// Too long.
@@ -626,7 +631,7 @@ func TestTheEdgeOfEachLimit(t *testing.T) {
 			return Level{Files: Files{up: []byte(parent(above, below...))}}, nil
 		})
 		want := map[int]string{98: "<nil>", 99: start + "a chain of more than 100 repositories"}[last]
-		if r := check(want, "z:"+up+": its hierarchy.yaml names no parent; top lists it"); len(r.Below) != 100 {
+		if r := check(want, "z:"+up+": its hierarchy.yaml names no parent; top lists it", "z:.pre-commit-config.yaml: no "); len(r.Below) != 100 {
 			t.Errorf("%d are below", len(r.Below))
 		}
 	}
@@ -818,7 +823,7 @@ func TestLongNamesFromBelow(t *testing.T) {
 	s.repos[hub+"leaf"][up] = parent(hub+long, "https://evil.example/"+long)
 	s.repos[hub+"side"][up] = parent(hub+"mid", hub+long)
 	r, err := Resolve(t.Context(), s.below("top"))
-	if r == nil || err == nil || len(r.Problems) != 2 {
+	if r == nil || err == nil || len(r.Problems) != 3 {
 		t.Fatalf("result %+v, error %v", r, err)
 	}
 	for _, text := range append(noted(r.Problems), err.Error()) {
