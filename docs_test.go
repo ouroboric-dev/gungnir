@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -260,5 +261,16 @@ func TestTheHookFile(t *testing.T) {
 	}}
 	if !reflect.DeepEqual(hooks, want) { // no language_version either: pre-commit would download a Go beside that of the machine
 		t.Errorf("got %v, want %v", hooks, want)
+	}
+	// A change of it can turn the check off in every repository that names it, so a run stops for a person there.
+	if b, err = os.ReadFile("guardrails.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	var rails struct{ Guarded []struct{ Path string } }
+	if err := yaml.Unmarshal(b, &rails); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(rails.Guarded, func(g struct{ Path string }) bool { return g.Path == ".pre-commit-hooks.yaml" }) {
+		t.Error("guardrails.yaml does not guard .pre-commit-hooks.yaml")
 	}
 }
