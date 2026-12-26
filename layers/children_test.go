@@ -47,7 +47,7 @@ func TestTheTreeBelow(t *testing.T) {
 	if names(r.Chain) != "top" || names(r.Below) != "mid > leaf > under > lowest > side" {
 		t.Errorf("chain %s, below %s", names(r.Chain), names(r.Below))
 	}
-	if len(s.asked) != 5 {
+	if len(s.asked) != 6 { // the five and the default branch of top
 		t.Errorf("asked for %q", s.asked)
 	}
 	r = resolved(t, s.below("mid"))
@@ -385,7 +385,7 @@ func TestFoundTwice(t *testing.T) {
 	r := resolved(t, s.below("top"))
 	// It is read once, and checked under each layer that lists it, with what is below it.
 	expect(t, r.Problems, "side:"+up+": leaf is listed twice, by mid and by side", "leaf"+under, "under:standards/s.md:1: duplicate rule ID SS-01 (also in side:")
-	if names(r.Below) != "mid > leaf > under > lowest > side" || len(s.asked) != 5 {
+	if names(r.Below) != "mid > leaf > under > lowest > side" || len(s.asked) != 6 {
 		t.Errorf("below %s, asked for %q", names(r.Below), s.asked)
 	}
 
@@ -410,7 +410,7 @@ func TestFoundTwice(t *testing.T) {
 		for _, from := range []string{"top", "mid"} {
 			expect(t, resolved(t, s.below(from)).Problems, want)
 		}
-		if len(s.asked) != 5 {
+		if len(s.asked) != 6 {
 			t.Errorf("asked for %q", s.asked)
 		}
 	}
@@ -433,6 +433,7 @@ func TestACancelledWalk(t *testing.T) {
 	a := func(name string) string { return h.address(t, name).String() }
 	h.commit(t, "one", files(texts{up: parent(a("top")), lintConfig: hooked("[]")}))
 	h.commit(t, "two", files(texts{up: parent(a("top")), lintConfig: hooked("[]")}))
+	h.commit(t, "top", files(texts{up: parent("", a("one"), a("two"))}))
 	dir := checkout(t, a("top"), texts{up: parent("", a("one"), a("two"))})
 	t.Setenv("HOME", home)
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
@@ -823,6 +824,9 @@ func TestLongNamesFromBelow(t *testing.T) {
 	s.repos[hub+"leaf"][up] = parent(hub+long, "https://evil.example/"+long)
 	s.repos[hub+"side"][up] = parent(hub+"mid", hub+long)
 	r, err := Resolve(t.Context(), s.below("top"))
+	if r != nil {
+		r.Problems = withoutPins(r.Problems)
+	}
 	if r == nil || err == nil || len(r.Problems) != 3 {
 		t.Fatalf("result %+v, error %v", r, err)
 	}
@@ -836,7 +840,7 @@ func TestLongNamesFromBelow(t *testing.T) {
 	s.repos[hub+"leaf"][up] = parent(hub+"mid", hub+long)
 	s.repos[hub+"side"][up] = parent(hub+"mid", hub+long)
 	r, _ = Resolve(t.Context(), s.below("top"))
-	if got := noted(r.Problems); len(got) != 1 || len(got[0]) > 1200 || !strings.HasPrefix(got[0], "side:") {
+	if got := noted(withoutPins(r.Problems)); len(got) != 1 || len(got[0]) > 1200 || !strings.HasPrefix(got[0], "side:") {
 		t.Errorf("%d problems", len(got))
 	}
 }

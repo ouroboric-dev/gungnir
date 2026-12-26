@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -162,7 +163,43 @@ func (s *gitSource) read(ctx context.Context, dir string, a schema.Address, comm
 	for _, path := range paths {
 		level.Files[path] = objects[blobs[path]]
 	}
-	return level, nil
+	level.Pins, err = f.pins(ctx, level)
+	return level, err
+}
+
+// pins finds the commits of the submodules in the folders of the commit, which came with the first fetch. What is wrong
+// with a .gitmodules is for resolver.children to say.
+func (f *layerFetch) pins(ctx context.Context, level Level) (map[string]string, error) {
+	submodules, err := f.submodules(ctx, level.Files[gitmodules])
+	if e := (*gitError)(nil); errors.As(err, &e) && strings.HasPrefix(e.line, "bad config") || len(submodules) > mostChildren {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, values := range submodules {
+		if len(values["path"]) == 1 && values["path"][0] != "" {
+			at := path.Clean(values["path"][0])
+			if !leadsUp(values["path"][0]) && !path.IsAbs(at) && !strings.HasPrefix(at, "-") {
+				paths = append(paths, at)
+			}
+		}
+	}
+	if len(paths) == 0 { // with none, git lists everything
+		return nil, nil
+	}
+	out, err := f.local(ctx, "", append([]string{"ls-tree", "-z", level.At, "--"}, paths...)...)
+	if err != nil {
+		return nil, err
+	}
+	pins := map[string]string{}
+	for entry := range strings.SplitSeq(string(out), "\x00") {
+		about, at, _ := strings.Cut(entry, "\t")
+		if fields := strings.Fields(about); len(fields) == 3 && fields[0] == "160000" {
+			pins[at] = fields[2]
+		}
+	}
+	return pins, nil
 }
 
 // list takes the names of a commit: those at its top, and every one where the check reads. It returns the object of each

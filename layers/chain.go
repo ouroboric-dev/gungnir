@@ -63,7 +63,7 @@ func Resolve(ctx context.Context, o Options) (*Result, error) {
 }
 
 func newResolver(o Options) *resolver {
-	c := &resolver{git: newGitSource(), source: o.Source, walkLimit: 10 * time.Minute, mostKept: 64 << 20, known: map[string]*node{}, asked: map[string]answer{}}
+	c := &resolver{git: newGitSource(), source: o.Source, walkLimit: 10 * time.Minute, mostKept: 64 << 20, known: map[string]*node{}, commits: map[string]*node{}, asked: map[string]answer{}}
 	if c.source == nil {
 		c.source = c.git
 	}
@@ -85,6 +85,8 @@ type resolver struct {
 	git    *gitSource       // for the repository that is checked, and to read a .gitmodules
 	source Source           // of the layers
 	known  map[string]*node // what was read, by the key of its address
+
+	commits map[string]*node // the lists of a repository at a commit that is pinned, by <key>@<commit>
 
 	walkLimit time.Duration // of all the walks of one check together
 	walkEnd   time.Time     // is set by the first one
@@ -181,13 +183,14 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	}
 	var tree []*node
 	var closed []closedChild
+	partly := false
 	all := &report{said: map[Problem]int{}, doubted: map[string]bool{}}
 	if o.Children {
 		if err := c.readPins(ctx, top, line[checked]); err != nil {
 			return nil, nil, err
 		}
 		line[checked].hook = readHook(line[checked].level)
-		tree, closed = c.readBelow(ctx, line, all)
+		tree, closed, partly = c.readBelow(ctx, line, all)
 	}
 
 	name := line[checked].level.Name
@@ -220,6 +223,7 @@ func (c *resolver) resolve(ctx context.Context, o Options) (r *Result, unsure, e
 	r = &Result{Chain: levelsOf(line), Rules: found.rules, Data: found.data}
 	if o.Children {
 		r.Below = shown(c.checkBelow(ctx, line, tree, closed, now, all))
+		c.checkGone(ctx, line, tree, partly, all)
 	}
 	r.Problems = all.problems()
 	return r, all.err(), nil

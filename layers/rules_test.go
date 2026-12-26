@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -22,6 +23,7 @@ func level(name string, files map[string]string) Level {
 // expect asks for exactly as many problems as there are texts, each text in one of its own, in order.
 func expect(t *testing.T, problems []Problem, texts ...string) {
 	t.Helper()
+	problems = withoutPins(slices.Clone(problems))
 	bad := len(problems) != len(texts)
 	for i := 0; !bad && i < len(texts); i++ {
 		bad = !strings.Contains(problems[i].String(), texts[i]) || problems[i].Warning
