@@ -68,6 +68,14 @@ const (
 	EventRetroWritten   EventName = "retro_written"   // the retrospective agent's output was read and stored in the record
 )
 
+// The parts of a plan that changes several repositories (change changes-across-repositories). Repository says which part.
+// They tell the history: the run's own state, and not the ledger, says whether a part is merged.
+const (
+	EventPartDelivered EventName = "part_delivered" // the part's last task is over and its branch is in the operator's repository; Commit is the landed one
+	EventPartMerged    EventName = "part_merged"    // a merge of the part was found, or a person named it (Login); Commit is the merged one
+	EventPartLive      EventName = "part_live"      // a person said that what the plan names is live (Login)
+)
+
 // FindingOrigin says what raised a finding, so a metric can tell a reviewer's veto from a failed check.
 type FindingOrigin string
 
@@ -87,7 +95,8 @@ func Events() []EventName {
 		EventRealmLoaded, EventDocsPublished, EventTasksReady, EventNodeReturned, EventTaskStarted, EventTaskDone,
 		EventTaskBlocked, EventTaskRetried, EventConformanceChecked, EventGradeStarted, EventGradeFinished, EventGradeRefused,
 		EventRoutingIndexBuilt, EventPointerContractChecked, EventDepsChecked, EventDepsBump, EventDisputeIgnored,
-		EventOutputRefused, EventOutputRepaired, EventJudged, EventRetroWritten}
+		EventOutputRefused, EventOutputRepaired, EventJudged, EventRetroWritten,
+		EventPartDelivered, EventPartMerged, EventPartLive}
 }
 
 // Event is one ledger line. Fields follow OpenTelemetry's GenAI attribute names (gen_ai.*) where
@@ -131,6 +140,11 @@ type Event struct {
 	Realm           string `json:"ygg.realm.name,omitempty"`    // realm_loaded, repo_created: the realm leaf
 	RealmVersion    string `json:"ygg.realm.version,omitempty"` // and the version it was loaded at
 	Task            string `json:"ygg.task.id,omitempty"`       // the task a node works for, on every line of its shape
+
+	// The lines of a part, and gate_approved at part-done. Login has a field of its own, and is not in Note, since no
+	// report, record or published document may hold it.
+	Repository string `json:"ygg.part.repository,omitempty"` // the part's repository, by its path in the project
+	Login      string `json:"ygg.person.login,omitempty"`    // the login name of the person who answered
 
 	FindingOrigin   FindingOrigin `json:"ygg.finding.origin,omitempty"`   // finding_* and dispute_ignored: a check or a reviewer
 	FindingAttempts int           `json:"ygg.finding.attempts,omitempty"` // finding_closed: the loop attempts the finding took to close

@@ -571,11 +571,11 @@ func (c *graphCheck) stage(n *Node, before []Node) error {
 		}
 		return stageAlone(file, n, true)
 	case KindGate:
-		if n.DeviationFrom == "" {
-			break
-		}
 		if err := stageAlone(file, n, true); err != nil {
 			return err
+		}
+		if n.DeviationFrom == "" {
+			break
 		}
 		if !slices.ContainsFunc(before, func(m Node) bool {
 			return m.ID == n.DeviationFrom && m.Kind == KindAgent && m.Scratch && m.Reviews != ""
@@ -590,8 +590,9 @@ func (c *graphCheck) stage(n *Node, before []Node) error {
 
 // stageAlone holds the checks of stage that need no other node: a scratch agent's repo, read_only and reviews; a
 // fanout's assemble, render and, when body is true, its body (checkFanoutBody), with its defaults; a publish
-// node's to; a gate's deviation_from on the spec gate only; the paths of tasks and init. A graph part runs it on
-// each inline node, with body false when a fanout's body holds a use, which only the resolver can check.
+// node's to; a gate that is Odin's own (part-done), and its deviation_from on the spec gate only; the paths of
+// tasks and init. A graph part runs it on each inline node, with body false when a fanout's body holds a use, which
+// only the resolver can check.
 func stageAlone(file string, n *Node, body bool) error {
 	switch n.Kind {
 	case KindAgent:
@@ -631,6 +632,9 @@ func stageAlone(file string, n *Node, body bool) error {
 			return fmt.Errorf("%s: node %s: to %q must be a folder of the project (not the project itself, .git or .factory)", file, n.ID, n.To)
 		}
 	case KindGate:
+		if n.Gate == gungnir.GatePartDone {
+			return fmt.Errorf("%s: node %s: Odin stops at %s by itself, between the parts of a plan, so no graph places it", file, n.ID, n.Gate)
+		}
 		if n.DeviationFrom != "" && n.Gate != gungnir.GateSpec {
 			return fmt.Errorf("%s: node %s: deviation_from belongs to the spec gate, not %s", file, n.ID, n.Gate)
 		}

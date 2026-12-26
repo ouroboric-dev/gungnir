@@ -309,6 +309,54 @@ func TestOnlyALoopAndItsReviewersReadTheAPIContract(t *testing.T) {
 	}
 }
 
+// A loop and its reviewers may read the files that a need of their part names, at the merged commit (change
+// changes-across-repositories, R13); no other node does.
+func TestMergedFilesIsAnInput(t *testing.T) {
+	loop := func(impl, rev string) string {
+		return "  - { id: implement, kind: loop, repo: repos/web, role: implementer, prompt: i.md, checks: [vet], input: [" + impl +
+			"], output: ygg.implement/v1, reviewers: [{ id: r, role: reviewer, prompt: r.md, input: [" + rev + "], output: ygg.review/v1 }] }\n"
+	}
+	for name, nodes := range map[string]string{"the implementer": loop("merged_files", "change"), "a reviewer": loop("change", "merged_files"),
+		"both": loop("merged_files", "merged_files")} {
+		if _, err := ParseGraph("graph.yaml", typed(nodes)); err != nil {
+			t.Errorf("%s: ParseGraph() = %v", name, err)
+		}
+	}
+	other := "  - { id: x, kind: agent, role: planner, prompt: x.md, scratch: true, input: [merged_files], output: ygg.spec/v1 }\n"
+	if _, err := ParseGraph("graph.yaml", typed(other)); err == nil || !strings.Contains(err.Error(), "node x: input merged_files is a source only for a loop and its reviewers") {
+		t.Errorf("an agent reading merged_files: ParseGraph() = %v", err)
+	}
+	if !slices.Contains(BuiltinSources(), SourceMergedFiles) || SourceMergedFiles != "merged_files" {
+		t.Errorf("BuiltinSources() = %v", BuiltinSources())
+	}
+	if got := PromptInputs("Read your input `merged_files`.", nil); !slices.Equal(got, []string{"merged_files"}) {
+		t.Errorf("PromptInputs() = %v, want [merged_files]", got)
+	}
+}
+
+// part-done is Odin's own stop between the parts of a plan (change changes-across-repositories), so no graph places it.
+func TestNoGraphPlacesPartDone(t *testing.T) {
+	nodes := func(gate string) string {
+		return "  - { id: plan, kind: agent, role: planner, prompt: p.md, scratch: true, input: [rejection], output: ygg.plan/v1 }\n" +
+			"  - { id: g, kind: gate, gate: " + gate + " }\n"
+	}
+	parse := map[string]func(gate string) error{
+		"a graph": func(gate string) error { _, err := ParseGraph("graph.yaml", typed(nodes(gate))); return err },
+		"a graph part": func(gate string) error {
+			_, err := ParseGraphPart("graph.yaml", []byte("name: typed\nversion: 1.0.0\nschema: 3\nserves: [helheim-go]\nnodes:\n"+nodes(gate)))
+			return err
+		},
+	}
+	for name, f := range parse {
+		if err := f("plan"); err != nil {
+			t.Errorf("%s with the gate plan: %v", name, err)
+		}
+		if err := f("part-done"); err == nil || !strings.Contains(err.Error(), "node g: ") || !strings.Contains(err.Error(), "part-done") {
+			t.Errorf("%s with the gate part-done: %v, want it refused", name, err)
+		}
+	}
+}
+
 func TestCheckTypesRefusesANameBothReadAndUnbound(t *testing.T) {
 	g := &Graph{Nodes: []Node{
 		{ID: "design", Kind: KindAgent, Role: "planner", Prompt: "p.md", Input: []string{SourceBrief}, Output: string(ContractDesign)},

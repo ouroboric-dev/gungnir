@@ -60,9 +60,57 @@
       "items": {
         "$ref": "#/$defs/answer"
       }
+    },
+    "parts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/part"
+      }
     }
   },
   "$defs": {
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "state"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "todo",
+            "waiting",
+            "building",
+            "delivered",
+            "merged"
+          ]
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "merge_first": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "description": "A part of the plan, the tasks of one repository, and how far it is. lines are the gate's, for a part that waits; merge_first names the parts it was built on (checked in code)."
+    },
     "time": {
       "type": "object",
       "additionalProperties": false,

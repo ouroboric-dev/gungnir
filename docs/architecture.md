@@ -369,12 +369,12 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Every agent node, every loop (its implementer) and every reviewer of a graph declares `output`, one contract of
   `Contracts()`, and may declare `input`: node ids (that node's output) or the built-in sources (`brief`,
   `decisions`, `task`, `change`, `open_findings`, `check_results`, `rejection`, `refusal`, `record`, `date`,
-  `design_input`, `earlier_ui`, `screens`, `realm_rules`, `api_contract`, `scenarios`, `scenario_steps`, `resources`;
+  `design_input`, `earlier_ui`, `screens`, `realm_rules`, `api_contract`, `merged_files`, `scenarios`, `scenario_steps`, `resources`;
   `BuiltinSources()`). `resources` is the files an operator gives a run; every agent node, every loop (its implementer) and every reviewer may declare it, wherever it stands: at the top of the graph, inside a foreach body, before or after the grade, scratch or not. `inputs:` folders are gone. `ParseGraph` calls `Graph.CheckTypes`, which refuses a graph whose
   joins do not type-check and names the node and the field: an input with no source before it, a `reviews:` node
   or a `publish` source with no output, a `tasks` node whose `from` is not the plan (`ygg.plan/v1`), a gate's
   `deviation_from` that is not a conformance (`ygg.conformance/v1`), a node id equal to a built-in source, a loop whose output is not `ygg.implement/v1` or a reviewer's not
-  `ygg.review/v1`, `task` outside a foreach body, `change`, `open_findings`, `check_results`, `screens`, `api_contract` or `scenarios` for a node that is not a loop or its reviewer, `record`
+  `ygg.review/v1`, `task` outside a foreach body, `change`, `open_findings`, `check_results`, `screens`, `api_contract`, `scenarios` or `merged_files` for a node that is not a loop or its reviewer, `record`
   before the grade, `realm_rules` for a session that is not a scratch agent, `scenario_steps` for a session that is not
   an agent whose output is `ygg.scenarios/v1`, and a node a gate re-runs without `rejection` in its input or a `back_to` target without
   `refusal` (`rejection` is a person's gate rejection; `refusal` the factory's: readiness, merge, pointer or the
@@ -499,6 +499,15 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   from Odin, after it ended. `CheckParts` passes a plan with no parts, and does not judge a blocked one. A `tasks` node MAY have
   `parts: true` (`Node.Parts`), which no parameter sets; every other kind refuses the key. Whether a plan has the parts
   that its graph asks for, what meets a need, and the order of the parts are Odin's.
+- A run of several parts (change changes-across-repositories, cross-repo-T003). The hard approval point `part-done` stops
+  a run before a part that waits, in every mode; no config overrides it, and a graph that places it is refused. The source `merged_files` stands for the files
+  that a part's needs name, at the merged commit; like `api_contract`, only a loop and its reviewers declare it, and
+  Odin puts them in the session's input folder. The ledger has the events `part_delivered`, `part_merged` and
+  `part_live`, with `ygg.part.repository`, and `ygg.person.login`, the login name of the person who answered, which no
+  report, record or published document may hold. The schema wants the repository on each of the three, and takes the login
+  name only on `gate_approved`, `part_merged` and `part_live`. `ygg.run-view/v1` MAY have `parts` (`RunViewPart`), in the plan's order:
+  `repository`, `state` (`todo`, `waiting`, `building`, `delivered` or `merged`), the `lines` of the gate for a part that
+  waits, and `merge_first`, the parts to be merged before it. `RunView.Check` refuses parts that do not hold together, and a part that waits in a run that is not stopped.
 - A scratch agent MAY declare `when: ui-realm` (`WhenUIRealm`): it runs only when the spec among its inputs names a
   leaf of a UI realm. `CheckTypes` refuses one with no `ygg.spec/v1` input.
 - The source `earlier_ui` stands for the screens and product components of the project's earlier UI designs (change

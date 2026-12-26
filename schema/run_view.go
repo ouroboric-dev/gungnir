@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ouroboric-dev/gungnir"
@@ -20,6 +21,7 @@ type RunView struct {
 	Sessions   []RunViewSession  `json:"sessions"`
 	Waiting    *RunViewWaiting   `json:"waiting,omitempty"`
 	Answers    []RunViewAnswer   `json:"answers,omitempty"` // what an approve or reject answered through the graph editor printed; absent when none was
+	Parts      []RunViewPart     `json:"parts,omitempty"`   // the parts of the plan in their order; absent when the run has none
 	Unplaced   []RunViewUnplaced `json:"unplaced"`
 	Ledger     RunViewLedger     `json:"ledger"`
 }
@@ -204,6 +206,56 @@ type RunViewAnswer struct {
 	Text  string     `json:"text,omitempty"`
 }
 
+// PartState says how far a part of the plan is (change changes-across-repositories, R14).
+type PartState string
+
+const (
+	PartTodo      PartState = "todo"
+	PartWaiting   PartState = "waiting" // the run stands at part-done before this part
+	PartBuilding  PartState = "building"
+	PartDelivered PartState = "delivered"
+	PartMerged    PartState = "merged"
+)
+
+// RunViewPart is a part of the plan. Lines are the lines of the gate for a part that waits, whole, so that a command
+// in one can be copied. MergeFirst names the parts on whose landed commit this one was built: their pull requests are
+// to be merged before its own.
+type RunViewPart struct {
+	Repository string    `json:"repository"`
+	State      PartState `json:"state"`
+	Lines      []string  `json:"lines,omitempty"`
+	MergeFirst []string  `json:"merge_first,omitempty"`
+}
+
+// checkParts refuses a repository that comes twice, a part that waits with no line, lines on a part that does not, and
+// a merge_first that names the part itself or no part.
+func checkParts(parts []RunViewPart) error {
+	seen := map[string]bool{}
+	for _, p := range parts {
+		if seen[p.Repository] {
+			return fmt.Errorf("the part %q comes twice", p.Repository)
+		}
+		seen[p.Repository] = true
+		if p.State == PartWaiting && len(p.Lines) == 0 {
+			return fmt.Errorf("the part %q waits and has no line that says for what", p.Repository)
+		}
+		if p.State != PartWaiting && len(p.Lines) > 0 {
+			return fmt.Errorf("the part %q has lines of the gate and is %s, not waiting", p.Repository, p.State)
+		}
+	}
+	for _, p := range parts {
+		for _, first := range p.MergeFirst {
+			if first == p.Repository {
+				return fmt.Errorf("the part %q is to be merged after itself", p.Repository)
+			}
+			if !seen[first] {
+				return fmt.Errorf("the part %q is to be merged after %q, which is no part", p.Repository, first)
+			}
+		}
+	}
+	return nil
+}
+
 // RunViewUnplaced is a name of the ledger that the graph places nowhere, with its first lines.
 type RunViewUnplaced struct {
 	Name  string        `json:"name"`
@@ -226,8 +278,12 @@ type RunViewLedger struct {
 }
 
 // Check applies the rules the JSON Schema cannot say: a stopped run has a gate it waits at and no other has one; a
-// pack that is missing or refused has no nodes; a node runs only in a run that runs; no usage holds a negative figure.
+// pack that is missing or refused has no nodes; a node runs only in a run that runs; no usage holds a negative figure;
+// the parts hold together (checkParts), and one waits only in a stopped run.
 func (v RunView) Check() error {
+	if err := checkParts(v.Parts); err != nil {
+		return err
+	}
 	if err := v.checkUsage(); err != nil {
 		return err
 	}
@@ -237,6 +293,9 @@ func (v RunView) Check() error {
 	}
 	if state != "stopped" && v.Waiting != nil {
 		return fmt.Errorf("the view has a waiting gate and the run's state is %q, not stopped", state)
+	}
+	if i := slices.IndexFunc(v.Parts, func(p RunViewPart) bool { return p.State == PartWaiting }); i >= 0 && state != "stopped" {
+		return fmt.Errorf("the part %q waits and the run's state is %q, not stopped", v.Parts[i].Repository, state)
 	}
 	if (v.Pack.State == "missing" || v.Pack.State == "refused") && len(v.Nodes) > 0 {
 		return fmt.Errorf("the pack is %s and the view has nodes", v.Pack.State)

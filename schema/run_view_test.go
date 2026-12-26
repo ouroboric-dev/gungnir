@@ -371,6 +371,81 @@ func TestRunViewAnswers(t *testing.T) {
 	}
 }
 
+func TestTheViewTakesParts(t *testing.T) {
+	view := func(parts string) string {
+		return strings.Replace(settledRunView, `"unplaced"`, `"parts": [`+parts+`], "unplaced"`, 1)
+	}
+	const api, web, report = `{"repository": "repos/api", "state": "merged"}`,
+		`{"repository": "repos/web", "state": "delivered", "merge_first": ["repos/api"]}`,
+		`{"repository": "tools/report", "state": "waiting", "lines": ["merge ygg/1 of repos/api, then run: ygg run approve 1 part-done"]}`
+	const lib, docs = `{"repository": "libs/x", "state": "building"}`, `{"repository": "docs", "state": "todo"}`
+	got, err := Decode[RunView](ContractRunView, []byte(view(strings.Join([]string{api, web, report, lib, docs}, ","))))
+	if err != nil {
+		t.Fatalf("Decode(parts) = %v", err)
+	}
+	want := []RunViewPart{
+		{Repository: "repos/api", State: PartMerged},
+		{Repository: "repos/web", State: PartDelivered, MergeFirst: []string{"repos/api"}},
+		{Repository: "tools/report", State: PartWaiting, Lines: []string{"merge ygg/1 of repos/api, then run: ygg run approve 1 part-done"}},
+		{Repository: "libs/x", State: PartBuilding},
+		{Repository: "docs", State: PartTodo},
+	}
+	if !reflect.DeepEqual(got.Parts, want) {
+		t.Errorf("Parts = %+v, want %+v", got.Parts, want)
+	}
+	if out, _ := json.Marshal(RunView{}); strings.Contains(string(out), "parts") {
+		t.Errorf("a view with no parts writes the key: %s", out)
+	}
+
+	for name, parts := range map[string]string{
+		"a state of done":     `{"repository": "a", "state": "done"}`,
+		"no state":            `{"repository": "a"}`,
+		"no repository":       `{"state": "todo"}`,
+		"an unknown key":      `{"repository": "a", "state": "todo", "x": 1}`,
+		"an empty line":       `{"repository": "a", "state": "waiting", "lines": [""]}`,
+		"a list with no part": ``,
+		"lines with no line":  `{"repository": "a", "state": "waiting", "lines": []}`,
+		"merge first of none": `{"repository": "a", "state": "delivered", "merge_first": []}`,
+	} {
+		if err := Validate(ContractRunView, []byte(view(parts))); err == nil {
+			t.Errorf("%s: Validate = nil; want an error", name)
+		}
+	}
+	for name, c := range map[string]struct{ parts, want string }{
+		"a repository twice":               {api + "," + api, "repos/api"},
+		"a part that waits, with no line":  {`{"repository": "a", "state": "waiting"}`, "no line"},
+		"lines on a part that does not":    {`{"repository": "a", "state": "todo", "lines": ["merge it"]}`, "not waiting"},
+		"a merge first of no part":         {web, "repos/api"},
+		"a merge first of the part itself": {`{"repository": "a", "state": "delivered", "merge_first": ["a"]}`, "itself"},
+	} {
+		if err := Validate(ContractRunView, []byte(view(c.parts))); err != nil {
+			t.Errorf("%s: Validate = %v; want nil, the rule is in Check", name, err)
+		}
+		if _, err := Decode[RunView](ContractRunView, []byte(view(c.parts))); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Decode = %v; want an error with %q", name, err, c.want)
+		}
+	}
+}
+
+// A part waits only while the run stands at the gate before it.
+func TestAPartWaitsOnlyInAStoppedRun(t *testing.T) {
+	for state, want := range map[string]bool{"stopped": true, "running": false, "done": false} {
+		var v RunView
+		v.Run.State = state
+		v.Parts = []RunViewPart{{Repository: "a", State: PartWaiting, Lines: []string{"merge it"}}}
+		if state == "stopped" {
+			v.Waiting = &RunViewWaiting{Gate: "part-done"}
+		}
+		if err := v.Check(); (err == nil) != want || (err != nil && !strings.Contains(err.Error(), "waits")) {
+			t.Errorf("a waiting part in a run that is %s: Check() = %v, want it taken: %v", state, err, want)
+		}
+		v.Parts = []RunViewPart{{Repository: "a", State: PartDelivered}}
+		if err := v.Check(); err != nil {
+			t.Errorf("a delivered part in a run that is %s: Check() = %v", state, err)
+		}
+	}
+}
+
 // TestRunListEntryDashboardFields holds the optional fields of RD-T02: only on the full branch.
 func TestRunListEntryDashboardFields(t *testing.T) {
 	full := `{"id": "r1", "graph": "software", "graph_version": "1", "status": "done", "state": "done",
