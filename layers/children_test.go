@@ -450,13 +450,16 @@ func TestACancelledWalk(t *testing.T) {
 	if r, err := Resolve(ctx, Options{Dir: dir, Children: true}); r != nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("result %+v, error %v", r, err)
 	}
-	select {
-	case <-h.left:
-	case <-time.After(20 * time.Second):
-		t.Error("the child of git still runs")
-	}
-	if n := h.fetches.Load() - before; n != 1 {
+	n := h.fetches.Load() - before // both are read side by side, so the cancel may come before or after the second
+	if n < 1 || n > 2 {
 		t.Errorf("%d repositories were asked for", n)
+	}
+	for range n {
+		select {
+		case <-h.left:
+		case <-time.After(20 * time.Second):
+			t.Fatal("a child of git still runs")
+		}
 	}
 	if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
 		t.Errorf("left %v, %v", left, err)
