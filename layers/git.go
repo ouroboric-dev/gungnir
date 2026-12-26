@@ -51,6 +51,9 @@ type gitSource struct {
 	tied []string // the variables that tie git to a repository, once this git has said which
 }
 
+// GitSource reads repositories with the git of the machine, over https and ssh alone.
+func GitSource() Source { return newGitSource() }
+
 func newGitSource() *gitSource {
 	return &gitSource{timeout: commandLimit, whole: layerLimit, blocks: mostBytes / 512}
 }
