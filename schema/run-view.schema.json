@@ -769,6 +769,10 @@
         },
         "error": {
           "type": "string"
+        },
+        "seen": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$"
         }
       },
       "description": "The gate the run waits at."

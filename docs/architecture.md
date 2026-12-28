@@ -511,6 +511,11 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   name only on `gate_approved`, `part_merged` and `part_live`. `ygg.run-view/v1` MAY have `parts` (`RunViewPart`), in the plan's order:
   `repository`, `state` (`todo`, `waiting`, `building`, `delivered` or `merged`), the `lines` of the gate for a part that
   waits, and `merge_first`, the parts to be merged before it. `RunView.Check` refuses parts that do not hold together, and a part that waits in a run that is not stopped.
+- What an answer was bound to (change a-run-that-waits). `gate_approved` and `gate_rejected` MAY hold
+  `ygg.gate.seen` (`Seen`): the stop's `code` (8 hex digits), what the stop `shown` (at least one `SeenItem`, a `kind`
+  of `gate_file`, `output`, `file` or `commit`, a `name` and a `hash`) and the hash of what the person `given`. It holds
+  no name of a person, an account or a machine, and no other event takes it. The `waiting` gate of `ygg.run-view/v1` MAY
+  give the code as `seen`.
 - A scratch agent MAY declare `when: ui-realm` (`WhenUIRealm`): it runs only when the spec among its inputs names a
   leaf of a UI realm. `CheckTypes` refuses one with no `ygg.spec/v1` input.
 - The source `earlier_ui` stands for the screens and product components of the project's earlier UI designs (change

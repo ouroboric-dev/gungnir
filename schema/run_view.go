@@ -194,6 +194,7 @@ type RunViewWaiting struct {
 	File  string    `json:"file"`
 	Text  string    `json:"text,omitempty"`
 	Error string    `json:"error,omitempty"`
+	Seen  string    `json:"seen,omitempty"` // the stop's code, which an approve or reject sends back
 }
 
 // RunViewAnswer is the last answer given to a gate through the graph editor's approve or reject route: the words its
