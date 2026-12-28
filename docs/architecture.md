@@ -563,6 +563,10 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   An unknown key, a wrong type or a missing key is an error of one line that names the role and the key, such as
   `role designer: options: unknown key "scrpt"`; an adapter whose spec has no schema takes no options. `script:` is no
   longer a field of the role.
+- `wait` (a duration of one unit, such as `12h`, or `0`; change a-run-that-waits) says how long a process stays at an
+  approval point for its answer. Absent (`Factory.Wait` is nil) means the factory's own time, and `0` that no process
+  stays; a negative one and a word are refused. The `waiting` gate of `ygg.run-view/v1` MAY give `until`, the time at
+  which the waiting process ends.
 - `workspace` (a name such as `example-studio`: `^[a-z][a-z0-9-]{0,31}$`, never `a` or `api`; `ValidWorkspace` holds the rule) names the workspace of the run dashboard; unset means none, and the factory check refuses any other value.
 
 ## Layers

@@ -186,15 +186,16 @@ type RunViewSessionLoop struct {
 
 // RunViewWaiting is the gate the run waits at.
 type RunViewWaiting struct {
-	Node  string    `json:"node"`
-	Box   string    `json:"box"`
-	Task  string    `json:"task,omitempty"`
-	Gate  string    `json:"gate"`
-	Since time.Time `json:"since"`
-	File  string    `json:"file"`
-	Text  string    `json:"text,omitempty"`
-	Error string    `json:"error,omitempty"`
-	Seen  string    `json:"seen,omitempty"` // the stop's code, which an approve or reject sends back
+	Node  string     `json:"node"`
+	Box   string     `json:"box"`
+	Task  string     `json:"task,omitempty"`
+	Gate  string     `json:"gate"`
+	Since time.Time  `json:"since"`
+	Until *time.Time `json:"until,omitempty"` // until when a process waits for the answer; absent when none does
+	File  string     `json:"file"`
+	Text  string     `json:"text,omitempty"`
+	Error string     `json:"error,omitempty"`
+	Seen  string     `json:"seen,omitempty"` // the stop's code, which an approve or reject sends back
 }
 
 // RunViewAnswer is the last answer given to a gate through the graph editor's approve or reject route: the words its
