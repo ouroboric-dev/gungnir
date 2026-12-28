@@ -99,6 +99,31 @@ func Events() []EventName {
 		EventPartDelivered, EventPartMerged, EventPartLive}
 }
 
+// Seen is what an answer at an approval point was bound to (change a-run-that-waits R3): the code that the answer
+// carried, what the stop showed, and what the person gave. It holds no name of a person, an account or a machine.
+type Seen struct {
+	Code  string     `json:"code"`  // the stop's code, 8 hex digits
+	Shown []SeenItem `json:"shown"` // what the stop recorded that it showed
+	Given string     `json:"given"` // hex SHA-256 of what the person gave with the answer
+}
+
+// SeenItem is one thing a stop showed.
+type SeenItem struct {
+	Kind SeenKind `json:"kind"`
+	Name string   `json:"name"` // a file's path, in the run folder or in the project, or a leaf's path; relative
+	Hash string   `json:"hash"` // a file's hex SHA-256, or the leaf's commit, which alone may be 40 digits
+}
+
+// SeenKind says what a SeenItem is.
+type SeenKind string
+
+const (
+	SeenGateFile SeenKind = "gate_file" // the gate file of the stop
+	SeenOutput   SeenKind = "output"    // a typed output of a node since the last gate
+	SeenFile     SeenKind = "file"      // a file such a node published
+	SeenCommit   SeenKind = "commit"    // the commit of a leaf that the answer would land
+)
+
 // Event is one ledger line. Fields follow OpenTelemetry's GenAI attribute names (gen_ai.*) where
 // one exists, so an OTel exporter is a mapping (spec §10.1); the rest use the ygg.* namespace.
 type Event struct {
@@ -133,6 +158,7 @@ type Event struct {
 	ConfigHash string `json:"ygg.config.sha256,omitempty"`
 	Commit     string `json:"ygg.ref.commit,omitempty"`
 	GateFile   string `json:"ygg.ref.gate_file,omitempty"`
+	Seen       *Seen  `json:"ygg.gate.seen,omitempty"` // gate_approved, gate_rejected, part_merged and part_live may hold it: what the answer was bound to
 
 	FindingID       string `json:"ygg.finding.id,omitempty"`
 	FindingSource   string `json:"ygg.finding.source,omitempty"`
