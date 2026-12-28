@@ -110,8 +110,8 @@ type Seen struct {
 // SeenItem is one thing a stop showed.
 type SeenItem struct {
 	Kind SeenKind `json:"kind"`
-	Name string   `json:"name"` // a file's path, in the run folder or in the project, or a leaf's path
-	Hash string   `json:"hash"` // a file's hex SHA-256, or the leaf's commit
+	Name string   `json:"name"` // a file's path, in the run folder or in the project, or a leaf's path; relative
+	Hash string   `json:"hash"` // a file's hex SHA-256, or the leaf's commit, which alone may be 40 digits
 }
 
 // SeenKind says what a SeenItem is.
