@@ -83,6 +83,10 @@
       "additionalProperties": { "type": "object" }
     },
     "default_graph": { "type": "string", "description": "a graph ref, <library>/<graph>" },
+    "wait": {
+      "oneOf": [{ "const": 0 }, { "type": "string", "pattern": "^(0|[1-9][0-9]*(ms|s|m|h))$" }],
+      "description": "how long a process stays at an approval point for its answer, such as 12h, which is what an absent one means; 0: no process stays"
+    },
     "workspace": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$", "not": { "enum": ["a", "api"] }, "description": "the name of the run dashboard's workspace" },
     "trackers": {
       "type": "array",

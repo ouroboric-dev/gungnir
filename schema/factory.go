@@ -45,6 +45,9 @@ type Factory struct {
 	Trackers []FactoryTracker `yaml:"trackers"`
 	// Credentials names the source of a credential, by CredentialClaude or CredentialOpenRouter; optional.
 	Credentials map[string]CredentialSource `yaml:"credentials"`
+	// Wait is how long a process stays at an approval point for its answer: nil means the factory's own time, and 0
+	// means that no process stays (change a-run-that-waits).
+	Wait *Duration `yaml:"wait,omitempty"`
 }
 
 // CredentialSource says where a credential comes from: a program and its arguments, run with no shell.
