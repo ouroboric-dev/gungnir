@@ -158,7 +158,7 @@ type Event struct {
 	ConfigHash string `json:"ygg.config.sha256,omitempty"`
 	Commit     string `json:"ygg.ref.commit,omitempty"`
 	GateFile   string `json:"ygg.ref.gate_file,omitempty"`
-	Seen       *Seen  `json:"ygg.gate.seen,omitempty"` // gate_approved and gate_rejected: what the answer was bound to
+	Seen       *Seen  `json:"ygg.gate.seen,omitempty"` // gate_approved, gate_rejected, part_merged and part_live may hold it: what the answer was bound to
 
 	FindingID       string `json:"ygg.finding.id,omitempty"`
 	FindingSource   string `json:"ygg.finding.source,omitempty"`

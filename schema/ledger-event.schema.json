@@ -125,7 +125,7 @@
     },
     {
       "if": { "required": ["ygg.gate.seen"] },
-      "then": { "properties": { "event": { "enum": ["gate_approved", "gate_rejected"] } } }
+      "then": { "properties": { "event": { "enum": ["gate_approved", "gate_rejected", "part_merged", "part_live"] } } }
     },
     {
       "if": { "required": ["ygg.person.login"] },

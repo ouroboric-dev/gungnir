@@ -10,7 +10,8 @@ import (
 	"github.com/ouroboric-dev/gungnir"
 )
 
-// An answer's line holds what the answer was bound to, and no other line does (change a-run-that-waits R3).
+// An answer's line holds what the answer was bound to (change a-run-that-waits R3). An answer at part-done can leave
+// the run there and write only part_merged and part_live lines, so those may hold it too. No other line does.
 func TestAnAnswerCarriesWhatWasSeen(t *testing.T) {
 	sha := strings.Repeat("a", 64)
 	seen := &gungnir.Seen{Code: "4f0c9a2e", Given: sha, Shown: []gungnir.SeenItem{
@@ -32,9 +33,18 @@ func TestAnAnswerCarriesWhatWasSeen(t *testing.T) {
 		if !strings.Contains(string(line), `"ygg.gate.seen":{"code":"4f0c9a2e"`) {
 			t.Fatalf("%s: the line lacks ygg.gate.seen: %s", name, line)
 		}
-		answer := name == gungnir.EventGateApproved || name == gungnir.EventGateRejected
+		answer := slices.Contains([]gungnir.EventName{gungnir.EventGateApproved, gungnir.EventGateRejected,
+			gungnir.EventPartMerged, gungnir.EventPartLive}, name)
 		if err := ValidateEvent(line); (err == nil) != answer {
 			t.Errorf("%s with what was seen: ValidateEvent() = %v, want it taken: %v", name, err, answer)
+		}
+		// May, not must: each of those lines is written without an answer too.
+		e.Seen = nil
+		if line, err = json.Marshal(e); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateEvent(line); answer && err != nil {
+			t.Errorf("%s with nothing seen: ValidateEvent() = %v", name, err)
 		}
 	}
 
