@@ -163,6 +163,7 @@
         "url": {"type": "string"},
         "parent": {"type": "string"},
         "depends_on": {"$ref": "tracker-item.schema.json#/$defs/words"},
+        "blocked_by": {"$ref": "tracker-item.schema.json#/$defs/words"},
         "priority": {"type": "string"},
         "labels": {"$ref": "tracker-item.schema.json#/$defs/words"},
         "type": {"type": "string"},
@@ -198,7 +199,7 @@
         "tracker": {"$ref": "tracker-item.schema.json#/$defs/text"},
         "fields": {
           "type": "array",
-          "items": {"enum": ["url", "parent", "depends_on", "priority", "labels", "type", "approved"]},
+          "items": {"enum": ["url", "parent", "depends_on", "blocked_by", "priority", "labels", "type", "approved"]},
           "uniqueItems": true
         },
         "can": {

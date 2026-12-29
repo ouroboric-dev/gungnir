@@ -16,6 +16,7 @@
     "url": {"type": "string"},
     "parent": {"type": "string"},
     "depends_on": {"$ref": "#/$defs/words"},
+    "blocked_by": {"$ref": "#/$defs/words"},
     "priority": {"type": "string"},
     "labels": {"$ref": "#/$defs/words"},
     "type": {"type": "string"},

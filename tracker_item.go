@@ -45,6 +45,7 @@ type TrackerWireItem struct {
 	URL       string           `json:"url,omitempty"`
 	Parent    string           `json:"parent,omitempty"`
 	DependsOn []string         `json:"depends_on,omitempty"`
+	BlockedBy []string         `json:"blocked_by,omitempty"`
 	Priority  string           `json:"priority,omitempty"`
 	Labels    []string         `json:"labels,omitempty"`
 	Type      string           `json:"type,omitempty"`
@@ -71,6 +72,9 @@ func (w TrackerWireItem) Check() error {
 	}
 	if slices.Contains(w.DependsOn, "") {
 		return fmt.Errorf("tracker item: depends_on holds an empty element")
+	}
+	if slices.Contains(w.BlockedBy, "") {
+		return fmt.Errorf("tracker item: blocked_by holds an empty element")
 	}
 	if slices.Contains(w.Labels, "") {
 		return fmt.Errorf("tracker item: labels holds an empty element")
