@@ -381,6 +381,29 @@ func TestValidateTrackerAnswerAcceptsWhatTheGoTypeWrites(t *testing.T) {
 	}
 }
 
+func TestValidateTrackerAnswerAcceptsBlockedBy(t *testing.T) {
+	for _, doc := range []string{
+		`{"version":1,"op":"get","item":{"ref":"r","key":"K-1","title":"T","body":"","state":"open","blocked_by":["K-2"]}}`,
+		`{"version":1,"op":"describe","versions":[1],"tracker":"beads","fields":["blocked_by","type"],"can":{"comment":true,"edit":true,"state":true,"add":true,"delete":true},"public":"unknown"}`,
+	} {
+		if err := ValidateTrackerAnswer([]byte(doc)); err != nil {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+	// The Go type writes blocked_by; that output must validate too.
+	item := gungnir.TrackerWireItem{Ref: "r", Key: "K-1", Title: "T", Body: "", State: "open", BlockedBy: []string{"K-2"}}
+	data, err := json.Marshal(gungnir.TrackerAnswer{Version: 1, Op: gungnir.TrackerOpGet, Item: &item})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateTrackerAnswer(data); err != nil {
+		t.Errorf("%s: %v", data, err)
+	}
+	if err := ValidateTrackerAnswer([]byte(`{"version":1,"op":"get","item":{"ref":"r","key":"K-1","title":"T","body":"","state":"open","blocked_by":[""]}}`)); !isValidation(err) {
+		t.Errorf("empty blocked_by: %v", err)
+	}
+}
+
 func TestValidateTrackerAnswerAcceptsLeftOut(t *testing.T) {
 	for _, doc := range []string{
 		`{"version":1,"op":"list","items":[],"left_out":2}`,

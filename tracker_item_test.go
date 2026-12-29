@@ -80,6 +80,7 @@ func TestTrackerItemCheckRefusesBadValues(t *testing.T) {
 		"date only":   {func(i *TrackerItem) { i.Approved = &TrackerApproval{By: "x", At: "2026-12-22"} }, "approved"},
 		"yesterday":   {func(i *TrackerItem) { i.Approved = &TrackerApproval{By: "x", At: "yesterday"} }, "approved"},
 		"empty dep":   {func(i *TrackerItem) { i.DependsOn = []string{"a", ""} }, "depends_on"},
+		"empty blocker": {func(i *TrackerItem) { i.BlockedBy = []string{"a", ""} }, "blocked_by"},
 		"empty label": {func(i *TrackerItem) { i.Labels = []string{""} }, "labels"},
 	}
 	for name, c := range cases {
@@ -144,6 +145,36 @@ func TestTrackerItemKeepsTrackerWordsThroughJSON(t *testing.T) {
 	}
 	if !reflect.DeepEqual(i, back) {
 		t.Fatalf("got %+v, want %+v", back, i)
+	}
+}
+
+func TestTrackerWireItemBlockedByJSONRoundTrip(t *testing.T) {
+	i := validTrackerItem()
+	i.BlockedBy = []string{"ou-e7q.1", "ou-e7q.2"}
+	if err := i.Check(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(b, []byte(`"blocked_by":["ou-e7q.1","ou-e7q.2"]`)) {
+		t.Fatalf("blocked_by not written: %s", b)
+	}
+	var back TrackerItem
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(i, back) {
+		t.Fatalf("got %+v, want %+v", back, i)
+	}
+	// Empty BlockedBy is omitted, as with DependsOn.
+	plain, err := json.Marshal(validTrackerItem())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(plain, []byte("blocked_by")) {
+		t.Fatalf("empty blocked_by written: %s", plain)
 	}
 }
 
