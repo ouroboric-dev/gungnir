@@ -90,8 +90,14 @@ func (e hiddenError) Error() string { return e.text }
 func (e hiddenError) Unwrap() error { return e.err }
 
 // decodeYAML reads exactly one YAML document and returns it as JSON values, ready for validate.
-// Duplicate keys are an error in the YAML decoder itself.
+// Duplicate keys are an error in the YAML decoder itself. A key that is not a string is refused
+// before the value is decoded: what json.Marshal does with a map[interface{}]interface{} differs
+// between Go versions, so a key the marshaler happens to stringify would be taken on one toolchain
+// and refused on the other.
 func decodeYAML(file string, data []byte) (any, error) {
+	if err := refuseNonStringKeys(file, data); err != nil {
+		return nil, err
+	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc any
 	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
@@ -110,6 +116,51 @@ func decodeYAML(file string, data []byte) (any, error) {
 		return nil, fmt.Errorf("%s: every key must be a string: %w", file, err)
 	}
 	return jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+}
+
+// refuseNonStringKeys decodes the document as a node and refuses a mapping key that is not a
+// string, as a reader sees it. A merge key is not a key of the result, so it passes. An alias as a
+// key stands for its anchor, which is checked instead.
+func refuseNonStringKeys(file string, data []byte) error {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var doc, extra yaml.Node
+	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%s: holds more than one YAML document", file)
+	}
+	for _, n := range doc.Content {
+		if err := checkStringKeys(n); err != nil {
+			return fmt.Errorf("%s: %w", file, err)
+		}
+	}
+	return nil
+}
+
+func checkStringKeys(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.SequenceNode:
+		for _, e := range n.Content {
+			if err := checkStringKeys(e); err != nil {
+				return err
+			}
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if k.Kind == yaml.AliasNode && k.Alias != nil {
+				k = k.Alias
+			}
+			if k.Kind != yaml.ScalarNode || (k.ShortTag() != "!!str" && k.ShortTag() != "!!merge") {
+				return fmt.Errorf("line %d: a key that is not a string", n.Content[i].Line)
+			}
+			if err := checkStringKeys(n.Content[i+1]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // nonFinite returns the dotted path of the first NaN or infinity in a decoded document, in key order.
