@@ -6,11 +6,6 @@ import (
 	"testing"
 )
 
-const credentialsFull = `credentials:
-  claude: {command: [op, read, x]}
-  openrouter: {command: [op]}
-`
-
 const trackerToken = `trackers:
   - project: github.com/acme/shop
     kind: command
@@ -18,43 +13,19 @@ const trackerToken = `trackers:
     token: {command: [op, read, x]}
 `
 
-func TestFactoryCredentials(t *testing.T) {
+func TestFactoryTrackerToken(t *testing.T) {
 	want := []string{"op", "read", "x"}
-	t.Run("both credentials", func(t *testing.T) {
-		f := parseTrackers(t, credentialsFull)
-		if got := f.Credentials[CredentialClaude].Command; !slices.Equal(got, want) {
-			t.Errorf("claude command = %q, want %q", got, want)
-		}
-		if got := f.Credentials["openrouter"].Command; !slices.Equal(got, []string{"op"}) || CredentialOpenRouter != "openrouter" {
-			t.Errorf("openrouter command = %q", got)
-		}
-	})
 	t.Run("tracker token", func(t *testing.T) {
 		f := parseTrackers(t, trackerToken)
 		if len(f.Trackers) != 1 || f.Trackers[0].Token == nil || !slices.Equal(f.Trackers[0].Token.Command, want) {
 			t.Errorf("Trackers = %+v", f.Trackers)
 		}
 	})
-	t.Run("none", func(t *testing.T) {
-		if f := parseTrackers(t, ""); f.Credentials != nil {
-			t.Errorf("Credentials = %+v, want nil", f.Credentials)
-		}
-	})
 }
 
-func TestFactoryRefusesABadCredential(t *testing.T) {
+func TestFactoryRefusesABadTrackerToken(t *testing.T) {
 	const token = "trackers:\n  - project: p\n    kind: command\n    command: c\n    token: "
 	for name, c := range map[string]struct{ y, also string }{
-		"unknown credential":  {"credentials: {github: {command: [op]}}\n", "credentials.github"},
-		"credentials null":    {"credentials:\n", "credentials"},
-		"source null":         {"credentials: {claude: }\n", "credentials.claude"},
-		"source a list":       {"credentials: {claude: [op]}\n", "credentials.claude"},
-		"no command":          {"credentials: {claude: {}}\n", "credentials.claude"},
-		"command a string":    {"credentials: {claude: {command: op read x}}\n", "credentials.claude.command"},
-		"command empty":       {"credentials: {claude: {command: []}}\n", "credentials.claude.command"},
-		"empty string":        {"credentials: {claude: {command: [op, \"\"]}}\n", "credentials.claude.command.1"},
-		"not a string":        {"credentials: {openrouter: {command: [op, 1]}}\n", "credentials.openrouter.command.1"},
-		"key beside command":  {"credentials: {claude: {command: [op], shell: true}}\n", "credentials.claude.shell"},
 		"token no command":    {token + "{}\n", "/trackers/0/token"},
 		"token command empty": {token + "{command: []}\n", "/trackers/0/token/command"},
 		"token empty string":  {token + "{command: [\"\"]}\n", "/trackers/0/token/command/0"},
@@ -75,12 +46,10 @@ func TestFactoryNamesCredentialCommand(t *testing.T) {
 		y    string
 		want bool
 	}{
-		"credential":        {credentialsFull, true},
-		"tracker token":     {trackerToken, true},
-		"second tracker":    {plain + "  - {project: q, kind: command, command: c, token: {command: [op]}}\n", true},
-		"neither":           {"", false},
-		"token_env only":    {plain, false},
-		"empty credentials": {"credentials: {}\n", false},
+		"tracker token":  {trackerToken, true},
+		"second tracker": {plain + "  - {project: q, kind: command, command: c, token: {command: [op]}}\n", true},
+		"neither":        {"", false},
+		"token_env only": {plain, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := parseTrackers(t, c.y).NamesCredentialCommand(); got != c.want {
@@ -90,16 +59,11 @@ func TestFactoryNamesCredentialCommand(t *testing.T) {
 	}
 }
 
-// A key under credentials that is an address with a password is named without the password, in the schema's own words
+// A key under endpoints that is an address with a password is named without the password, in the schema's own words
 // and in the dotted key.
-func TestFactoryHidesAPasswordInACredentialKey(t *testing.T) {
-	for _, y := range []string{
-		"credentials: {\"https://me:word@host/a\": {command: [op]}}\n",
-		"credentials: {claude: {command: [op], \"https://me:wo/word@host/a\": x}}\n",
-	} {
-		_, err := ParseFactory("factory.yaml", []byte(factoryHead+y), ad)
-		if err == nil || strings.Contains(err.Error(), "word") || !strings.Contains(err.Error(), "key: credentials.") || strings.Count(err.Error(), "://…@host/a") != 2 {
-			t.Errorf("%s: err = %v", y, err)
-		}
+func TestFactoryHidesAPasswordInAKeyOfAnEndpoint(t *testing.T) {
+	_, err := ParseFactory("factory.yaml", []byte(factoryHead+"endpoints: {claude: {\"https://me:wo/word@host/a\": x}}\n"), ad)
+	if err == nil || strings.Contains(err.Error(), "word") || !strings.Contains(err.Error(), "key: endpoints.claude.") || strings.Count(err.Error(), "://…@host/a") != 2 {
+		t.Errorf("err = %v", err)
 	}
 }

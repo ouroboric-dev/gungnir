@@ -502,3 +502,136 @@ func TestAPaidEndpointNeedsADollarCap(t *testing.T) {
 		t.Errorf("a password in a name: ParseFactory() = %v", err)
 	}
 }
+
+// oldConfig is a config from before endpoints, with every old block and key.
+const oldConfig = `
+roles:
+  planner: { agent: claude-code, model: opus }
+  reviewer: { agent: opencode, model: openrouter/z-ai/glm-5, images: true, price: { input: 0.6, output: 2.2 } }
+  writer: { agent: opencode, model: local/qwen, reasoning: low }
+credentials:
+  claude: { command: [op, read, pl4nted] }
+  openrouter: { command: [op, pl4nted] }
+models:
+  file: /home/ana/models.yaml
+` + paidCaps + sandboxBlock
+
+func TestAnOldBlockIsRefused(t *testing.T) {
+	const role = "roles:\n  r: { agent: opencode, model: m"
+	base := fullCaps + sandboxBlock
+	// Each refusal names the key and shows the new lines; put back into a config, with values, they are read.
+	values := strings.NewReplacer("<program>", "op", "<argument>", "read", "<port>", "8088", "<model>", "m", "<endpoint>", "openrouter",
+		"<tokens>", "1000", "<dollars>", "1", "<name>", "z-ai/m", "<role>", "r", "<agent>", "opencode")
+	for name, c := range map[string]struct {
+		y    string
+		want []string
+	}{
+		"credentials": {role + " }\ncredentials: { claude: { command: [op, pl4nted] } }\n",
+			[]string{"credentials: gone", "endpoints:", "claude:", "credential: {command: [<program>, <argument>]}"}},
+		"credentials of openrouter":             {role + " }\ncredentials: { openrouter: { command: [pl4nted] } }\n", []string{"credentials: gone", "openrouter:", "credential:"}},
+		"credentials with nothing":              {role + " }\ncredentials:\n", []string{"credentials: gone", "claude:", "openrouter:"}},
+		"credentials of a shape that never was": {role + " }\ncredentials: [pl4nted]\n", []string{"credentials: gone", "endpoints:"}},
+		"models":                                {role + " }\nmodels: { file: /home/ana/models.yaml }\n", []string{"models: gone", "url: http://127.0.0.1:<port>/v1", "paid: false", "<model>: {context: <tokens>, output: <tokens>}"}},
+		"models with nothing":                   {role + " }\nmodels:\n", []string{"models: gone", "endpoints:"}},
+		"a price":                               {role + ", price: { input: 1, output: 1 } }\n", []string{"roles.r.price: gone", "price: {input: <dollars>, output: <dollars>}"}},
+		"images":                                {role + ", images: true }\n", []string{"roles.r.images: gone", "images: true"}},
+		"images that say no":                    {role + ", images: false }\n", []string{"roles.r.images: gone"}},
+		"a model at openrouter":                 {"roles:\n  r: { agent: opencode, model: openrouter/z-ai/glm-5 }\n", []string{"roles.r.model:", "model: <model>", "as: <name>"}},
+		"a local model":                         {"roles:\n  r: { agent: opencode, model: local/qwen }\n", []string{"roles.r.model:", "model: <model>"}},
+		"a merge key brings them":               {"roles:\n  r: &r { agent: opencode, model: m, images: true }\n  s: { <<: *r }\n", []string{"roles.r.images, roles.s.images: gone"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ParseFactory("factory.yaml", []byte(c.y+base), ad)
+			if err == nil {
+				t.Fatal("ParseFactory() = nil, want a refusal")
+			}
+			var ce *CapsError
+			if errors.As(err, &ce) || strings.Contains(err.Error(), "pl4nted") {
+				t.Errorf("ParseFactory() = %v", err)
+			}
+			for _, w := range append(c.want, "factory.yaml: ") {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("ParseFactory() = %v, want %q in it", err, w)
+				}
+			}
+			_, lines, _ := strings.Cut(err.Error(), ":\n")
+			lines = values.Replace(lines) + "\n"
+			if !strings.Contains(lines, "roles:") {
+				lines += role + " }\n"
+			}
+			f, err := ParseFactory("factory.yaml", []byte(lines+paidCaps+sandboxBlock), ad)
+			if err != nil || len(f.Endpoints) == 0 {
+				t.Errorf("the new lines are not read: %v\n%s", err, lines)
+			}
+		})
+	}
+	t.Run("all at once", func(t *testing.T) {
+		_, err := ParseFactory("factory.yaml", []byte(oldConfig), ad)
+		for _, w := range []string{"credentials: gone", "models:", "roles.reviewer.images, roles.reviewer.price:", "roles.reviewer.model, roles.writer.model:"} {
+			if err == nil || !strings.Contains(err.Error(), w) {
+				t.Errorf("ParseFactory() = %v, want %q in it", err, w)
+			}
+		}
+		if err != nil && strings.Contains(err.Error(), "pl4nted") {
+			t.Errorf("the message shows a command: %v", err)
+		}
+	})
+	t.Run("the schema has none of them", func(t *testing.T) {
+		doc, err := decodeYAML("factory.yaml", []byte(oldConfig))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = validate("factory.yaml", "factory.schema.json", doc)
+		for _, key := range []string{"'credentials'", "'models'", "'price'", "'images'"} {
+			if err == nil || !strings.Contains(err.Error(), key) {
+				t.Errorf("validate() = %v, want %s refused", err, key)
+			}
+		}
+	})
+	t.Run("a password in a role's name", func(t *testing.T) {
+		_, err := ParseFactory("factory.yaml", []byte("roles: {\"https://me:pl4nted@h.example\": {agent: opencode, model: m, images: true}}\n"+base), ad)
+		if err == nil || strings.Contains(err.Error(), "pl4nted") {
+			t.Errorf("ParseFactory() = %v", err)
+		}
+	})
+}
+
+func TestTheConfigOfAnOldRunIsRead(t *testing.T) {
+	f, err := ParseFactoryOfOldRun("factory.yaml", []byte(oldConfig+trackerToken+"gates: { plan: stop }\nmode: unattended\n"), ad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Roles["reviewer"].Model != "openrouter/z-ai/glm-5" || f.Roles["writer"].Reasoning != "low" || f.Sandbox == nil ||
+		len(f.Trackers) != 1 || f.Budget.PerDay.USD != 2 || f.Mode != "unattended" || f.Gates["plan"] != "stop" {
+		t.Errorf("the rest of the config was not read: %+v", f)
+	}
+	// Such a config starts nothing, so what is gone is dropped: no command of a credential comes out of it.
+	if f.Credentials != nil || f.Models != nil || f.Roles["reviewer"].Price != nil || f.Roles["reviewer"].Images {
+		t.Errorf("an old block came through: %+v", f)
+	}
+	t.Run("a new config reads the same with both", func(t *testing.T) {
+		y := []byte(scriptedRoles + paidCaps + "endpoints: { openrouter: { credential: { env: K }, models: { m: { context: 2e5, output: 1, price: { input: 0.1, output: 1 } } } } }\n" +
+			"run_name: { reference: { pattern: \"(\\\\d+)<é\\u2028\" } }\nwait: 12h\n")
+		a, err := ParseFactory("factory.yaml", y, ad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, err := ParseFactoryOfOldRun("factory.yaml", y, ad); err != nil || !reflect.DeepEqual(a, b) {
+			t.Errorf("ParseFactoryOfOldRun() = %+v, %v, want %+v", b, err, a)
+		}
+	})
+	for name, y := range map[string]string{
+		"an unknown key":        oldConfig + "gpu: 1\n",
+		"an unknown role key":   strings.Replace(oldConfig, "images: true", "image: true", 1),
+		"no caps":               strings.Replace(oldConfig, "budget:", "budgets:", 1),
+		"a bent endpoint":       oldConfig + "endpoints: { openrouter: { paid: false } }\n",
+		"a non-string key":      oldConfig + "1: x\n",
+		"two documents":         oldConfig + "---\nmode: unattended\n",
+		"a key that is twice":   oldConfig + "credentials: {}\n",
+		"roles that are a list": "roles: [a]\n" + fullCaps,
+	} {
+		if _, err := ParseFactoryOfOldRun("factory.yaml", []byte(y), ad); err == nil {
+			t.Errorf("%s: ParseFactoryOfOldRun() = nil, want a refusal", name)
+		}
+	}
+}

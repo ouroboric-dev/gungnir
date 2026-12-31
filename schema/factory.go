@@ -29,7 +29,7 @@ type Factory struct {
 	Skills  Skills                  `yaml:"skills"`
 	Realms  *Realms                 `yaml:"realms"` // where the realm leaves are, so a leaf's pinned realm can be found
 	Graphs  *Graphs                 `yaml:"graphs"` // where the graph packs are, so --graph can name one
-	Models  *Models                 `yaml:"models"` // the model list of the local models; required when a role names local/<name>
+	Models  *Models                 `yaml:"models"` // gone from the format, so it is never set
 	Grader  *Grader                 `yaml:"grader"` // where the benchmark tasks and the hidden suites are, and the limits of a grading run (spec §11)
 	// Libraries names the process libraries (git folders) by library name; the name MUST equal the library.yaml's.
 	Libraries map[string]LibraryDir `yaml:"libraries"`
@@ -46,7 +46,7 @@ type Factory struct {
 	// Endpoints says where models are served, by the endpoint's name; optional. ParseFactory fills in what each entry
 	// leaves out, and what ygg knows of claude and openrouter.
 	Endpoints map[string]Endpoint `yaml:"endpoints"`
-	// Credentials names the source of a credential, by CredentialClaude or CredentialOpenRouter; optional.
+	// Credentials is gone from the format, so it is never set: a credential stands at its endpoint.
 	Credentials map[string]CredentialSource `yaml:"credentials"`
 	// Wait is how long a process stays at an approval point for its answer: nil means the factory's own time, and 0
 	// means that no process stays (change a-run-that-waits).
@@ -119,9 +119,9 @@ func checkSettings(file string, doc any) error {
 	return nil
 }
 
-// nameCredentialKeys adds to a schema refusal the dotted key of each fault under credentials or endpoints, such as
+// nameEndpointKeys adds to a schema refusal the dotted key of each fault under endpoints, such as
 // endpoints.claude.credential, since the schema's own message names a JSON pointer.
-func nameCredentialKeys(err error) error {
+func nameEndpointKeys(err error) error {
 	var invalid *jsonschema.ValidationError
 	if !errors.As(err, &invalid) {
 		return err
@@ -133,7 +133,7 @@ func nameCredentialKeys(err error) error {
 			walk(c)
 		}
 		at := v.InstanceLocation
-		if len(v.Causes) > 0 || len(at) == 0 || (at[0] != "credentials" && at[0] != "endpoints") {
+		if len(v.Causes) > 0 || len(at) == 0 || at[0] != "endpoints" {
 			return
 		}
 		key := strings.Join(at, ".")
@@ -252,10 +252,10 @@ type Skills struct {
 type Role struct {
 	Agent      string `yaml:"agent"`
 	Model      string `yaml:"model"`
-	Price      *Price `yaml:"price"`      // optional: dollars per million tokens, for a tool that reports no cost of its own (spec §5)
-	Reasoning  string `yaml:"reasoning"`  // optional: low, medium, high or off; "" means unset, and the adapter applies high (spec §5)
+	Price      *Price `yaml:"price"`      // gone from the format, so it is never set: EndpointModel.Price
+	Reasoning  string `yaml:"reasoning"`  // optional: low, medium, high or off; "" means unset; EndpointModel.Effort says what is sent
 	Inactivity string `yaml:"inactivity"` // optional: a Go duration from 30s to 1h; how long the adapter waits for output before it stops a session; "" means unset: opencode and pi apply 5m, claude-code no limit, and scripted ignores it
-	Images     bool   `yaml:"images"`     // optional: the role's model reads images; false when unset. opencode needs it to attach pictures
+	Images     bool   `yaml:"images"`     // gone from the format, so it is never set: EndpointModel.Images
 	// Options is the adapter's own block, such as the script of a scripted role. The loader reads none of it: the
 	// adapter's spec holds it to a schema (Adapters.CheckOptions).
 	Options map[string]any `yaml:"options"`
@@ -366,50 +366,6 @@ func (f *Factory) LocalModels() []string {
 	return names
 }
 
-// checkLocal refuses a role that names a local model wrongly: on an adapter that cannot run one, with a
-// bad name, with reasoning (the model list sets the effort), or without an absolute models.file.
-func (f *Factory) checkLocal(ad Adapters) error {
-	needFile := ""
-	for _, name := range sortedKeys(f.Roles) {
-		r := f.Roles[name]
-		if !strings.HasPrefix(r.Model, localPrefix) {
-			continue
-		}
-		switch {
-		case !ad.RunsLocal(r.Agent):
-			return fmt.Errorf("role %s: model %s is local, and only %s roles run local models, not %s", name, r.Model, localAdapters(ad), r.Agent)
-		case !localName.MatchString(strings.TrimPrefix(r.Model, localPrefix)):
-			return fmt.Errorf("role %s: model %q is not local/<name> with a name of 1 to 64 characters from a-z, 0-9, '.', '_' and '-', starting with a letter or digit", name, r.Model)
-		case r.Reasoning != "":
-			return fmt.Errorf("role %s: a local model takes no reasoning; set the effort in the model list", name)
-		}
-		if needFile == "" {
-			needFile = name
-		}
-	}
-	if needFile != "" && f.Models == nil {
-		return fmt.Errorf("role %s names a local model, so models.file must be a clean, absolute path to the model list", needFile)
-	}
-	if m := f.Models; m != nil && (!filepath.IsAbs(m.File) || filepath.Clean(m.File) != m.File || m.File == "/") {
-		if needFile != "" {
-			return fmt.Errorf("role %s names a local model, so models.file must be a clean, absolute path to the model list, not %q", needFile, m.File)
-		}
-		return fmt.Errorf("models.file %q must be a clean, absolute path to the model list", m.File)
-	}
-	return nil
-}
-
-// localAdapters names the adapters that run local models, joined with " or ".
-func localAdapters(ad Adapters) string {
-	var names []string
-	for _, n := range ad.Names() {
-		if ad.RunsLocal(n) {
-			names = append(names, n)
-		}
-	}
-	return strings.Join(names, " or ")
-}
-
 // CapsError lists the cap fields that factory.yaml lacks.
 type CapsError struct {
 	File    string
@@ -443,12 +399,20 @@ func LoadFactory(path string, ad Adapters) (*Factory, error) {
 }
 
 // ParseFactory parses factory.yaml. Incomplete caps give a *CapsError before nearly every other check, so
-// the operator learns what to set; the endpoints' names come first, since that error holds one. The gate overrides are checked against the file's own mode.
+// the operator learns what to set; the endpoints' names come first, since that error holds one. A key that endpoints took the place of is refused with the new lines, before all else. The gate overrides are checked against the file's own mode.
 func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	doc, err := decodeYAML(file, data)
 	if err != nil {
 		return nil, err
 	}
+	if err := checkOldForms(doc); err != nil {
+		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
+	}
+	return parseFactory(file, doc, data, ad)
+}
+
+// parseFactory is ParseFactory once the old forms are gone from doc, which is what data holds.
+func parseFactory(file string, doc any, data []byte, ad Adapters) (*Factory, error) {
 	if err := checkOldScript(file, doc); err != nil {
 		return nil, err
 	}
@@ -462,7 +426,7 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 		return nil, err
 	}
 	if err := validate(file, "factory.schema.json", doc); err != nil {
-		return nil, nameCredentialKeys(err)
+		return nil, nameEndpointKeys(err)
 	}
 	if err := checkAgents(file, doc, ad); err != nil {
 		return nil, err
@@ -486,9 +450,6 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	if err := f.CheckGates(f.Mode); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
-	if err := f.checkLocal(ad); err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
-	}
 	if err := f.checkInactivity(); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
@@ -498,14 +459,6 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	if f.RunName != nil {
 		if err := f.RunName.check(); err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
-		}
-	}
-	// YAML and the schema refuse a non-finite or negative price first; this holds the line for a change there. 0 is allowed, as in the schema.
-	for _, name := range sortedKeys(f.Roles) {
-		if p := f.Roles[name].Price; p != nil {
-			if err := p.check(false); err != nil {
-				return nil, fmt.Errorf("%s: role %s: %w", file, name, err)
-			}
 		}
 	}
 	if err := f.checkSandbox(ad); err != nil {

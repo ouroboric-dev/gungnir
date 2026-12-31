@@ -18,7 +18,7 @@ roles:
 const paidRoles = `
 roles:
   planner: { agent: claude-code, model: opus }
-  reviewer-spec: { agent: opencode, model: openrouter/qwen }
+  reviewer-spec: { agent: opencode, model: qwen }
 endpoints:
   openrouter: { models: { qwen: { context: 1000, output: 100, price: { input: 1, output: 1 } } } }
 `
@@ -275,23 +275,3 @@ budget:
   per_run: { tokens: 1000, turns: 10, usd: 1 }
   per_day: { tokens: 2000, turns: 20, usd: 2 }
 `
-
-func TestARoleSaysWhetherItReadsImages(t *testing.T) {
-	f, err := ParseFactory("factory.yaml", []byte(`
-roles:
-  planner: { agent: opencode, model: openrouter/qwen }
-  reviewer-spec: { agent: opencode, model: openrouter/qwen/qwen4-35b-a3b, images: true }
-`+paidCaps+sandboxBlock), ad)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.Roles["planner"].Images || !f.Roles["reviewer-spec"].Images {
-		t.Errorf("images = %v, %v; want false, true", f.Roles["planner"].Images, f.Roles["reviewer-spec"].Images)
-	}
-	if _, err := ParseFactory("factory.yaml", []byte(`
-roles:
-  planner: { agent: opencode, model: openrouter/qwen, images: "yes" }
-`+paidCaps+sandboxBlock), ad); err == nil {
-		t.Error("a text value for images was accepted")
-	}
-}

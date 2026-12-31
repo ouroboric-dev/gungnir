@@ -35,14 +35,6 @@ func TestLoadFactoryRefusesAnEmptyAgentAsUnknown(t *testing.T) {
 	}
 }
 
-func TestLoadFactoryRefusesALocalModelOnAnAdapterThatCannotRunIt(t *testing.T) {
-	_, err := ParseFactory("factory.yaml", []byte("roles:\n  planner: { agent: claude-code, model: local/x }\n"+fullCaps+sandboxBlock), ad)
-	want := "factory.yaml: role planner: model local/x is local, and only opencode roles run local models, not claude-code"
-	if err == nil || err.Error() != want {
-		t.Errorf("error = %v, want %q", err, want)
-	}
-}
-
 func TestLoadFactoryRefusesAnAdapterOutsideASandbox(t *testing.T) {
 	_, err := ParseFactory("factory.yaml", []byte("roles:\n  r: { agent: claude-code, model: m }\n"+fullCaps), ad)
 	want := "factory.yaml: role r runs on claude-code, which runs only in a sandbox; add a sandbox section (spec §6)"

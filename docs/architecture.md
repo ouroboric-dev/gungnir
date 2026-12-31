@@ -115,8 +115,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   models the adapter knows. `Registry.Gateway` gives nil for an adapter without the function and for a local model.
 - Defines the model list of the local models: `models.schema.json`, `ParseModels` (the schema, then the checks it cannot make:
   one DNS label for the server name, a port that is not 8080, clean absolute folders, plain `args` keys and values) and
-  `Preset`, which writes llama-server's preset INI. The `models:` section of `factory.yaml` holds `file`, the path of that
-  list. `SandboxSpec.Models` (`ModelServer`: network, name, port) lets a sandbox reach the shared model server; `Validate`
+  `Preset`, which writes llama-server's preset INI. `SandboxSpec.Models` (`ModelServer`: network, name, port) lets a sandbox reach the shared model server; `Validate`
   checks it with `ValidModelHost` and `ValidModelNetwork`.
 - `SandboxSpec.Gateway` (`Gateway`: network, name, port; change credential-gateway-claude-code) lets a sandbox reach the
   gateway through which its session reaches its provider, alone or beside `Models`. `Validate` holds it to the model
@@ -154,10 +153,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   one entry for each project by the exact text of `project`, with `kind` (only `command`), `command`, and the optional
   `scope`, `url` and `token_env`, the name of the environment variable that holds the credential, never its value.
   In place of `token_env` an entry may hold `token` (`CredentialSource`), a map with the one key `command`: a program
-  and its arguments, run with no shell, that gives the credential; an entry that has both is refused. The optional
-  `credentials` map of `factory.yaml` (`Factory.Credentials`) takes the same form under its only keys, `claude`
-  (`CredentialClaude`) and `openrouter` (`CredentialOpenRouter`). `Factory.NamesCredentialCommand` says whether the
-  config names a command in either place. Gungnir runs no command.
+  and its arguments, run with no shell, that gives the credential; an entry that has both is refused. `Factory.NamesCredentialCommand` says whether the
+  config names a command here or at an endpoint. Gungnir runs no command.
   `TrackerTokenEnv` is `YGG_TRACKER_TOKEN`.
 - Says where models are served (change model-endpoints): `endpoints` of `factory.yaml` (`Factory.Endpoints`, `Endpoint`)
   maps a name to `url`, `api`, `credential` (a `command` or the name of a variable, `env`), `paid`, `private` and
@@ -174,6 +171,11 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   tokens that is left out reads as the input price, and one that is written as 0 stays 0. `claude` takes no `models`.
   `EndpointModel.Effort` gives the word that a role's sessions send: the role's, else the highest of `efforts`, else
   `off`, and none when the model lists none. A word that is not listed is refused.
+- Refuses a `factory.yaml` from before endpoints, with the lines that take the place of each old key and none of its
+  values: the blocks `credentials` and `models`, a role's `price` and `images`, and a role's `model` that holds a place
+  (a `/`), such as `openrouter/…` or `local/…`. `ParseFactoryOfOldRun` is for a command that only reads or cleans a run:
+  it takes such a config too and drops the old blocks, so no command of `credentials` comes out of it. The Go fields of the
+  old keys stand empty until nothing uses them.
 - Defines the ledger fields that `ygg view metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a
@@ -481,7 +483,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   string for the screen itself), `seen`, `change` and `verify`, none of the three blank. `UIReview.Check` refuses a
   hold with no finding and a pass with one, which the schema does not say, and holds the schema's rules too, for a
   review that Odin builds. The review's role in the factory's graphs is `design-reviewer`: role names are open
-  (`factory.yaml` `roles`), and its model must read images (`roles.<role>.images`); whether the role is set is Odin's
+  (`factory.yaml` `roles`), and its model must read images at its endpoint (`EndpointModel.Images`); whether the role is set is Odin's
   to check.
 - The rendered check (change ui-design-quality, UI-Q07). Odin draws each prototype with the web realm's pinned browser
   and refuses on measured rules. Gungnir holds the two keys and the numbers, and draws nothing. `pack.yaml` `leaf.renders`
@@ -566,9 +568,9 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   reaches its provider. Its `String` and `GoString` hide both, so a task printed with `%v`, `%+v` or `%#v` holds neither.
 - `Task.Images` lists PNG files in the session's working folder (relative paths, no `..`; `Task.CheckImages` refuses the rest).
   An adapter that reads images implements `ImageReader`; one that does not implement it reads none. A task with images
-  goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `factory.yaml`
-  `roles.<role>.images` (a boolean, false by default) says that the role's model reads images; `claude-code` reads them
-  whatever it says.
+  goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `images` of a
+  model at its endpoint (`EndpointModel.Images`, false by default) says that it reads images; `claude-code` reads them
+  whatever a config says.
 - `roles.<role>.inactivity` (a Go duration from `30s` to `1h`, such as `10m`) sets how long an adapter waits for a
   session's output before it stops the session (`Config.Inactivity`); unset means five minutes for `opencode` and no limit
   for `claude-code`. `scripted` roles ignore it, and the factory check refuses a value that is not a duration in that range.
