@@ -652,3 +652,27 @@ func TestAGraphPartReadsMergeKeysAsSchemaTwo(t *testing.T) {
 		}
 	}
 }
+
+func TestRolesOfAGraphPart(t *testing.T) {
+	const node = "nodes:\n  - { id: look, step: a/look }\n"
+	p, err := ParseGraphPart("graph.yaml", []byte(partHead+"roles:\n  reviewer: { agent: pi, model: glm-5, reasoning: low }\n  planner: { agent: claude-code, model: opus }\n"+node))
+	if err != nil {
+		t.Fatalf("ParseGraphPart() = %v", err)
+	}
+	want := map[string]Choice{"reviewer": {Agent: "pi", Model: "glm-5", Reasoning: "low"}, "planner": {Agent: "claude-code", Model: "opus"}}
+	if !reflect.DeepEqual(p.Roles, want) {
+		t.Errorf("Roles = %+v, want %+v", p.Roles, want)
+	}
+	for roles, want := range map[string][]string{
+		"{ r: { agent: pi, model: openrouter/z-ai/glm-5 } }": {"graph.yaml", "graph test", "roles.r.model", "no place"},
+		"{ r: { agent: pi } }":                               {"/roles/r", "model"},
+		"{ r: { agent: pi, model: m, reasoning: max } }":     {"/roles/r/reasoning"},
+		"{ r: { agent: pi, model: m, endpoint: home } }":     {"/roles/r", "endpoint"},
+		"{}": {"/roles"},
+	} {
+		_, err := ParseGraphPart("graph.yaml", []byte(partHead+"roles: "+roles+"\n"+node))
+		refusal(t, roles, err, want...)
+	}
+	_, err = ParseGraphPart("graph.yaml", []byte(partHead+"nodes:\n  - { id: look, step: a/look, choice: { agent: pi, model: m, graph: a/b } }\n"))
+	refusal(t, "a choice at a use", err, "look", "choice", "roles")
+}

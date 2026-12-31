@@ -20,15 +20,16 @@ const GraphPartSchema = 3
 // GraphPart is a graph part of a process library, graphs/<name>/graph.yaml (spec §3.4). ParseGraphPart reads it; the
 // resolver expands it into a flat schema-2 Graph.
 type GraphPart struct {
-	Name        string           `yaml:"name"`
-	Version     string           `yaml:"version"`
-	Schema      int              `yaml:"schema"`       // GraphPartSchema
-	Serves      []string         `yaml:"serves"`       // the realms it serves: at least one, each gungnir.ValidRealm
-	DesignInput bool             `yaml:"design_input"` // the run needs a design input, as a graph pack's design_input
-	Inputs      []string         `yaml:"inputs"`       // the names an including graph binds at its use (an included graph only)
-	Outputs     []string         `yaml:"outputs"`      // the node ids an including graph may read (an included graph only)
-	Params      map[string]Param `yaml:"params"`       // spec §3.5: each sets a path of node ids, then a field or a parameter of a use
-	Nodes       []PartNode       `yaml:"nodes"`
+	Name        string            `yaml:"name"`
+	Version     string            `yaml:"version"`
+	Schema      int               `yaml:"schema"`       // GraphPartSchema
+	Serves      []string          `yaml:"serves"`       // the realms it serves: at least one, each gungnir.ValidRealm
+	DesignInput bool              `yaml:"design_input"` // the run needs a design input, as a graph pack's design_input
+	Inputs      []string          `yaml:"inputs"`       // the names an including graph binds at its use (an included graph only)
+	Outputs     []string          `yaml:"outputs"`      // the node ids an including graph may read (an included graph only)
+	Roles       map[string]Choice `yaml:"roles"`        // which agent and model a role has at this graph's own steps, and at those of a graph it includes that says nothing of the role
+	Params      map[string]Param  `yaml:"params"`       // spec §3.5: each sets a path of node ids, then a field or a parameter of a use
+	Nodes       []PartNode        `yaml:"nodes"`
 }
 
 // PartNode is a node of a graph part: an inline node, which is exactly a schema-2 Node of its kind and place, or a
@@ -230,7 +231,8 @@ var useKeys = map[string][]string{
 //     when it holds no use) and the outputs of an agent, a loop and its reviewers;
 //   - the ids of the part's nodes and uses, bodies included, are unique, and no id, reviewer id, input, output,
 //     bind name, parameter name or the part's name holds "--", which is reserved for includes (spec §3.6);
-//   - serves names realms;
+//   - serves names realms, and a model in roles has a common name;
+//   - no node holds a choice, which the resolver writes;
 //   - each parameter declares a valid default, and sets a path of node ids, dots between them, then a field of
 //     spec §3.5's graph list, the key step, loop or graph of a use (of that kind), or a parameter name; never a
 //     field of spec §3.5's never-list.
@@ -238,7 +240,7 @@ var useKeys = map[string][]string{
 // What needs the parts a use names, or nodes a use adds, is the resolver's: references between nodes (input,
 // reviews, reruns, back_to, from, over, deviation_from, bind's nodes, outputs), a grade's place, the types of
 // inputs, the session keys against node ids, whether a parameter's path reaches a node, and a field both written
-// and set. The resolver parses the flat graph back with ParseGraph, which runs every schema-2 check.
+// and set, and whether a step has each role of roles. The resolver parses the flat graph back with ParseRunGraph, which runs every schema-2 check.
 func ParseGraphPart(file string, data []byte) (*GraphPart, error) {
 	doc, err := decodeYAML(file, data)
 	if err != nil {
@@ -283,6 +285,9 @@ func ParseGraphPart(file string, data []byte) (*GraphPart, error) {
 		if strings.Contains(out, "--") {
 			return nil, c.reserved("the output " + out)
 		}
+	}
+	if err := checkRoles(p.Roles); err != nil {
+		return nil, c.fail("%v", err)
 	}
 	if err := c.nodes(p.Nodes); err != nil {
 		return nil, err

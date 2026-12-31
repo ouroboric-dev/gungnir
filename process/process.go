@@ -43,7 +43,7 @@ type Resolved struct {
 	Name, Version string // the top graph's
 	DesignInput   bool
 	Serves        []string
-	Flat          *schema.Graph     // schema 2, parsed back by schema.ParseGraph
+	Flat          *schema.Graph     // schema 2, parsed back by schema.ParseRunGraph
 	FlatYAML      []byte            // what Odin writes as the process pack's graph.yaml
 	Files         map[string][]byte // process pack path -> bytes: every prompt the flat graph names
 	Record        schema.Process    // spec §3.8, without the skills hash and the fingerprint
@@ -51,8 +51,8 @@ type Resolved struct {
 
 // Resolve resolves the request's graph (spec §3.7): it reads every part through its library's FS, expands the uses
 // of steps, loops and graphs into nodes (an included graph's ids prefixed by its use's id, spec §3.6), binds their
-// input names, writes each prompt under parts/<library>/<level>/<part>/,
-// encodes the flat graph, parses it back with schema.ParseGraph and checks its prompts. A refusal names the part and
+// input names, writes the choice of an agent and a model at each step, writes each prompt under parts/<library>/<level>/<part>/,
+// encodes the flat graph, parses it back with schema.ParseRunGraph and checks its prompts. A refusal names the part and
 // the rule; one of the flat graph names the part each node it names comes from. The same request gives the same
 // bytes.
 func Resolve(req Request) (*Resolved, error) {
@@ -91,12 +91,15 @@ func Resolve(req Request) (*Resolved, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := x.allTaken(f); err != nil {
+		return nil, fmt.Errorf("%s: %w", top, err)
+	}
 	flat := &schema.Graph{Name: g.Name, Version: g.Version, Schema: schema.GraphSchema, Nodes: nodes}
 	data, err := encodeGraph(flat)
 	if err != nil {
 		return nil, fmt.Errorf("%s: the resolved graph cannot be written: %w", top, err)
 	}
-	parsed, err := schema.ParseGraph(flatFile, data)
+	parsed, err := schema.ParseRunGraph(flatFile, data)
 	if err != nil {
 		return nil, x.refused(top, err)
 	}
@@ -119,7 +122,7 @@ func Resolve(req Request) (*Resolved, error) {
 	}, nil
 }
 
-// flatFile is the name the flat graph has in the process pack, and in the refusals of ParseGraph.
+// flatFile is the name the flat graph has in the process pack, and in the refusals of ParseRunGraph.
 const flatFile = "graph.yaml"
 
 // namedNode finds the nodes a refusal of ParseGraph or CheckPrompts names: an id after node, loop, gate, from,

@@ -15,6 +15,7 @@
     "inputs": { "type": "array", "uniqueItems": true, "items": { "$ref": "graph.schema.json#/$defs/id" }, "description": "the names an including graph binds at its use; an included graph only" },
     "outputs": { "type": "array", "uniqueItems": true, "items": { "$ref": "graph.schema.json#/$defs/id" }, "description": "the node ids an including graph may read; an included graph only" },
     "params": { "$ref": "params.schema.json#/$defs/params" },
+    "roles": { "$ref": "graph.schema.json#/$defs/roles" },
     "nodes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/node" } }
   },
   "$defs": {

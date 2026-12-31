@@ -46,6 +46,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   use is refused, naming it. A foreach or fanout body may hold uses. No id or part name holds `--`, which is reserved for
   includes. A graph parameter `sets` a path of node ids, then a field of spec §3.5's graph list, a use's `step`, `loop` or
   `graph`, or a parameter of the used part; the never-list is refused at parse. What needs the used parts is the resolver's.
+  Its `roles` say which agent and model a role has, as a graph pack's do.
 - Says which runs need a design input (change product-ui-from-design-system): a graph pack's `design_input: true`
   (refused on a pack with no graph), and a build realm's `leaf.ui: true` for a leaf with a user interface.
 - Gives a graph a schema version: `graph.yaml` states `schema: 2` (required, an integer; 2 is what
@@ -372,7 +373,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `bind` or by scope, and `input_names` records a name that differs from its node id. Each prompt is copied to
   `parts/<library>/<level>/<part>/<file>`, which the flat node names. It refuses the level order, a missing library, part or
   file, a symbolic link or a file that is not regular, a manifest above 1 MiB, and more than 5000 files or 64 MiB read from a
-  library (Odin's realm limits). It parses its output back with `ParseGraph` and checks the prompts with
+  library (Odin's realm limits). It parses its output back with `ParseRunGraph` and checks the prompts with
   `Graph.CheckPromptFiles` (`CheckPrompts` on files in memory), naming the part each refused node comes from. It imports
   only Gungnir, the standard library and yaml.v3. A graph use (an include, PL-T07) adds the included graph's nodes, with
   ids `<use id>--<id>` when the use has an id and their own ids when it has none; every reference inside is renamed the
@@ -390,6 +391,13 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   path (`tasks.implement.attempts`) and layer, sorted, and `graph`, `version`, `local` and `flat_sha256`; Odin adds the
   skills hash and the fingerprint. `schema.ReviewersFromSteps` gives a `steps` value's reviewers their part names as
   ids, for `ParseLoop`'s default and the resolver's value alike.
+- The resolver writes the choice of an agent and a model at each step (change model-endpoints): the key `choice` of an agent
+  or a loop node and of a reviewer in the flat graph, with the `graph` that made it, `<library>/<graph>`. One map for the flat graph
+  could not say it, since two included graphs may both have a `reviewer`. The role that the step has in this run
+  decides, also one that a parameter gave. The graph that wrote the step or its use answers first. Where it says nothing of the
+  role, the nearest graph around it that does answers, for that role alone. Where none does, the key is left out, so a graph
+  without `roles` has the flat graph and the hash that it had before. A graph whose `roles` hold a role that no
+  step takes, neither in this run nor with the graph's own parameters, is refused.
 - The words of the graph contract (change graph-editor, GE-T15) are in `schema/about.go`, so the page that explains
   a graph and the rules that check it have one source. `AboutKind(kind)` gives one sentence for each node kind and
   for `reviewer` (`KindReviewer`), `AboutField(key)` one for each key that `graph.schema.json` allows on a node or
