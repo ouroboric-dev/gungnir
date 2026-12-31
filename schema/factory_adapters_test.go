@@ -26,13 +26,10 @@ func TestLoadFactoryRefusesAnUnknownAgent(t *testing.T) {
 	}
 }
 
-func TestLoadFactoryRefusesAnEmptyAgentAsUnknown(t *testing.T) {
-	want := "factory.yaml: jsonschema validation failed with 'https://github.com/ouroboric-dev/gungnir/schema/factory.schema.json#'\n" +
-		"- at '/roles/planner/agent': value must be one of 'claude-code', 'opencode', 'scripted'"
+// An empty agent is none, not an unknown one: the entry holds a model alone.
+func TestLoadFactoryRefusesAnEmptyAgent(t *testing.T) {
 	_, err := ParseFactory("factory.yaml", []byte("roles:\n  planner: { agent: \"\", model: x }\n"+fullCaps), ad)
-	if err == nil || err.Error() != want {
-		t.Errorf("error = %q, want %q", err, want)
-	}
+	refusal(t, "an empty agent", err, "factory.yaml: roles.planner: model without agent")
 }
 
 func TestLoadFactoryRefusesAnAdapterOutsideASandbox(t *testing.T) {

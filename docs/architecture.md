@@ -596,12 +596,16 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `images` of a
   model at its endpoint (`EndpointModel.Images`, false by default) says that it reads images; `claude-code` reads them
   whatever a config says.
+- `roles` of `factory.yaml` may be absent or empty, since a graph can choose everything (change model-endpoints). An entry
+  holds an `agent` and a `model` together, or neither and only limits (`inactivity`); one without the other is refused,
+  and so are `reasoning` and `options` without the two. `Role.Agent` is then empty, and a reader must not look it up as
+  an adapter. Whether each step of a graph has an agent and a model is Odin's to check.
 - `roles.<role>.inactivity` (a Go duration from `30s` to `1h`, such as `10m`) sets how long an adapter waits for a
   session's output before it stops the session (`Config.Inactivity`); unset means five minutes for `opencode` and no limit
   for `claude-code`. `scripted` roles ignore it, and the factory check refuses a value that is not a duration in that range.
 - `roles.<role>.options` (`Role.Options`, a map) is the adapter's own block, such as `options: { script: toy.yaml }` of a
   `scripted` role. The JSON schema asks only for an object; after its other checks the loader calls `Adapters.CheckOptions`
-  for every role, and `agent.Registry` holds the block to the `Options` schema of the adapter's spec (`schema.ValidateOptions`).
+  for every role with an agent, and `agent.Registry` holds the block to the `Options` schema of the adapter's spec (`schema.ValidateOptions`).
   An unknown key, a wrong type or a missing key is an error of one line that names the role and the key, such as
   `role designer: options: unknown key "scrpt"`; an adapter whose spec has no schema takes no options. `script:` is no
   longer a field of the role.

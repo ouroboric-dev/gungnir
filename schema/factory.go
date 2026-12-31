@@ -254,7 +254,8 @@ type Skills struct {
 	PrivateDir string `yaml:"private_dir"` // an operator's private skills, which run.json records
 }
 
-// Role maps a role to an agent adapter and a model (spec §5).
+// Role maps a role to an agent adapter and a model (spec §5). Agent and Model are both empty when the entry holds only
+// limits: a graph then has to choose, and no adapter is looked up for "".
 type Role struct {
 	Agent      string `yaml:"agent"`
 	Model      string `yaml:"model"`
@@ -434,6 +435,9 @@ func parseFactory(file string, doc any, data []byte, ad Adapters) (*Factory, err
 	if err := checkReplaceKeys(doc); err != nil {
 		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
 	}
+	if err := checkRoleEntries(doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
 	if err := validate(file, "factory.schema.json", doc); err != nil {
 		return nil, nameEndpointKeys(err)
 	}
@@ -477,6 +481,9 @@ func parseFactory(file string, doc any, data []byte, ad Adapters) (*Factory, err
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	for _, name := range sortedKeys(f.Roles) {
+		if f.Roles[name].Agent == "" {
+			continue // it has no options either
+		}
 		if err := ad.CheckOptions(f.Roles[name]); err != nil {
 			return nil, fmt.Errorf("%s: role %s: %w", file, name, err)
 		}
@@ -492,7 +499,7 @@ func checkAgents(file string, doc any, ad Adapters) error {
 	var lines []string
 	for _, name := range sortedKeys(roles) {
 		role, _ := roles[name].(map[string]any)
-		if agent, _ := role["agent"].(string); !ad.Known(agent) {
+		if agent, _ := role["agent"].(string); agent != "" && !ad.Known(agent) {
 			ptr := strings.NewReplacer("~", "~0", "/", "~1").Replace(name)
 			lines = append(lines, fmt.Sprintf("\n- at '/roles/%s/agent': value must be one of '%s'", ptr, strings.Join(ad.Names(), "', '")))
 		}
@@ -604,7 +611,7 @@ func (f *Factory) checkSandbox(ad Adapters) error {
 	}
 	if f.Sandbox == nil {
 		for _, r := range sortedKeys(f.Roles) {
-			if agent := f.Roles[r].Agent; ad.SandboxOnly(agent) {
+			if agent := f.Roles[r].Agent; agent != "" && ad.SandboxOnly(agent) {
 				return fmt.Errorf("role %s runs on %s, which runs only in a sandbox; add a sandbox section (spec §6)", r, agent)
 			}
 		}

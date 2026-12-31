@@ -29,7 +29,7 @@ type Adapters interface {
 	// SandboxOnly reports whether the adapter runs only in a sandbox.
 	SandboxOnly(name string) bool
 	// CheckOptions refuses a role whose options: block its adapter does not accept. The loader calls it for
-	// every role, after its own checks, and prefixes the error with the file and the role.
+	// every role with an agent, after its own checks, and prefixes the error with the file and the role.
 	CheckOptions(role Role) error
 }
 
