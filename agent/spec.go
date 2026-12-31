@@ -12,30 +12,62 @@ import (
 
 // Spec describes one adapter.
 type Spec struct {
-	Name        string
-	New         func(role schema.Role, env Env) (gungnir.Agent, error)
-	ReadsImages func(role schema.Role) bool
-	Paid        func(role schema.Role) bool              // bills a paid API; nil means it does not
-	RunsLocal   bool                                     // may name a local/<name> model
-	SandboxOnly bool                                     // false only for scripted
-	Hosts       func(role schema.Role) []string          // firewall hosts; not asked for a local model
-	Options     *jsonschema.Schema                       // the shape of options:; nil means the adapter takes none
-	Doctor      func(role schema.Role, env Env) []string // warnings for ygg doctor; may be nil
-	// Gateway says what a role reaches through a gateway, and refuses a model that is not on its lists with the
-	// names it knows; nil for an adapter that uses no gateway. Not asked for a local model.
-	Gateway func(role schema.Role) (*GatewayNeed, error)
+	Name string
+	// API is the protocol that the adapter speaks, schema.APIOpenAI or schema.APIAnthropic: only an endpoint of that
+	// protocol can serve it. "" is for an adapter that asks no model, so it needs no place.
+	API string
+	// Program is the program that a session runs, by the name that the gateway's lists have for it; "" for none.
+	Program string
+	// New makes the adapter for one step. It starts nothing, so the engine calls it for every step before anything
+	// starts: its error refuses the run, such as one for a place that the adapter cannot use.
+	New func(s Settings, p Place, env Env) (gungnir.Agent, error)
+	// ReadsImages says whether a session at the place reads pictures, before the adapter is made; nil means never.
+	ReadsImages func(p Place) bool
+	SandboxOnly bool               // false only for scripted
+	Options     *jsonschema.Schema // the shape of options:; nil means the adapter takes none
+	// Remarks are what a person should know of the place before a run, each one line for the table of steps, such as
+	// that no maker shows in the model's name; nil for none.
+	Remarks func(p Place) []string
+	// Doctor gives warnings on this machine for ygg doctor, each as "<what>: <message>"; nil for none.
+	Doctor func(env Env) []string
 }
 
-// GatewayNeed is what a role reaches through a gateway.
-type GatewayNeed struct {
-	Provider string   // "anthropic"
-	Models   []string // the full names a session of the role may ask for
+// NeedsPlace reports whether a session of the adapter is served at an endpoint. Each that does reaches it through a
+// gateway (gungnir.Task.Gateway), so no adapter names a host.
+func (s Spec) NeedsPlace() bool { return s.API != "" }
+
+// Settings are what the operator's config says of the adapter itself.
+type Settings struct {
+	Inactivity string         // a duration, the endpoint's or else the role's; "" means the adapter's own
+	Options    map[string]any // the role's options:, held to Spec.Options
+}
+
+// Place is where one step is served, with the facts of its model there (schema.EndpointModel). It holds neither a
+// price nor whether the endpoint is paid, since the money is the engine's, and no name or address of the endpoint.
+type Place struct {
+	Kind    string   // schema.EndpointClaude, schema.EndpointOpenRouter or OwnEndpoint (KindOf)
+	Model   string   // the endpoint's own name for the model; gungnir.Task.Model holds the same
+	Context int      // tokens; 0 at claude, whose program knows its models
+	Output  int      // the longest answer, in tokens; 0 at claude
+	Images  bool     // the model reads pictures there
+	Efforts []string // the words of effort that the model takes there; none when nobody listed them
+	Effort  string   // the word to send (schema.EndpointModel.Effort): "off" is sent as none, and "" sends nothing
+}
+
+// OwnEndpoint is the kind of every endpoint that ygg does not know.
+const OwnEndpoint = "own"
+
+// KindOf returns the kind of the endpoint called name in the config.
+func KindOf(name string) string {
+	if _, known := schema.KnownEndpoint(name); known {
+		return name
+	}
+	return OwnEndpoint
 }
 
 // Env is what the engine gives an adapter when it makes one.
 type Env struct {
 	Privacy   string // factory.yaml's privacy: "", "standard" or "strict"
-	Models    *schema.ModelList
 	Getenv    func(string) string
 	ConfigDir string
 }
@@ -70,22 +102,6 @@ func (r Registry) Names() []string {
 	return names
 }
 
-// Paid reports whether the role bills a paid API. An adapter the registry does not hold is paid, so it needs a
-// spend limit until someone lists it.
-func (r Registry) Paid(role schema.Role) bool {
-	s, ok := r.Find(role.Agent)
-	if !ok {
-		return true
-	}
-	return s.Paid != nil && s.Paid(role)
-}
-
-// RunsLocal reports whether the adapter may name a local model.
-func (r Registry) RunsLocal(name string) bool {
-	s, ok := r.Find(name)
-	return ok && s.RunsLocal
-}
-
 // SandboxOnly reports whether the adapter runs only in a sandbox. An adapter the registry does not hold does.
 func (r Registry) SandboxOnly(name string) bool {
 	s, ok := r.Find(name)
@@ -100,28 +116,4 @@ func (r Registry) CheckOptions(role schema.Role) error {
 		return nil
 	}
 	return schema.ValidateOptions(role, s.Options)
-}
-
-// Hosts returns the hosts a sandbox must open for the role's adapter: the model's API. A local model has none,
-// as the sandbox reaches the model server over its own network.
-func Hosts(r Registry, role schema.Role) []string {
-	if _, local := schema.LocalModel(role.Model); local {
-		return nil
-	}
-	if s, ok := r.Find(role.Agent); ok && s.Hosts != nil {
-		return s.Hosts(role)
-	}
-	return nil
-}
-
-// Gateway returns what the role's adapter needs a gateway for: nil for a local model, whose sandbox reaches the
-// model server over its own network, and for an adapter that uses none.
-func (r Registry) Gateway(role schema.Role) (*GatewayNeed, error) {
-	if _, local := schema.LocalModel(role.Model); local {
-		return nil, nil
-	}
-	if s, ok := r.Find(role.Agent); ok && s.Gateway != nil {
-		return s.Gateway(role)
-	}
-	return nil, nil
 }

@@ -111,17 +111,21 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `deps_bump`). A reward of 0 is still written. A refusal has one reason: `retired`, `missing_suite`,
   `brief_changed`, `bad_manifest` or `bad_task`.
 - Defines `Usage.BilledUSD`, the part of a session's cost that a paid API bills. The dollar caps count it, and not the
-  cost figure of a subscription's sessions, which is what they would cost on the API and which nobody charges. A local
-  model (`local/<name>` on an adapter that runs one) bills nothing either: `schema.PaidModel(ad, agent, model)` is false
-  for it. The caps count dollars, and need a `usd`, when an endpoint of `factory.yaml` is paid and serves a model
-  (`Factory.PaysPerToken`), whatever a role's agent or model is called. The schema never names an adapter: it asks `schema.Adapters` (`Known`, `Names`, `Paid`, `RunsLocal`,
+  cost figure of a subscription's sessions, which is what they would cost on the API and which nobody charges. `Usage.CostFromGateway`
+  says that a cost was made from what the gateway reported; the engine sets it, and an adapter that knows no cost leaves
+  the cost 0. The caps count dollars, and need a `usd`, when an endpoint of `factory.yaml` is paid and serves a model
+  (`Factory.PaysPerToken`), whatever a role's agent or model is called. The schema never names an adapter: it asks `schema.Adapters` (`Known`, `Names`,
   `SandboxOnly`, `CheckOptions`), which `agent.Registry` implements. `schema/schematest` holds a stand-in for tests.
-- Describes the agent adapters: package `agent` holds `Spec` (name, how to make the adapter, whether it reads images, is
-  paid, runs local models, runs only in a sandbox, its firewall hosts and the JSON schema of its `options:`), `Registry` (the list of specs), `Hosts` and
-  `ResolveLocal`, which reads a `local/<name>` model from the model list. The adapters live in gleipnir.
-- Says what a role reaches through a gateway (change credential-gateway-claude-code): `Spec.Gateway` gives a
-  `GatewayNeed` (the provider and the full model names a session of the role may ask for), or an error that names the
-  models the adapter knows. `Registry.Gateway` gives nil for an adapter without the function and for a local model.
+- Describes the agent adapters: package `agent` holds `Spec` and `Registry`, the list of specs. A spec says which
+  protocol the adapter speaks (`API`), which program it runs (`Program`), whether it runs only in a sandbox, the JSON
+  schema of its `options:`, whether it reads images at a place, its remarks on a place for the table of steps
+  (`Remarks`) and its warnings on the machine for `ygg doctor` (`Doctor`). It names no host and says nothing of money. The
+  adapters live in gleipnir.
+- Says what an adapter is made from (`Spec.New`): `Settings` (inactivity and options), one `Place` and `Env`. A place is
+  the kind of the endpoint (`KindOf`: `claude`, `openrouter` or `own`, never the operator's name for it), its own name for
+  the model, `Context`, `Output`, `Images`, the listed `Efforts` and the `Effort` to send, where `off` is sent as `none` and
+  an empty one is not sent. An adapter with no `API`, such as `scripted`, needs no place (`Spec.NeedsPlace`); every other
+  one reaches its endpoint through a gateway. `New` starts nothing, so its error refuses a run before it starts.
 - Defines the model list of the local models: `models.schema.json`, `ParseModels` (the schema, then the checks it cannot make:
   one DNS label for the server name, a port that is not 8080, clean absolute folders, plain `args` keys and values) and
   `Preset`, which writes llama-server's preset INI. `SandboxSpec.Models` (`ModelServer`: network, name, port) lets a sandbox reach the shared model server; `Validate`
@@ -195,8 +199,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Refuses a `factory.yaml` from before endpoints, with the lines that take the place of each old key and none of its
   values: the blocks `credentials` and `models`, a role's `price` and `images`, and a role's `model` that holds a place
   (a `/`), such as `openrouter/…` or `local/…`. `ParseFactoryOfOldRun` is for a command that only reads or cleans a run:
-  it takes such a config too and drops the old blocks, so no command of `credentials` comes out of it. The Go fields of the
-  old keys stand empty until nothing uses them.
+  it takes such a config too and drops the old blocks, so no command of `credentials` comes out of it.
 - Defines the ledger fields that `ygg view metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a
@@ -593,7 +596,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - `Task.Output` names the contract a session returns, and `Result.Submitted` holds the output document of the last
   accepted `submit`; when that call named a draft file, the adapter reads the file from the workspace. An adapter that hands outputs back through `ygg-submit` implements `Submitter`.
 - `Task.Gateway` (`SessionGateway`: the gateway's address and the session's placeholder, or nil) says how a session
-  reaches its provider. Its `String` and `GoString` hide both, so a task printed with `%v`, `%+v` or `%#v` holds neither.
+  reaches its endpoint; it is nil only for an adapter that needs no place. Its `String` and `GoString` hide both, so a task
+  printed with `%v`, `%+v` or `%#v` holds neither. `Task.Model` is the endpoint's own name for the model.
 - `Task.Images` lists PNG files in the session's working folder (relative paths, no `..`; `Task.CheckImages` refuses the rest).
   An adapter that reads images implements `ImageReader`; one that does not implement it reads none. A task with images
   goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `images` of a

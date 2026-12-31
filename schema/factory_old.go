@@ -33,20 +33,8 @@ func ParseFactoryOfOldRun(file string, data []byte, ad Adapters) (*Factory, erro
 			}
 		}
 	}
-	// data still holds the old keys. The schema refused every other unknown key.
-	return parseFactory(file, doc, data, ad, unmarshalWithoutOld)
-}
-
-// unmarshalWithoutOld is yaml.Unmarshal into a Factory that then loses what is gone from the format.
-func unmarshalWithoutOld(data []byte, v any) error {
-	err := yaml.Unmarshal(data, v)
-	f := v.(*Factory)
-	f.Credentials, f.Models = nil, nil
-	for name, r := range f.Roles {
-		r.Price, r.Images = nil, false
-		f.Roles[name] = r
-	}
-	return err
+	// data still holds the old keys, and Factory has no field for them. The schema refused every other unknown key.
+	return parseFactory(file, doc, data, ad, yaml.Unmarshal)
 }
 
 // newModelLines is an entry of a model at its endpoint. In these lines, <…> is the operator's to fill in.

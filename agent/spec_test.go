@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -9,66 +10,77 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/ouroboric-dev/gungnir"
 	"github.com/ouroboric-dev/gungnir/schema"
 )
 
-func localList() *schema.ModelList {
-	return &schema.ModelList{
-		Server: schema.ModelServerConfig{Name: "llama", Network: "ygg-models", Port: 8080},
-		Models: map[string]schema.LocalModelConfig{
-			"qwen": {File: "q.gguf", Context: 32768, Output: 4096, Price: schema.Price{Input: 0.1, Output: 0.2}},
+func testRegistry() Registry {
+	return Registry{{Name: "alpha", API: schema.APIOpenAI, Program: "alpha-cli", SandboxOnly: true}, {Name: "beta"}}
+}
+
+// madeFor is an adapter that keeps what it was made from.
+type madeFor struct {
+	settings Settings
+	place    Place
+	env      Env
+}
+
+func (madeFor) Name() string { return "alpha" }
+func (madeFor) Run(context.Context, gungnir.Task) (gungnir.Result, error) {
+	return gungnir.Result{}, nil
+}
+func (m madeFor) ReadsImages() bool { return m.place.Images }
+
+func TestAnAdapterIsMadeForAPlace(t *testing.T) {
+	alpha := Spec{Name: "alpha", API: schema.APIOpenAI, Program: "alpha-cli",
+		New: func(s Settings, p Place, env Env) (gungnir.Agent, error) {
+			if p.Kind == schema.EndpointOpenRouter && len(p.Efforts) == 0 {
+				return nil, errors.New("give the model its efforts")
+			}
+			return madeFor{s, p, env}, nil
+		},
+		ReadsImages: func(p Place) bool { return p.Images },
+		Remarks: func(p Place) []string {
+			if p.Kind == OwnEndpoint {
+				return []string{"no maker shows in the name " + p.Model}
+			}
+			return nil
 		},
 	}
-}
-
-func testRegistry() Registry {
-	return Registry{
-		{Name: "alpha", Hosts: func(schema.Role) []string { return []string{"api.example.com"} }, RunsLocal: true, SandboxOnly: true, Paid: func(schema.Role) bool { return true }},
-		{Name: "beta"},
-	}
-}
-
-func TestHostsOfALocalModelIsEmpty(t *testing.T) {
-	r := testRegistry()
-	if h := Hosts(r, schema.Role{Agent: "alpha", Model: "local/qwen"}); h != nil {
-		t.Errorf("a local model's hosts = %v, want none", h)
-	}
-	if h := Hosts(r, schema.Role{Agent: "alpha", Model: "vendor/x"}); !slices.Equal(h, []string{"api.example.com"}) {
-		t.Errorf("hosts = %v, want the spec's", h)
-	}
-	if h := Hosts(r, schema.Role{Agent: "beta", Model: "x"}); h != nil {
-		t.Errorf("a spec with no Hosts gives %v, want none", h)
-	}
-	if h := Hosts(r, schema.Role{Agent: "nope", Model: "x"}); h != nil {
-		t.Errorf("an unknown agent gives %v, want none", h)
-	}
-}
-
-func TestResolveLocalGivesWhatFillLocalGives(t *testing.T) {
-	got, err := ResolveLocal(schema.Role{Agent: "opencode", Model: "local/qwen"}, localList())
+	settings := Settings{Inactivity: "10m", Options: map[string]any{"a": 1}}
+	place := Place{Kind: OwnEndpoint, Model: "glm-5-q8", Context: 262144, Output: 32768, Images: true, Efforts: []string{"low", "off"}, Effort: "off"}
+	a, err := alpha.New(settings, place, Env{Privacy: "strict", ConfigDir: "/c"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Local{BaseURL: "http://llama:8080/v1", Context: 32768, Output: 4096, Price: schema.Price{Input: 0.1, Output: 0.2}}
-	if got != want {
-		t.Errorf("ResolveLocal() = %+v, want %+v", got, want)
+	if got := a.(madeFor); !reflect.DeepEqual(got.place, place) || !reflect.DeepEqual(got.settings, settings) || got.env.Privacy != "strict" {
+		t.Errorf("made from %+v", got)
 	}
-	own := schema.Price{Input: 3, Output: 4}
-	got, err = ResolveLocal(schema.Role{Agent: "opencode", Model: "local/qwen", Price: &own}, localList())
-	if err != nil || got.Price != own {
-		t.Errorf("a role's own price: ResolveLocal() = %+v, %v, want price %+v", got, err, own)
+	// What the adapter says before it is made is what it says once it is.
+	if alpha.ReadsImages(place) != a.(gungnir.ImageReader).ReadsImages() {
+		t.Error("ReadsImages differs")
 	}
-	for _, c := range []struct {
-		name string
-		role schema.Role
-		list *schema.ModelList
-		want string
-	}{
-		{"no list", schema.Role{Model: "local/qwen"}, nil, "model local/qwen needs the model list, and factory.yaml names none (models: file:)"},
-		{"not in the list", schema.Role{Model: "local/other"}, localList(), "model local/other isn't in the model list"},
-	} {
-		if _, err := ResolveLocal(c.role, c.list); err == nil || err.Error() != c.want {
-			t.Errorf("%s: error = %v, want %q", c.name, err, c.want)
+	if got := alpha.Remarks(place); len(got) != 1 {
+		t.Errorf("Remarks() = %q", got)
+	}
+	if _, err := alpha.New(Settings{}, Place{Kind: schema.EndpointOpenRouter}, Env{}); err == nil {
+		t.Error("a place that the adapter refuses made one")
+	}
+
+	// The scripted adapter speaks no protocol, so it needs no place.
+	r := Registry{alpha, {Name: "scripted", New: func(Settings, Place, Env) (gungnir.Agent, error) { return madeFor{}, nil }}}
+	for name, want := range map[string]bool{"alpha": true, "scripted": false} {
+		if s, _ := r.Find(name); s.NeedsPlace() != want {
+			t.Errorf("%s: NeedsPlace() = %v, want %v", name, s.NeedsPlace(), want)
+		}
+	}
+}
+
+// An adapter is told the kind of an endpoint, and never the name that the operator gave it.
+func TestTheKindOfAnEndpoint(t *testing.T) {
+	for name, want := range map[string]string{"claude": "claude", "openrouter": "openrouter", "home": OwnEndpoint, "own": OwnEndpoint} {
+		if got := KindOf(name); got != want {
+			t.Errorf("KindOf(%q) = %q, want %q", name, got, want)
 		}
 	}
 }
@@ -88,15 +100,8 @@ func TestRegistryAnswersTheSchema(t *testing.T) {
 	if !r.Known("alpha") || r.Known("codex") || !slices.Equal(r.Names(), []string{"alpha", "beta"}) {
 		t.Error("Known or Names is wrong")
 	}
-	if !r.RunsLocal("alpha") || r.RunsLocal("beta") || r.RunsLocal("codex") {
-		t.Error("RunsLocal is wrong")
-	}
-	if !r.SandboxOnly("alpha") || r.SandboxOnly("beta") {
+	if !r.SandboxOnly("alpha") || r.SandboxOnly("beta") || !r.SandboxOnly("codex") {
 		t.Error("SandboxOnly is wrong")
-	}
-	// A spec with no Paid func is free; an adapter the registry doesn't know needs a spend limit.
-	if !r.Paid(schema.Role{Agent: "alpha"}) || r.Paid(schema.Role{Agent: "beta"}) || !r.Paid(schema.Role{Agent: "codex"}) {
-		t.Error("Paid is wrong")
 	}
 }
 
@@ -128,34 +133,6 @@ func TestRegistryChecksOptionsAgainstTheSpec(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
 			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
-		}
-	}
-}
-
-func TestGatewayNeed(t *testing.T) {
-	need := &GatewayNeed{Provider: "anthropic", Models: []string{"vendor-model-1"}}
-	unknown := errors.New("model x is not one of vendor-model-1")
-	r := testRegistry()
-	r[0].Gateway = func(role schema.Role) (*GatewayNeed, error) {
-		if role.Model == "x" {
-			return nil, unknown
-		}
-		return need, nil
-	}
-	got, err := r.Gateway(schema.Role{Agent: "alpha", Model: "sonnet"})
-	if err != nil || !reflect.DeepEqual(got, need) {
-		t.Errorf("Gateway() = %+v, %v, want the spec's", got, err)
-	}
-	if got, err := r.Gateway(schema.Role{Agent: "alpha", Model: "x"}); got != nil || !errors.Is(err, unknown) {
-		t.Errorf("a model the adapter refuses: Gateway() = %+v, %v", got, err)
-	}
-	for what, role := range map[string]schema.Role{
-		"an adapter without the function": {Agent: "beta", Model: "x"},
-		"a local model":                   {Agent: "alpha", Model: "local/qwen"},
-		"an unknown adapter":              {Agent: "nope", Model: "x"},
-	} {
-		if got, err := r.Gateway(role); got != nil || err != nil {
-			t.Errorf("%s: Gateway() = %+v, %v, want nil", what, got, err)
 		}
 	}
 }
