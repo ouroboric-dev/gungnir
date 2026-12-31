@@ -20,6 +20,17 @@
     "input": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "what a session's prompt is built from: each entry is a node id (that node's output) or a built-in source; ParseGraph checks them" },
     "inputNames": { "type": "object", "propertyNames": { "$ref": "#/$defs/id" }, "additionalProperties": { "$ref": "#/$defs/id" }, "description": "for an input id, the name the session's prompt uses for it; ParseGraph checks that each key is an input" },
     "output": { "type": "string", "minLength": 1, "description": "the one contract the session returns, one of the contract ids; ParseGraph checks it" },
+    "choice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent", "model"],
+      "description": "the agent and the model of a role, and the effort: chosen together",
+      "properties": {
+        "agent": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "an adapter's name" },
+        "model": { "type": "string", "minLength": 1, "description": "the model's common name, which holds no place, so no /" },
+        "reasoning": { "enum": ["low", "medium", "high", "off"], "description": "the reasoning effort, one of the model's at its endpoint; absent means the highest of them" }
+      }
+    },
     "names": { "type": "array", "items": { "$ref": "#/$defs/id" } },
     "recheck": { "enum": ["always", "changed"], "description": "a merge or pointer node's: always (the default) runs every check again; changed does not run a check again on a commit whose checks passed earlier in the run, with the same inputs (spec §4.5)" },
     "gate": {

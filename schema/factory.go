@@ -51,6 +51,12 @@ type Factory struct {
 	// Wait is how long a process stays at an approval point for its answer: nil means the factory's own time, and 0
 	// means that no process stays (change a-run-that-waits).
 	Wait *Duration `yaml:"wait,omitempty"`
+	// Serve is the operator's standing choice of who serves the steps; nil when there is none. A run file takes its
+	// place whole.
+	Serve *Serve `yaml:"serve"`
+	// Replace gives a role of a graph another agent, model and effort than the graph chose: by the graph that is run,
+	// <library>/<graph> or a graph pack's name, then by the role.
+	Replace map[string]map[string]Choice `yaml:"replace"`
 }
 
 // CredentialSource says where a credential comes from: a program and its arguments, run with no shell, or, at an
@@ -425,6 +431,9 @@ func parseFactory(file string, doc any, data []byte, ad Adapters) (*Factory, err
 	if err := checkSettings(file, doc); err != nil {
 		return nil, err
 	}
+	if err := checkReplaceKeys(doc); err != nil {
+		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
+	}
 	if err := validate(file, "factory.schema.json", doc); err != nil {
 		return nil, nameEndpointKeys(err)
 	}
@@ -440,6 +449,9 @@ func parseFactory(file string, doc any, data []byte, ad Adapters) (*Factory, err
 	}
 	if err := f.completeEndpoints(doc); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if err := f.checkPlaces(ad); err != nil {
+		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
 	}
 	if f.Mode == "" {
 		f.Mode = gungnir.ModeKeyPoints

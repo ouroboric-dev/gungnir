@@ -171,6 +171,15 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   tokens that is left out reads as the input price, and one that is written as 0 stays 0. `claude` takes no `models`.
   `EndpointModel.Effort` gives the word that a role's sessions send: the role's, else the highest of `efforts`, else
   `off`, and none when the model lists none. A word that is not listed is refused.
+- Says who serves a run (change model-endpoints): a run file (`ParseRunFile`, `run-file.schema.json`), which `ygg run --serve`
+  takes, holds `default`, a list of endpoints, and `steps`, the endpoint of a step by its name, or one of the two. `serve` in
+  `factory.yaml` (`Factory.Serve`) is the operator's standing choice and holds `default` alone. An endpoint that `endpoints`
+  does not have is refused by name, a known one too (`Serve.Check`, also for names that no file gave). Whether the
+  graph has a step, and what an endpoint can serve, is Odin's.
+- Holds what the operator puts in place of a graph's choice (`Factory.Replace`): `replace.<graph>.<role>` is a `Choice`, with an
+  `agent` that the adapters know, a `model` by its common name and maybe an effort, `reasoning`. The graph is the one that is
+  run, `<library>/<graph>` or a graph pack's name. An agent that runs only in a sandbox needs the `sandbox` section, as a
+  role's does. A pack and a graph hold no `endpoints`, `serve` or `replace`.
 - Refuses a `factory.yaml` from before endpoints, with the lines that take the place of each old key and none of its
   values: the blocks `credentials` and `models`, a role's `price` and `images`, and a role's `model` that holds a place
   (a `/`), such as `openrouter/…` or `local/…`. `ParseFactoryOfOldRun` is for a command that only reads or cleans a run:
