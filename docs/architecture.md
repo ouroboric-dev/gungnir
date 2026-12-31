@@ -55,6 +55,13 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `pack.yaml` with a `graph`; `HoldsRecipe` (of `Pack`) says whether it also holds a recipe (`checks`, `leaf`,
   `leaves`, `sandbox` or `services`), and only such a pack serves the leaves that pin no realm. No `pack.yaml` says which
   agent or model a role has: a graph does (change model-endpoints).
+- Lets a graph say which agent and model a role has (change model-endpoints): `roles` maps a role to a `Choice`, with an
+  `agent`, a `model` by its common name and maybe an effort, `reasoning`. A role that no step has is refused, and so is a
+  model's name with a `/`. A reader finds the choice at each step, never by the role's name: `Node.Choice` and
+  `Reviewer.Choice` (`Chosen`: the choice, and in `Graph` the graph that made it), nil where no graph chose, so
+  `factory.yaml` answers. `ParseGraph` puts it there from `roles`, and refuses the key `choice` in a graph that a person
+  wrote. `ParseRunGraph` is for the graph that a run keeps, a graph pack's copy or a resolved one: it takes the key,
+  but not beside `roles`.
 - Defines the graph's nodes beyond the loop: `foreach` (a task shape repeated for every ready task, in the
   leaf and the realm of the task), scratch agents, `publish`, `tasks` and `init`, and `back_to` for a
   refusal that goes back into an earlier node.

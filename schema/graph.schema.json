@@ -10,6 +10,7 @@
     "name": { "$ref": "#/$defs/id" },
     "version": { "$ref": "#/$defs/version" },
     "schema": { "type": "integer", "minimum": 1, "description": "the graph schema version this file is written for; a Gungnir that reads a lower one refuses the graph, and schema 1, which declares no input and output, is refused" },
+    "roles": { "$ref": "#/$defs/roles" },
     "nodes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/node" } }
   },
   "$defs": {
@@ -31,6 +32,25 @@
         "reasoning": { "enum": ["low", "medium", "high", "off"], "description": "the reasoning effort, one of the model's at its endpoint; absent means the highest of them" }
       }
     },
+    "roles": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "description": "the agent and the model of a role, for the graph's own steps; factory.yaml answers for a role that is not here. ParseGraph refuses one that no step has",
+      "additionalProperties": { "$ref": "#/$defs/choice" }
+    },
+    "chosen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent", "model", "graph"],
+      "description": "in the graph that a run keeps, the choice for the step and the graph that made it; the resolver writes it, and ParseGraph refuses it in a graph that a person wrote",
+      "properties": {
+        "agent": { "$ref": "#/$defs/choice/properties/agent" },
+        "model": { "$ref": "#/$defs/choice/properties/model" },
+        "reasoning": { "$ref": "#/$defs/choice/properties/reasoning" },
+        "graph": { "type": "string", "minLength": 1 }
+      }
+    },
     "names": { "type": "array", "items": { "$ref": "#/$defs/id" } },
     "recheck": { "enum": ["always", "changed"], "description": "a merge or pointer node's: always (the default) runs every check again; changed does not run a check again on a commit whose checks passed earlier in the run, with the same inputs (spec §4.5)" },
     "gate": {
@@ -46,6 +66,7 @@
       "properties": {
         "id": { "$ref": "#/$defs/id" },
         "role": { "$ref": "#/$defs/id" },
+        "choice": { "$ref": "#/$defs/chosen" },
         "prompt": { "type": "string", "minLength": 1 },
         "skills": { "$ref": "#/$defs/names", "uniqueItems": true },
         "max_turns": { "type": "integer", "minimum": 1 },
@@ -80,6 +101,7 @@
             "id": { "$ref": "#/$defs/id" },
             "kind": { "const": "agent" },
             "role": { "$ref": "#/$defs/id" },
+            "choice": { "$ref": "#/$defs/chosen" },
             "prompt": { "type": "string", "minLength": 1 },
             "read_only": { "type": "boolean" },
             "max_turns": { "type": "integer", "minimum": 1 },
@@ -148,6 +170,7 @@
             "kind": { "const": "loop" },
             "repo": { "$ref": "#/$defs/repo" },
             "role": { "$ref": "#/$defs/id" },
+            "choice": { "$ref": "#/$defs/chosen" },
             "prompt": { "type": "string", "minLength": 1 },
             "skills": { "$ref": "#/$defs/names", "uniqueItems": true },
             "max_turns": { "type": "integer", "minimum": 1 },
@@ -253,6 +276,7 @@
             "id": { "$ref": "#/$defs/id" },
             "kind": { "const": "agent" },
             "role": { "$ref": "#/$defs/id" },
+            "choice": { "$ref": "#/$defs/chosen" },
             "prompt": { "type": "string", "minLength": 1 },
             "read_only": { "type": "boolean" },
             "max_turns": { "type": "integer", "minimum": 1 },
@@ -313,6 +337,7 @@
             "kind": { "const": "loop" },
             "realm": { "const": "leaf" },
             "role": { "$ref": "#/$defs/id" },
+            "choice": { "$ref": "#/$defs/chosen" },
             "scenarios": { "type": "boolean", "description": "true: the loop runs the scenarios that are due as its last rung, after the leaf's checks and before the reviewers (change binding-contract-and-scenarios)" },
             "scenarios_timeout": { "$ref": "#/$defs/duration", "description": "the longest the scenarios rung may run; only with scenarios: true; 15m when unset" },
             "full": { "enum": ["last", "task"], "description": "when the loop's checks run in full: on the last task of a leaf, or on every task; every attempt when unset" },

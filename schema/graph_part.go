@@ -256,6 +256,9 @@ func ParseGraphPart(file string, data []byte) (*GraphPart, error) {
 	if err := refuseStrayKeys(file, data); err != nil {
 		return nil, err
 	}
+	if err := refuseWrittenChoice(file, data); err != nil {
+		return nil, err
+	}
 	if err := c.useKeys(top["nodes"], false); err != nil {
 		return nil, err
 	}

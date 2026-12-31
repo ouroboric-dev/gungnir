@@ -17,8 +17,8 @@ type Serve struct {
 // the one of another choice does not take its place.
 type Choice struct {
 	Agent     string `yaml:"agent"`
-	Model     string `yaml:"model"`     // its common name, which says nothing of who serves it
-	Reasoning string `yaml:"reasoning"` // as Role.Reasoning
+	Model     string `yaml:"model"`               // its common name, which says nothing of who serves it
+	Reasoning string `yaml:"reasoning,omitempty"` // as Role.Reasoning
 }
 
 // ParseRunFile parses a run file, which ygg run --serve takes. endpoints are those of the run's config.

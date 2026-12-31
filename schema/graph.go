@@ -25,8 +25,17 @@ type Graph struct {
 	Version string `yaml:"version"`
 	Schema  int    `yaml:"schema"` // the graph schema version, at least 1 and at most GraphSchema
 	Nodes   []Node `yaml:"nodes"`
+	// Roles says which agent and model a role has, and with which effort; optional. It is what the file writes: a reader
+	// asks Node.Choice and Reviewer.Choice, which hold it at each step.
+	Roles map[string]Choice `yaml:"roles"`
 
 	file string // the graph file's name, for the errors of CheckPrompts; set by ParseGraph
+}
+
+// Chosen is the choice for one step, and the graph that made it.
+type Chosen struct {
+	Choice `yaml:",inline"`
+	Graph  string `yaml:"graph"` // <library>/<graph>, or a graph pack's name
 }
 
 // NodeKind is what a node does.
@@ -118,6 +127,7 @@ type Node struct {
 	Kind      NodeKind `yaml:"kind"`
 	Run       []string `yaml:"run"`        // exec: the command, without a shell
 	Role      string   `yaml:"role"`       // agent, loop: the factory.yaml role (a loop's implementer)
+	Choice    *Chosen  `yaml:"choice"`     // agent, loop: what a graph chose for Role; nil when none did, and factory.yaml says. Never written by a person
 	Prompt    string   `yaml:"prompt"`     // agent, loop: the prompt file, relative to the graph
 	ReadOnly  bool     `yaml:"read_only"`  // agent
 	MaxTurns  int      `yaml:"max_turns"`  // agent, loop (the implementer)
@@ -200,6 +210,7 @@ type Node struct {
 type Reviewer struct {
 	ID        string   `yaml:"id"`
 	Role      string   `yaml:"role"`
+	Choice    *Chosen  `yaml:"choice"` // as a node's Choice
 	Prompt    string   `yaml:"prompt"`
 	Skills    []string `yaml:"skills"`
 	MaxTurns  int      `yaml:"max_turns"`
@@ -302,8 +313,18 @@ func LoadGraph(path string) (*Graph, error) {
 // names no repo: the task's leaf is its repo. A fanout's body is one scratch agent and, after it, at most one
 // review node, and its reviews (0 to MaxReviews) becomes ReviewRounds (checkFanoutBody). render is RenderSkip or
 // absent, only on a fanout that assembles ygg.ui/v1, and never on one that reviews (ReviewRounds above 0). Last,
-// CheckTypes checks that every node's inputs and outputs type-check.
+// CheckTypes checks that every node's inputs and outputs type-check. It puts the choice of roles at each step, and
+// refuses a choice that the file writes at a step itself.
 func ParseGraph(file string, data []byte) (*Graph, error) {
+	if err := refuseWrittenChoice(file, data); err != nil {
+		return nil, err
+	}
+	return ParseRunGraph(file, data)
+}
+
+// ParseRunGraph is ParseGraph for the graph.yaml that a run keeps. That is a graph pack's, or one that the resolver made,
+// with the choice written at each step.
+func ParseRunGraph(file string, data []byte) (*Graph, error) {
 	var g Graph
 	if err := refuseNewerSchema(file, data); err != nil {
 		return nil, err
@@ -336,8 +357,96 @@ func ParseGraph(file string, data []byte) (*Graph, error) {
 	if err := g.CheckTypes(); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
+	if err := g.choose(); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
 	g.file = filepath.Base(file)
 	return &g, nil
+}
+
+// choose puts the choice of the graph's roles at each step, and refuses a role that no step has.
+func (g *Graph) choose() error {
+	if len(g.Roles) == 0 {
+		return nil
+	}
+	if err := checkRoles(g.Roles); err != nil {
+		return err
+	}
+	used := map[string]bool{}
+	set := func(at **Chosen, step, role string) error {
+		if *at != nil {
+			return fmt.Errorf("%s holds a choice, and the graph holds roles: a graph that a run keeps has one of the two", step)
+		}
+		if c, ok := g.Roles[role]; ok {
+			*at, used[role] = &Chosen{Choice: c, Graph: g.Name}, true
+		}
+		return nil
+	}
+	var walk func(nodes []Node) error
+	walk = func(nodes []Node) error {
+		for i := range nodes {
+			n := &nodes[i]
+			if err := set(&n.Choice, n.ID, n.Role); err != nil {
+				return err
+			}
+			for j := range n.Reviewers {
+				r := &n.Reviewers[j]
+				if err := set(&r.Choice, n.SessionKey(*r), r.Role); err != nil {
+					return err
+				}
+			}
+			if err := walk(n.Body); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := walk(g.Nodes); err != nil {
+		return err
+	}
+	for _, role := range sortedKeys(g.Roles) {
+		if !used[role] {
+			return fmt.Errorf("roles.%s: no step of the graph has this role", role)
+		}
+	}
+	return nil
+}
+
+// checkRoles holds the roles of a graph, or of a graph part, to what the schema cannot say.
+func checkRoles(roles map[string]Choice) error {
+	for _, role := range sortedKeys(roles) {
+		if err := roles[role].check(); err != nil {
+			return fmt.Errorf("roles.%s.%w", role, err)
+		}
+	}
+	return nil
+}
+
+// refuseWrittenChoice refuses a choice at a node or a reviewer of a graph that a person wrote.
+func refuseWrittenChoice(file string, data []byte) error {
+	doc, err := decodeYAML(file, data)
+	if err != nil {
+		return err
+	}
+	var walk func(v any) error
+	walk = func(v any) error {
+		n, _ := v.(map[string]any) // the graph, a node or a reviewer
+		// Without an id it is no node: the schema refuses it.
+		id, named := n["id"].(string)
+		if _, has := n["choice"]; has && named {
+			return fmt.Errorf("%s: %s: a choice at a step is written by the resolver alone; say which agent and model a role has in the graph's roles", file, id)
+		}
+		for _, key := range []string{"nodes", "reviewers"} {
+			list, _ := n[key].([]any)
+			for _, m := range list {
+				if err := walk(m); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return walk(doc)
 }
 
 // mayFollowGrade reports whether n may come after the grade node: the retrospective, an agent that sees the
