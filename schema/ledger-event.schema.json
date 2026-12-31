@@ -30,6 +30,9 @@
     "gen_ai.request.model": { "type": "string" },
     "ygg.agent.adapter": { "type": "string" },
     "ygg.agent.cli_version": { "type": "string" },
+    "ygg.endpoint.name": { "$ref": "run-record.schema.json#/$defs/endpoint_name", "description": "the endpoint that served the session; with it, gen_ai.request.model is the model's common name" },
+    "ygg.endpoint.model": { "$ref": "run-record.schema.json#/$defs/no_address", "description": "the endpoint's own name for the model" },
+    "ygg.endpoint.paid": { "type": "boolean", "description": "whether the session cost money by use" },
     "gen_ai.usage.input_tokens": { "type": "integer", "minimum": 0 },
     "gen_ai.usage.output_tokens": { "type": "integer", "minimum": 0 },
     "gen_ai.usage.cache_read.input_tokens": { "type": "integer", "minimum": 0 },
@@ -116,9 +119,18 @@
       }
     }
   },
+  "dependentRequired": {
+    "ygg.endpoint.name": ["ygg.endpoint.model", "ygg.endpoint.paid"],
+    "ygg.endpoint.model": ["ygg.endpoint.name"],
+    "ygg.endpoint.paid": ["ygg.endpoint.name"]
+  },
   "if": { "properties": { "event": { "const": "deps_checked" } }, "required": ["event"] },
   "then": { "properties": { "ygg.verdict": { "enum": ["pass", "fail"] } } },
   "allOf": [
+    {
+      "if": { "required": ["ygg.endpoint.name"] },
+      "then": { "properties": { "gen_ai.request.model": { "$ref": "run-record.schema.json#/$defs/no_address" } } }
+    },
     {
       "if": { "properties": { "event": { "enum": ["part_delivered", "part_merged", "part_live"] } }, "required": ["event"] },
       "then": { "required": ["ygg.part.repository"] }

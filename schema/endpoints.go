@@ -187,6 +187,10 @@ func (m EndpointModel) complete(name string, paid bool, entry map[string]any) (E
 	if strings.TrimSpace(m.As) != m.As || strings.ContainsFunc(m.As, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return m, errors.New("as: must be one line of plain text with no space at either end")
 	}
+	// The ledger holds this name to the same definition, so a run that starts does not fail on its ledger for it.
+	if validate("as", "run-record.schema.json#/$defs/no_address", m.As) != nil {
+		return m, errors.New("as: is the address of a server; it must be the endpoint's own name for the model")
+	}
 	if m.Price == nil {
 		if paid {
 			return m, errors.New("price: is needed, since the endpoint is paid: {input: <dollars>, output: <dollars>} for a million tokens")

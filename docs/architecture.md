@@ -207,6 +207,14 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a
   run (`ygg.factory.version`, on `run_started` and `run_resumed`).
+- Defines the ledger fields of a session's place (change model-endpoints): `ygg.endpoint.name`, `ygg.endpoint.model`
+  (the endpoint's own name for the model) and `ygg.endpoint.paid` (written when false too), all three or none. With
+  them, `gen_ai.request.model` is the model's common name. An older line and a scripted session have none.
+  `StepChoice` is the same for a step, with its agent, model and effort: `steps` of the run view and of the run record,
+  and `steps` of a pack in the graph store, by the step's name and beside the roles. An address is refused in all of
+  them, and as `as` in `factory.yaml`, by one definition (`no_address` in `run-record.schema.json`), so that the ledger
+  takes each name that a config gives: a value with `://`, or one that starts with `localhost`, an IP address or a host
+  with a dot, and then a port of digits alone. `mistral:2409`, `qwen2.5:7` and `model.gguf` are names.
 - Defines the kinds of a failure in a check's result (`ygg.check/v1`, `CheckFailure.Kind`): `test`, `lint`, `type`,
   `build`, `scan`, `policy`, `service` and `other`. `service` (`FailureService`, change review-loop) is a service
   that the sandbox gives the check and that did not answer. `CheckResult.ServiceUnavailable()` says that a check

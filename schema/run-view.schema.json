@@ -16,6 +16,9 @@
     "ledger"
   ],
   "properties": {
+    "steps": {
+      "$ref": "run-record.schema.json#/$defs/steps"
+    },
     "run": {
       "$ref": "#/$defs/head"
     },

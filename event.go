@@ -141,6 +141,12 @@ type Event struct {
 	Adapter    string `json:"ygg.agent.adapter,omitempty"`
 	CLIVersion string `json:"ygg.agent.cli_version,omitempty"`
 
+	// The place that served a session, all three or none: an older line and a scripted session have none. Model is then
+	// the model's common name. No field of a line holds an address.
+	Endpoint      string `json:"ygg.endpoint.name,omitempty"`
+	EndpointModel string `json:"ygg.endpoint.model,omitempty"` // the endpoint's own name for the model
+	Paid          *bool  `json:"ygg.endpoint.paid,omitempty"`  // a pointer, so an unpaid session is still written
+
 	InputTokens     int64   `json:"gen_ai.usage.input_tokens,omitempty"`
 	OutputTokens    int64   `json:"gen_ai.usage.output_tokens,omitempty"`
 	CacheReadTokens int64   `json:"gen_ai.usage.cache_read.input_tokens,omitempty"`
