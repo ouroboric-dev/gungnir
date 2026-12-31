@@ -49,7 +49,7 @@ func TestAnAdapterIsMadeForAPlace(t *testing.T) {
 	}
 	settings := Settings{Inactivity: "10m", Options: map[string]any{"a": 1}}
 	place := Place{Kind: OwnEndpoint, Model: "glm-5-q8", Context: 262144, Output: 32768, Images: true, Efforts: []string{"low", "off"}, Effort: "off"}
-	a, err := alpha.New(settings, place, Env{Privacy: "strict", ConfigDir: "/c"})
+	a, err := alpha.Make(settings, place, Env{Privacy: "strict", ConfigDir: "/c"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestAnAdapterIsMadeForAPlace(t *testing.T) {
 	if got := alpha.Remarks(place); len(got) != 1 {
 		t.Errorf("Remarks() = %q", got)
 	}
-	if _, err := alpha.New(Settings{}, Place{Kind: schema.EndpointOpenRouter}, Env{}); err == nil {
+	if _, err := alpha.Make(Settings{}, Place{Kind: schema.EndpointOpenRouter, Model: "m"}, Env{}); err == nil {
 		t.Error("a place that the adapter refuses made one")
 	}
 
@@ -73,6 +73,50 @@ func TestAnAdapterIsMadeForAPlace(t *testing.T) {
 		if s, _ := r.Find(name); s.NeedsPlace() != want {
 			t.Errorf("%s: NeedsPlace() = %v, want %v", name, s.NeedsPlace(), want)
 		}
+	}
+}
+
+func TestMakeChecksThePlace(t *testing.T) {
+	made := 0
+	newOne := func(_ Settings, p Place, _ Env) (gungnir.Agent, error) {
+		made++
+		return madeFor{place: p}, nil
+	}
+	served := Spec{Name: "alpha", API: schema.APIOpenAI, Program: "alpha-cli", SandboxOnly: true, New: newOne}
+	scripted := Spec{Name: "scripted", New: newOne}
+	efforts := []string{"low", "high"}
+	for name, c := range map[string]struct {
+		spec  Spec
+		place Place
+		want  string // "" means that the adapter is made
+	}{
+		"claude":                     {served, Place{Kind: schema.EndpointClaude, Model: "opus"}, ""},
+		"openrouter, an effort":      {served, Place{Kind: schema.EndpointOpenRouter, Model: "a/m", Efforts: efforts, Effort: "high"}, ""},
+		"an own endpoint, no effort": {served, Place{Kind: OwnEndpoint, Model: "m"}, ""},
+		"no place and none needed":   {scripted, Place{}, ""},
+		"no kind":                    {served, Place{Model: "m"}, `alpha: the kind of the endpoint is ""`},
+		"the operator's own name":    {served, Place{Kind: "home", Model: "m"}, `alpha: the kind of the endpoint is "home"`},
+		"no model":                   {served, Place{Kind: OwnEndpoint}, "alpha: the place names no model"},
+		"no place at all":            {served, Place{}, "alpha: "},
+		"no effort chosen":           {served, Place{Kind: OwnEndpoint, Model: "m", Efforts: efforts}, "alpha: the model takes the efforts low, high, and none is chosen"},
+		"an effort that is not one":  {served, Place{Kind: OwnEndpoint, Model: "m", Efforts: efforts, Effort: "off"}, `alpha: the effort "off" is not one that the model takes`},
+		"an effort where none is":    {served, Place{Kind: OwnEndpoint, Model: "m", Effort: "low"}, `alpha: the effort "low" is not one that the model takes`},
+		"a place that nobody needs":  {scripted, Place{Kind: OwnEndpoint, Model: "m"}, "scripted: asks no model, so it takes no place"},
+		"a program with no protocol": {Spec{Name: "next", Program: "next-cli", New: newOne}, Place{}, "next: runs the program next-cli and names no protocol"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			made = 0
+			a, err := c.spec.Make(Settings{}, c.place, Env{})
+			if c.want == "" {
+				if err != nil || made != 1 || !reflect.DeepEqual(a.(madeFor).place, c.place) {
+					t.Errorf("Make() = %+v, %v", a, err)
+				}
+				return
+			}
+			if err == nil || !strings.HasPrefix(err.Error(), c.want) || a != nil || made != 0 {
+				t.Errorf("Make() = %v, %v and New was called %d times; want the refusal %q before New", a, err, made, c.want)
+			}
+		})
 	}
 }
 
