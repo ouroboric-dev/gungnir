@@ -110,23 +110,27 @@ type Usage struct {
 	// BilledUSD is the part of CostUSD that a paid endpoint bills (schema.Endpoint.Paid). A subscription's
 	// sessions have a cost figure, what they would cost on the API, and bill nothing. The dollar caps count this.
 	BilledUSD float64 `json:"billed_usd,omitempty"`
+	// BilledEstimated marks BilledUSD as CostEstimated marks CostUSD: what a provider reported is no estimate because of
+	// a cost beside it that nobody billed. Odin keeps it out of the spend journal, which an older ygg reads strictly.
+	BilledEstimated bool `json:"billed_estimated,omitempty"`
 	// CostFromGateway says that CostUSD was made from what the gateway reported, in place of the figure of the
 	// session's program. The engine sets it, never an adapter.
 	CostFromGateway bool `json:"cost_from_gateway,omitempty"`
 }
 
-// Add returns the sum of u and v. The sum is estimated if either part is. Its cost came from the gateway if that of
+// Add returns the sum of u and v. The sum is estimated if either part is, and so is its billed part. Its cost came from the gateway if that of
 // each part did; a part with neither a cost nor tokens does not count.
 func (u Usage) Add(v Usage) Usage {
 	return Usage{
-		InTok:         u.InTok + v.InTok,
-		OutTok:        u.OutTok + v.OutTok,
-		CacheTok:      u.CacheTok + v.CacheTok,
-		Turns:         u.Turns + v.Turns,
-		Compactions:   u.Compactions + v.Compactions,
-		CostUSD:       u.CostUSD + v.CostUSD,
-		CostEstimated: u.CostEstimated || v.CostEstimated,
-		BilledUSD:     u.BilledUSD + v.BilledUSD,
+		InTok:           u.InTok + v.InTok,
+		OutTok:          u.OutTok + v.OutTok,
+		CacheTok:        u.CacheTok + v.CacheTok,
+		Turns:           u.Turns + v.Turns,
+		Compactions:     u.Compactions + v.Compactions,
+		CostUSD:         u.CostUSD + v.CostUSD,
+		CostEstimated:   u.CostEstimated || v.CostEstimated,
+		BilledUSD:       u.BilledUSD + v.BilledUSD,
+		BilledEstimated: u.BilledEstimated || v.BilledEstimated,
 		CostFromGateway: (u.CostFromGateway || v.CostFromGateway) &&
 			(u.CostFromGateway || u.free()) && (v.CostFromGateway || v.free()),
 	}

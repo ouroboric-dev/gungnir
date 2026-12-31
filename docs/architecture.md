@@ -113,8 +113,10 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Defines `Usage.BilledUSD`, the part of a session's cost that a paid API bills. The dollar caps count it, and not the
   cost figure of a subscription's sessions, which is what they would cost on the API and which nobody charges.
   `Usage.CostFromGateway` says that a cost was made from what the gateway reported; the engine sets it, a sum keeps it
-  when each part with tokens has it, and neither the ledger nor the run view holds it. An adapter that knows no cost
-  leaves the cost 0. The caps count dollars, and need a `usd`, when an endpoint of `factory.yaml` is paid and serves a
+  when each part with tokens has it, and neither the ledger nor the run view holds it.
+  `Usage.BilledEstimated` marks the billed part alone: what a provider reported is no estimate because of another cost
+  beside it. A usage writes the key only when it is so, and Odin keeps it out of the spend journal, which an older ygg
+  reads strictly. An adapter that knows no cost leaves the cost 0. The caps count dollars, and need a `usd`, when an endpoint of `factory.yaml` is paid and serves a
   model (`Factory.PaysPerToken`), whatever a role's agent or model is called. The schema never names an adapter: it asks
   `schema.Adapters` (`Known`, `Names`, `SandboxOnly`, `CheckOptions`), which `agent.Registry` implements.
   `schema/schematest` holds a stand-in for tests.
@@ -218,6 +220,12 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   takes each name that a config gives: a value with `://`, or one that starts with `localhost`, an IP address or a host
   with a dot, and then a port of two to five digits, also after `name@`. After `name:password@` a host needs no port, so
   that no password gets there. `mistral:2409`, `amazon.nova-pro-v1:0`, `model@q4_k_m` and `model.gguf` are names.
+- Defines the event `small_request` (change model-endpoints): a small request that came before the first session of a run,
+  one line for each agent, model, place and effort that was asked, with what all its tries used. It names the agent, the
+  model and the place, `ygg.effort`, which no other line has, and in `ygg.result` how it ended: `passed`, the status that
+  it failed with, or one of `signed_reasoning`, `refused`, `no_answer`, `not_whole`, `error` and `given_up` (another
+  request failed first, or the run was interrupted). The schema lists the keys that it may have, so a server's words
+  cannot get there. `small_requests` of the run record is their sum, a part of its `usage` and of no role.
 - Defines the kinds of a failure in a check's result (`ygg.check/v1`, `CheckFailure.Kind`): `test`, `lint`, `type`,
   `build`, `scan`, `policy`, `service` and `other`. `service` (`FailureService`, change review-loop) is a service
   that the sandbox gives the check and that did not answer. `CheckResult.ServiceUnavailable()` says that a check

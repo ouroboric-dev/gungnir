@@ -21,7 +21,7 @@
                "finding_closed", "finding_reopened", "finding_overruled", "realm_loaded", "docs_published", "tasks_ready",
                "node_returned", "task_started", "task_done", "task_blocked", "task_retried", "conformance_checked", "grade_started", "grade_finished",
                "grade_refused", "routing_index_built", "pointer_contract_checked", "deps_checked", "deps_bump", "dispute_ignored",
-               "output_refused", "output_repaired", "judged", "retro_written",
+               "output_refused", "output_repaired", "judged", "retro_written", "small_request",
                "part_delivered", "part_merged", "part_live"]
     },
     "ygg.attempt": { "type": "integer", "minimum": 1 },
@@ -33,6 +33,7 @@
     "ygg.endpoint.name": { "$ref": "run-record.schema.json#/$defs/endpoint_name", "description": "the endpoint that served the session; with it, gen_ai.request.model is the model's common name" },
     "ygg.endpoint.model": { "$ref": "run-record.schema.json#/$defs/no_address", "description": "the endpoint's own name for the model" },
     "ygg.endpoint.paid": { "type": "boolean", "description": "whether the session cost money by use" },
+    "ygg.effort": { "enum": ["low", "medium", "high", "off"], "description": "small_request: the reasoning effort that was asked for; absent when none was" },
     "gen_ai.usage.input_tokens": { "type": "integer", "minimum": 0 },
     "gen_ai.usage.output_tokens": { "type": "integer", "minimum": 0 },
     "gen_ai.usage.cache_read.input_tokens": { "type": "integer", "minimum": 0 },
@@ -127,6 +128,25 @@
   "if": { "properties": { "event": { "const": "deps_checked" } }, "required": ["event"] },
   "then": { "properties": { "ygg.verdict": { "enum": ["pass", "fail"] } } },
   "allOf": [
+    {
+      "if": { "properties": { "event": { "const": "small_request" } }, "required": ["event"] },
+      "then": {
+        "required": ["ygg.agent.adapter", "gen_ai.request.model", "ygg.endpoint.name", "ygg.result"],
+        "additionalProperties": false,
+        "properties": {
+          "schema": true, "seq": true, "time": true, "ygg.run.id": true, "event": true, "prev": true,
+          "ygg.agent.adapter": true, "gen_ai.request.model": true, "ygg.effort": true,
+          "ygg.endpoint.name": true, "ygg.endpoint.model": true, "ygg.endpoint.paid": true,
+          "gen_ai.usage.input_tokens": true, "gen_ai.usage.output_tokens": true, "gen_ai.usage.cache_read.input_tokens": true,
+          "ygg.usage.cost_usd": true, "ygg.usage.cost_estimated": true,
+          "ygg.result": {
+            "description": "passed; the status that the request failed with; signed_reasoning, which the program would not send back; refused, by the gateway, so nothing was sent; no_answer; not_whole, an answer that is not one whole answer; error, for an error with no such status; given_up, when another request failed first or the run was interrupted, which says nothing of the server. Never the words of a server.",
+            "pattern": "^([1-5][0-9][0-9]|passed|signed_reasoning|refused|no_answer|not_whole|error|given_up)$"
+          }
+        }
+      },
+      "else": { "properties": { "ygg.effort": false } }
+    },
     {
       "if": { "required": ["ygg.endpoint.name"] },
       "then": { "properties": { "gen_ai.request.model": { "$ref": "run-record.schema.json#/$defs/no_address" } } }
