@@ -296,7 +296,7 @@ type Budget struct {
 	Journal string `yaml:"journal"` // an absolute folder for the spend journal the per-day cap sums; "" means the operator's state folder
 }
 
-// Cap limits tokens and turns, and dollars when a role bills a paid API.
+// Cap limits tokens and turns, and dollars when an endpoint that a run may use is paid.
 type Cap struct {
 	Tokens int64   `yaml:"tokens"`
 	Turns  int64   `yaml:"turns"`
@@ -304,8 +304,8 @@ type Cap struct {
 }
 
 // Reached returns the first limit of c that u has reached, or nil. A limit is reached when use equals
-// it, so a cap of zero stops everything. Dollars count only when usd is true, which is when a role
-// bills a paid API (see PaidModel), and then only what was billed (Usage.BilledUSD): a subscription's dollar
+// it, so a cap of zero stops everything. Dollars count only when usd is true, which is when an endpoint
+// is paid (see PaysPerToken), and then only what was billed (Usage.BilledUSD): a subscription's dollar
 // figure is what its sessions would cost on the API, and nobody charges it.
 func (c Cap) Reached(scope gungnir.CapScope, u gungnir.Usage, usd bool) *gungnir.CapError {
 	switch {
@@ -319,10 +319,11 @@ func (c Cap) Reached(scope gungnir.CapScope, u gungnir.Usage, usd bool) *gungnir
 	return nil
 }
 
-// PaysPerToken reports whether any role of f bills a paid API, so the caps count dollars.
-func (f *Factory) PaysPerToken(ad Adapters) bool {
-	for _, r := range f.Roles {
-		if _, local := LocalModel(r.Model); !local && ad.Paid(r) {
+// PaysPerToken reports whether an endpoint that a run may use is paid, so the caps count dollars. One that serves no
+// model is used by no run.
+func (f *Factory) PaysPerToken() bool {
+	for _, e := range f.Endpoints {
+		if e.Paid && len(e.Models) > 0 {
 			return true
 		}
 	}
@@ -413,7 +414,7 @@ func localAdapters(ad Adapters) string {
 type CapsError struct {
 	File    string
 	Missing []string
-	Paid    bool // a role bills a paid API, so the caps need usd too
+	Paid    bool // an endpoint that a run may use is paid, so the caps need usd too
 }
 
 func (e *CapsError) Error() string {
@@ -441,8 +442,8 @@ func LoadFactory(path string, ad Adapters) (*Factory, error) {
 	return ParseFactory(path, data, ad)
 }
 
-// ParseFactory parses factory.yaml. Incomplete caps give a *CapsError before any other check, so
-// the operator learns what to set. The gate overrides are checked against the file's own mode.
+// ParseFactory parses factory.yaml. Incomplete caps give a *CapsError before nearly every other check, so
+// the operator learns what to set; the endpoints' names come first, since that error holds one. The gate overrides are checked against the file's own mode.
 func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	doc, err := decodeYAML(file, data)
 	if err != nil {
@@ -451,14 +452,14 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	if err := checkOldScript(file, doc); err != nil {
 		return nil, err
 	}
-	if err := checkCaps(file, doc, ad); err != nil {
+	if err := checkEndpointKeys(doc); err != nil {
+		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
+	}
+	if err := checkCaps(file, doc); err != nil {
 		return nil, err
 	}
 	if err := checkSettings(file, doc); err != nil {
 		return nil, err
-	}
-	if err := checkEndpointKeys(doc); err != nil {
-		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
 	}
 	if err := validate(file, "factory.schema.json", doc); err != nil {
 		return nil, nameCredentialKeys(err)
@@ -554,21 +555,25 @@ func checkOldScript(file string, doc any) error {
 	return nil
 }
 
-func checkCaps(file string, doc any, ad Adapters) error {
-	root, _ := doc.(map[string]any)
-	roles, _ := root["roles"].(map[string]any)
-	paid := ""
-	for _, name := range sortedKeys(roles) {
-		role, _ := roles[name].(map[string]any)
-		// An unknown agent is refused by checkAgents, by name; it never asks for a spend limit.
-		agent, _ := role["agent"].(string)
-		model, _ := role["model"].(string)
-		// A model that starts with local/ is the Go checks' to refuse when its name is bad; it asks for no spend limit.
-		if ad.Known(agent) && !strings.HasPrefix(model, localPrefix) && PaidModel(ad, agent, model) {
-			paid = fmt.Sprintf("role %s runs on %s, which bills a paid API", name, agent)
-			break
+// paidEndpoint names the first endpoint of the document that is paid and serves a model, or "". It is PaysPerToken for a
+// document that no check has seen yet.
+func paidEndpoint(doc any) string {
+	endpoints := child(doc, "endpoints")
+	for _, name := range sortedKeys(endpoints) {
+		paid := child(endpoints, name)["paid"] != false // an own endpoint is paid unless it says that it is not
+		if known, ok := knownEndpoints[name]; ok {
+			paid = known.Paid
+		}
+		if paid && len(child(child(endpoints, name), "models")) > 0 {
+			return name
 		}
 	}
+	return ""
+}
+
+func checkCaps(file string, doc any) error {
+	root, _ := doc.(map[string]any)
+	paid := paidEndpoint(doc)
 	budget, _ := root["budget"].(map[string]any)
 	var missing []string
 	for _, c := range []string{"per_run", "per_day"} {
@@ -583,7 +588,7 @@ func checkCaps(file string, doc any, ad Adapters) error {
 			}
 		}
 		if paid != "" && cp["usd"] == nil {
-			missing = append(missing, "budget."+c+".usd ("+paid+")")
+			missing = append(missing, "budget."+c+".usd (endpoint "+paid+" is paid)")
 		}
 	}
 	if len(missing) > 0 {

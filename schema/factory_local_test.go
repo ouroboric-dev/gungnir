@@ -1,7 +1,6 @@
 package schema
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -69,18 +68,11 @@ func TestLocalRolesNeedNoUSDCap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("local roles without usd: %v", err)
 	}
-	if f.PaysPerToken(ad) {
+	if f.PaysPerToken() {
 		t.Error("PaysPerToken() is true for local roles only")
 	}
 	if got := f.LocalModels(); !slices.Equal(got, []string{"a", "q"}) {
 		t.Errorf("LocalModels() = %q, want [a q]", got)
-	}
-	paid := "roles:\n  reviewer: { agent: opencode, model: local/q }\n  judge: { agent: opencode, model: openrouter/x }\n" +
-		fullCaps + sandboxBlock + localModels
-	_, err = ParseFactory("factory.yaml", []byte(paid), ad)
-	var ce *CapsError
-	if !errors.As(err, &ce) || len(ce.Missing) != 2 || !strings.Contains(ce.Missing[0], "usd") {
-		t.Errorf("error = %v, want a *CapsError that asks for usd", err)
 	}
 }
 

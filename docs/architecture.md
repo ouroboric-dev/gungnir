@@ -104,8 +104,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Defines `Usage.BilledUSD`, the part of a session's cost that a paid API bills. The dollar caps count it, and not the
   cost figure of a subscription's sessions, which is what they would cost on the API and which nobody charges. A local
   model (`local/<name>` on an adapter that runs one) bills nothing either: `schema.PaidModel(ad, agent, model)` is false
-  for it, and the dollar caps (`PaysPerToken(ad)`, the caps check) use `PaidModel`; `ad.Paid(role)` stays the answer for
-  an adapter alone. The schema never names an adapter: it asks `schema.Adapters` (`Known`, `Names`, `Paid`, `RunsLocal`,
+  for it. The caps count dollars, and need a `usd`, when an endpoint of `factory.yaml` is paid and serves a model
+  (`Factory.PaysPerToken`), whatever a role's agent or model is called. The schema never names an adapter: it asks `schema.Adapters` (`Known`, `Names`, `Paid`, `RunsLocal`,
   `SandboxOnly`, `CheckOptions`), which `agent.Registry` implements. `schema/schematest` holds a stand-in for tests.
 - Describes the agent adapters: package `agent` holds `Spec` (name, how to make the adapter, whether it reads images, is
   paid, runs local models, runs only in a sandbox, its firewall hosts and the JSON schema of its `options:`), `Registry` (the list of specs), `Hosts` and

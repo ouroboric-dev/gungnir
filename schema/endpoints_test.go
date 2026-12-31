@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -455,5 +456,49 @@ func TestTheEffortOfARole(t *testing.T) {
 		if err == nil || got != "" || !strings.Contains(err.Error(), `"`+c.role+`"`) || !strings.Contains(err.Error(), strings.Join(c.listed, ", ")) {
 			t.Errorf("%s: Effort(%q) = %q, %v, want a refusal that names the word and the list", name, c.role, got, err)
 		}
+	}
+}
+
+// The endpoints decide whether the caps count dollars, never a role's agent or the name of its model.
+func TestAPaidEndpointNeedsADollarCap(t *testing.T) {
+	const model = "models: {m: {context: 1, output: 1, price: {input: 1, output: 1}}}"
+	for name, c := range map[string]struct {
+		endpoints string
+		paid      string // the endpoint that the refusal names; "" for no dollar cap needed
+	}{
+		"openrouter with a model":             {"openrouter: {" + model + "}", "openrouter"},
+		"an own one that says nothing":        {"far: {url: https://far.example, " + model + "}", "far"},
+		"an own one that says paid":           {"home: {url: http://localhost, paid: true, " + model + "}", "home"},
+		"a paid one beside others":            {"claude: {}\n  home: {url: http://localhost, paid: false, " + model + "}\n  openrouter: {" + model + "}", "openrouter"},
+		"an own one that is not paid":         {"home: {url: http://localhost, paid: false, " + model + "}", ""},
+		"claude":                              {"claude: {}", ""},
+		"a paid one that serves no model":     {"openrouter: {}", ""},
+		"a paid one whose list has no models": {"far: {url: https://far.example, models: {}}", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// A role on opencode asks for no dollar cap by itself.
+			y := "roles:\n  r: { agent: opencode, model: m }\n" + sandboxBlock + "endpoints:\n  " + c.endpoints + "\n"
+			f, err := ParseFactory("factory.yaml", []byte(y+fullCaps), ad)
+			if c.paid == "" {
+				if err != nil || f.PaysPerToken() {
+					t.Fatalf("ParseFactory() = %+v, %v, want it read, with no dollars counted", f, err)
+				}
+				return
+			}
+			var ce *CapsError
+			if !errors.As(err, &ce) || !ce.Paid || len(ce.Missing) != 2 || ce.Missing[0] != "budget.per_run.usd (endpoint "+c.paid+" is paid)" ||
+				ce.Missing[1] != "budget.per_day.usd (endpoint "+c.paid+" is paid)" {
+				t.Fatalf("ParseFactory() = %v, want a *CapsError that asks for usd and names %s", err, c.paid)
+			}
+			f, err = ParseFactory("factory.yaml", []byte(y+paidCaps), ad)
+			if err != nil || !f.PaysPerToken() {
+				t.Errorf("with dollar caps: %+v, %v, want it read, with dollars counted", f, err)
+			}
+		})
+	}
+	// The refusal of the caps names an endpoint, so a name is judged before it.
+	_, err := ParseFactory("factory.yaml", []byte(scriptedRoles+"endpoints: {\"https://me:pl4nted@far.example\": {"+model+"}}\n"), ad)
+	if err == nil || strings.Contains(err.Error(), "pl4nted") || !strings.Contains(err.Error(), "is not an endpoint's name") {
+		t.Errorf("a password in a name: ParseFactory() = %v", err)
 	}
 }
