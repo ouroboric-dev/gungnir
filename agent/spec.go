@@ -87,7 +87,7 @@ type Place struct {
 	Model   string   // the endpoint's own name for the model; gungnir.Task.Model holds the same
 	Context int      // tokens; 0 at claude, whose program knows its models
 	Output  int      // the longest answer, in tokens; 0 at claude
-	Images  bool     // the model reads pictures there
+	Images  bool     // the model reads pictures there; false at claude, so ask Spec.ReadsImages
 	Efforts []string // the words of effort that the model takes there; none when nobody listed them
 	Effort  string   // the word to send (schema.EndpointModel.Effort): "off" is sent as none, and "" sends nothing
 }

@@ -112,7 +112,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `brief_changed`, `bad_manifest` or `bad_task`.
 - Defines `Usage.BilledUSD`, the part of a session's cost that a paid API bills. The dollar caps count it, and not the
   cost figure of a subscription's sessions, which is what they would cost on the API and which nobody charges. `Usage.CostFromGateway`
-  says that a cost was made from what the gateway reported; the engine sets it, and an adapter that knows no cost leaves
+  says that a cost was made from what the gateway reported; the engine sets it, a sum keeps it when each part with tokens
+  has it, and neither the ledger nor the run view holds it. An adapter that knows no cost leaves
   the cost 0. The caps count dollars, and need a `usd`, when an endpoint of `factory.yaml` is paid and serves a model
   (`Factory.PaysPerToken`), whatever a role's agent or model is called. The schema never names an adapter: it asks `schema.Adapters` (`Known`, `Names`,
   `SandboxOnly`, `CheckOptions`), which `agent.Registry` implements. `schema/schematest` holds a stand-in for tests.

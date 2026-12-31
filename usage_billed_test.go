@@ -1,6 +1,10 @@
 package gungnir
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestUsageAddsWhatWasBilledAndKeepsItApartFromTheCost(t *testing.T) {
 	a := Usage{CostUSD: 1.5, BilledUSD: 0.5, Turns: 2}
@@ -14,7 +18,8 @@ func TestUsageAddsWhatWasBilledAndKeepsItApartFromTheCost(t *testing.T) {
 	}
 }
 
-// A sum says that its cost came from the gateway only when no part of the cost came from anywhere else.
+// A sum says that its cost came from the gateway only when that is so for each part that has tokens or a cost. A part
+// with tokens and no cost has an unknown one, so the sum is not the gateway's.
 func TestAUsageSaysThatItsCostCameFromTheGateway(t *testing.T) {
 	gateway, program, none := Usage{CostUSD: 1, CostFromGateway: true}, Usage{CostUSD: 2}, Usage{InTok: 5}
 	free := Usage{InTok: 5, CostFromGateway: true}
@@ -24,7 +29,10 @@ func TestAUsageSaysThatItsCostCameFromTheGateway(t *testing.T) {
 	}{
 		"both":                             {gateway, gateway, true},
 		"the first session of a run":       {Usage{}, gateway, true},
-		"beside a session without a cost":  {gateway, none, true},
+		"beside a session without a cost":  {gateway, none, false},
+		"beside cached tokens alone":       {gateway, Usage{CacheTok: 5}, false},
+		"beside an answer alone":           {gateway, Usage{OutTok: 5}, false},
+		"beside a session that used none":  {gateway, Usage{Turns: 1}, true},
 		"beside the program's own figure":  {gateway, program, false},
 		"a free one beside such a figure":  {free, program, false},
 		"a free one":                       {Usage{}, free, true},
@@ -36,6 +44,16 @@ func TestAUsageSaysThatItsCostCameFromTheGateway(t *testing.T) {
 		}
 		if got := c.b.Add(c.a).CostFromGateway; got != c.want {
 			t.Errorf("%s, the other way round: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// An older ygg reads the spend journal strictly, so a usage that does not say it must not hold the key.
+func TestAUsageWithoutTheMarkDoesNotWriteIt(t *testing.T) {
+	for want, u := range map[bool]Usage{false: {CostUSD: 1}, true: {CostUSD: 1, CostFromGateway: true}} {
+		line, err := json.Marshal(u)
+		if err != nil || strings.Contains(string(line), "cost_from_gateway") != want {
+			t.Errorf("%s, %v; want the key: %v", line, err, want)
 		}
 	}
 }
