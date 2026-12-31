@@ -76,6 +76,12 @@ var (
 	envName      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
+// noEnvName is the refusal of a text that is no envName.
+const noEnvName = "is not the name of an environment variable (letters, digits and _, not starting with a digit); it is not shown, since it may be the credential"
+
+// longName is the length from which a wrong name of an endpoint is not shown, since it may be a pasted credential.
+const longName = 21
+
 // checkEndpointKeys refuses a bad key under endpoints before the schema does, which would report it at another place
 // or with too much: a key inside a credential may be the credential, so it is never named.
 func checkEndpointKeys(doc any) error {
@@ -85,7 +91,11 @@ func checkEndpointKeys(doc any) error {
 			if strings.Contains(name, "@") {
 				return errors.New("endpoints: holds a key with an @, which is not an endpoint's name; it is not shown, since it may hold a password")
 			}
-			return fmt.Errorf("endpoints: %q is not an endpoint's name (lower case letters, digits and dashes, starting with a letter and not ending with a dash, 32 characters at most)", name)
+			const form = "is not an endpoint's name (lower case letters, digits and dashes, starting with a letter and not ending with a dash, 32 characters at most)"
+			if len(name) >= longName {
+				return errors.New("endpoints: holds a key that " + form + "; it is not shown, since a text that long may be a credential")
+			}
+			return fmt.Errorf("endpoints: %q %s", name, form)
 		}
 		entry := child(endpoints, name)
 		if _, known := knownEndpoints[name]; known {
@@ -161,7 +171,7 @@ func (e Endpoint) complete(name string, entry map[string]any) (Endpoint, error) 
 	if c := e.Credential; c != nil {
 		switch {
 		case len(c.Command) == 0 && !envName.MatchString(c.Env):
-			return e, errors.New("credential.env: is not the name of an environment variable; it is not shown, since it may be the credential")
+			return e, errors.New("credential.env: " + noEnvName)
 		case !strings.HasPrefix(e.URL, "https://") && !e.OnThisMachine():
 			return e, errors.New("credential: goes only over https, or to a server on this machine (localhost or 127.0.0.1)")
 		}

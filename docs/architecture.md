@@ -136,8 +136,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `Preset`, which writes llama-server's preset INI.
 - `SandboxSpec.Gateways` (a list of `Gateway`: network, name, port; change model-endpoints) names the gateways through
   which the sandbox's sessions reach their models, one for each endpoint. A sandbox names no model server. `Validate`
-  holds each to one DNS label that starts with a letter, a plain network name and a port. It refuses the names `work`, `fw` and
-  `localhost`, two networks, two gateways with one name, and a service with the name of a gateway: the firewall opens a
+  holds each to one DNS label that starts with a letter, a plain network name and a port. It refuses the names `work`,
+  `fw` and `localhost`, two networks, two gateways with one name, and a service with the name of a gateway: the firewall opens a
   name's ports on every address the name has.
 - Defines `Tracker`, and the `Board`, `Card` and `Column` it returns: six columns in reading order, a board that is
   checked (no unknown column, no task twice, a blocked card says why).
@@ -183,7 +183,9 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   user, query, fragment or escape, no dot after the name, an IP address in full) and is kept in one form. A
   credential goes over `https`, or to this machine (`Endpoint.OnThisMachine`: `localhost` or `127.0.0.1`). No refusal
   shows a `url`, a command, an unknown key inside a credential, a value of `inactivity`, or what stands in `env` and is no
-  variable's name. A key that has no form of ours, or that holds an `@`, is not shown either.
+  variable's name. A key that has no form of ours, or that holds an `@`, is not shown either. The same holds for a
+  tracker's `token_env`, for a key of a tracker or of its `token`, and for a wrong name of an endpoint of more than 20
+  characters, in `serve` and a run file too. The message names the place and says why the value is not there.
 - Holds the facts of a model at an endpoint (`Endpoint.Models`, `EndpointModel`), by its common name, which has no `/`:
   `as` (the endpoint's own name, else the common one), `context`, `output`, `images`, `efforts` and `price`. `context`
   and `output` are needed. A model of a paid endpoint needs a `price` with input and output above 0. A price for cached
