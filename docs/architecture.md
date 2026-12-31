@@ -111,24 +111,26 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `deps_bump`). A reward of 0 is still written. A refusal has one reason: `retired`, `missing_suite`,
   `brief_changed`, `bad_manifest` or `bad_task`.
 - Defines `Usage.BilledUSD`, the part of a session's cost that a paid API bills. The dollar caps count it, and not the
-  cost figure of a subscription's sessions, which is what they would cost on the API and which nobody charges. `Usage.CostFromGateway`
-  says that a cost was made from what the gateway reported; the engine sets it, a sum keeps it when each part with tokens
-  has it, and neither the ledger nor the run view holds it. An adapter that knows no cost leaves
-  the cost 0. The caps count dollars, and need a `usd`, when an endpoint of `factory.yaml` is paid and serves a model
-  (`Factory.PaysPerToken`), whatever a role's agent or model is called. The schema never names an adapter: it asks `schema.Adapters` (`Known`, `Names`,
-  `SandboxOnly`, `CheckOptions`), which `agent.Registry` implements. `schema/schematest` holds a stand-in for tests.
+  cost figure of a subscription's sessions, which is what they would cost on the API and which nobody charges.
+  `Usage.CostFromGateway` says that a cost was made from what the gateway reported; the engine sets it, a sum keeps it
+  when each part with tokens has it, and neither the ledger nor the run view holds it. An adapter that knows no cost
+  leaves the cost 0. The caps count dollars, and need a `usd`, when an endpoint of `factory.yaml` is paid and serves a
+  model (`Factory.PaysPerToken`), whatever a role's agent or model is called. The schema never names an adapter: it asks
+  `schema.Adapters` (`Known`, `Names`, `SandboxOnly`, `CheckOptions`), which `agent.Registry` implements.
+  `schema/schematest` holds a stand-in for tests.
 - Describes the agent adapters: package `agent` holds `Spec` and `Registry`, the list of specs. A spec says which
   protocol the adapter speaks (`API`), which program it runs (`Program`), whether it runs only in a sandbox, the JSON
   schema of its `options:`, whether it reads images at a place, its remarks on a place for the table of steps
-  (`Remarks`) and its warnings on the machine for `ygg doctor` (`Doctor`). It names no host and says nothing of money. The
-  adapters live in gleipnir.
+  (`Remarks`) and its warnings on the machine for `ygg doctor` (`Doctor`). It names no host and says nothing of money.
+  The adapters live in gleipnir.
 - Says what an adapter is made from (`Spec.New`): `Settings` (inactivity and options), one `Place` and `Env`. A place is
-  the kind of the endpoint (`KindOf`: `claude`, `openrouter` or `own`, never the operator's name for it), its own name for
-  the model, `Context`, `Output`, `Images`, the listed `Efforts` and the `Effort` to send, where `off` is sent as `none` and
-  an empty one is not sent. An adapter with no `API`, such as `scripted`, needs no place (`Spec.NeedsPlace`); every other
-  one reaches its endpoint through a gateway. `New` starts nothing, so its error refuses a run before it starts.
-  `Spec.Make` is what the engine calls: it refuses a place that is not whole (an unknown kind, no model, an effort that
-  is not listed or not chosen), a place for an adapter that needs none, and a program with no protocol, then calls `New`.
+  the kind of the endpoint (`KindOf`: `claude`, `openrouter` or `own`, never the operator's name for it), its own name
+  for the model, `Context`, `Output`, `Images`, the listed `Efforts` and the `Effort` to send, where `off` is sent as
+  `none` and an empty one is not sent. An adapter with no `API`, such as `scripted`, needs no place (`Spec.NeedsPlace`);
+  every other one reaches its endpoint through a gateway. `New` starts nothing, so its error refuses a run before it
+  starts. `Spec.Make` is what the engine calls: it refuses a place that is not whole (an unknown kind, no model, an
+  effort that is not listed or not chosen), a place for an adapter that needs none, and a program with no protocol, then
+  calls `New`.
 - Defines the model list of the local models: `models.schema.json`, `ParseModels` (the schema, then the checks it cannot make:
   one DNS label for the server name, a port that is not 8080, clean absolute folders, plain `args` keys and values) and
   `Preset`, which writes llama-server's preset INI. `SandboxSpec.Models` (`ModelServer`: network, name, port) lets a sandbox reach the shared model server; `Validate`
@@ -169,21 +171,22 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   one entry for each project by the exact text of `project`, with `kind` (only `command`), `command`, and the optional
   `scope`, `url` and `token_env`, the name of the environment variable that holds the credential, never its value.
   In place of `token_env` an entry may hold `token` (`CredentialSource`), a map with the one key `command`: a program
-  and its arguments, run with no shell, that gives the credential; an entry that has both is refused. `Factory.NamesCredentialCommand` says whether the
-  config names a command here or at an endpoint. Gungnir runs no command.
-  `TrackerTokenEnv` is `YGG_TRACKER_TOKEN`.
+  and its arguments, run with no shell, that gives the credential; an entry that has both is refused.
+  `Factory.NamesCredentialCommand` says whether the config names a command here or at an endpoint. Gungnir runs no
+  command. `TrackerTokenEnv` is `YGG_TRACKER_TOKEN`.
 - Says where models are served (change model-endpoints): `endpoints` of `factory.yaml` (`Factory.Endpoints`, `Endpoint`)
   maps a name to `url`, `api`, `credential` (a `command` or the name of a variable, `env`), `paid`, `private` and
-  `inactivity`. `ParseFactory` fills in what an entry leaves out: `api` is `openai`, `paid` is true. One table holds the two
-  endpoints that ygg knows, `claude` and `openrouter` (`KnownEndpoint`): `url`, `api`, `paid` and `private` are refused
-  on them, and so is an own endpoint at the host of one, whatever its port, path or letter case. An own endpoint
+  `inactivity`. `ParseFactory` fills in what an entry leaves out: `api` is `openai`, `paid` is true. One table holds the
+  two endpoints that ygg knows, `claude` and `openrouter` (`KnownEndpoint`): `url`, `api`, `paid` and `private` are
+  refused on them, and so is an own endpoint at the host of one, whatever its port, path or letter case. An own endpoint
   needs a `url`, and speaks `openai`. Its address is taken only in a form that every program reads in the same way (no
   user, query, fragment or escape, no dot after the name, an IP address in full) and is kept in one form. A
   credential goes over `https`, or to this machine (`Endpoint.OnThisMachine`: `localhost` or `127.0.0.1`). No refusal
-  shows a `url`, a command, an unknown key inside a credential or what stands in `env` and is no variable's name.
+  shows a `url`, a command, an unknown key inside a credential, a value of `inactivity`, or what stands in `env` and is no
+  variable's name. A key that has no form of ours, or that holds an `@`, is not shown either.
 - Holds the facts of a model at an endpoint (`Endpoint.Models`, `EndpointModel`), by its common name, which has no `/`:
-  `as` (the endpoint's own name, else the common one), `context`, `output`, `images`, `efforts` and `price`. `context` and
-  `output` are needed. A model of a paid endpoint needs a `price` with input and output above 0. A price for cached
+  `as` (the endpoint's own name, else the common one), `context`, `output`, `images`, `efforts` and `price`. `context`
+  and `output` are needed. A model of a paid endpoint needs a `price` with input and output above 0. A price for cached
   tokens that is left out reads as the input price, and one that is written as 0 stays 0. `claude` takes no `models`.
   `EndpointModel.Effort` gives the word that a role's sessions send: the role's, else the highest of `efforts`, else
   `off`, and none when the model lists none. A word that is not listed is refused.
@@ -514,8 +517,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   string for the screen itself), `seen`, `change` and `verify`, none of the three blank. `UIReview.Check` refuses a
   hold with no finding and a pass with one, which the schema does not say, and holds the schema's rules too, for a
   review that Odin builds. The review's role in the factory's graphs is `design-reviewer`: role names are open
-  (`factory.yaml` `roles`), and its model must read images at its endpoint (`EndpointModel.Images`); whether the role is set is Odin's
-  to check.
+  (`factory.yaml` `roles`), and its model must read images at its endpoint (`EndpointModel.Images`); whether the role is
+  set is Odin's to check.
 - The rendered check (change ui-design-quality, UI-Q07). Odin draws each prototype with the web realm's pinned browser
   and refuses on measured rules. Gungnir holds the two keys and the numbers, and draws nothing. `pack.yaml` `leaf.renders`
   names the check that draws prototype pages: a key of the pack's `checks` that is not in `leaf.checks`, in a realm with
@@ -596,8 +599,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - `Task.Output` names the contract a session returns, and `Result.Submitted` holds the output document of the last
   accepted `submit`; when that call named a draft file, the adapter reads the file from the workspace. An adapter that hands outputs back through `ygg-submit` implements `Submitter`.
 - `Task.Gateway` (`SessionGateway`: the gateway's address and the session's placeholder, or nil) says how a session
-  reaches its endpoint; it is nil only for an adapter that needs no place. Its `String` and `GoString` hide both, so a task
-  printed with `%v`, `%+v` or `%#v` holds neither. `Task.Model` is the endpoint's own name for the model.
+  reaches its endpoint; it is nil only for an adapter that needs no place. Its `String` and `GoString` hide both, so a
+  task printed with `%v`, `%+v` or `%#v` holds neither. `Task.Model` is the endpoint's own name for the model.
 - `Task.Images` lists PNG files in the session's working folder (relative paths, no `..`; `Task.CheckImages` refuses the rest).
   An adapter that reads images implements `ImageReader`; one that does not implement it reads none. A task with images
   goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `images` of a

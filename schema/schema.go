@@ -89,8 +89,37 @@ type hiddenError struct {
 func (e hiddenError) Error() string { return e.text }
 func (e hiddenError) Unwrap() error { return e.err }
 
-// wrongTag finds the value in the decoder's refusal of a tag that does not fit it, such as !!int before a word.
-var wrongTag = regexp.MustCompile("(?s)cannot decode !!\\w+ `.*` as a ")
+// quoted finds the text of the file that the decoder repeats, and which may be a credential: a value whose tag does not
+// fit it, such as !!int before a word, and an alias with no anchor.
+var quoted = []struct {
+	text *regexp.Regexp
+	with string
+}{
+	{regexp.MustCompile("(?s)cannot decode !!\\w+ `.*` as a "), "cannot decode a value as a "},
+	{regexp.MustCompile("(?s)unknown anchor '.*' referenced"), "unknown anchor referenced"},
+}
+
+// keyTwice finds a key that stands twice. It is named when it has the form of a key of ours (plainKey); the line numbers
+// stay in any case.
+var keyTwice = regexp.MustCompile(`mapping key "(.*)" already defined`)
+
+// decoderError is the decoder's refusal of file with no text in it that may be a credential.
+func decoderError(file string, err error) error {
+	text := err.Error()
+	for _, q := range quoted {
+		text = q.text.ReplaceAllString(text, q.with)
+	}
+	text = keyTwice.ReplaceAllStringFunc(text, func(s string) string {
+		if plainKey.MatchString(keyTwice.FindStringSubmatch(s)[1]) {
+			return s
+		}
+		return "mapping key already defined"
+	})
+	if text != err.Error() {
+		return fmt.Errorf("%s: %s", file, text)
+	}
+	return fmt.Errorf("%s: %w", file, err)
+}
 
 // decodeYAML reads exactly one YAML document and returns it as JSON values, ready for validate.
 // Duplicate keys are an error in the YAML decoder itself. A key that is not a string is refused
@@ -104,10 +133,7 @@ func decodeYAML(file string, data []byte) (any, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc any
 	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
-		if wrongTag.MatchString(err.Error()) { // the text may be a credential, and the decoder's own words hold it
-			return nil, fmt.Errorf("%s: %s", file, wrongTag.ReplaceAllString(err.Error(), "cannot decode a value as a "))
-		}
-		return nil, fmt.Errorf("%s: %w", file, err)
+		return nil, decoderError(file, err)
 	}
 	var extra any
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
@@ -131,7 +157,7 @@ func refuseNonStringKeys(file string, data []byte) error {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc, extra yaml.Node
 	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("%s: %w", file, err)
+		return decoderError(file, err)
 	}
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return fmt.Errorf("%s: holds more than one YAML document", file)
@@ -192,10 +218,18 @@ func nonFinite(v any, path string) (string, bool) {
 
 // decodeStrict decodes one YAML document into v and refuses unknown fields.
 func decodeStrict(file string, data []byte, v any) error {
+	if err := unmarshalKnown(data, v); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	return nil
+}
+
+// unmarshalKnown is yaml.Unmarshal that refuses unknown fields.
+func unmarshalKnown(data []byte, v any) error {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("%s: %w", file, err)
+		return err
 	}
 	return nil
 }

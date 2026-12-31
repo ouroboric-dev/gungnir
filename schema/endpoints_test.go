@@ -157,6 +157,7 @@ func TestTheAddressOfAnEndpoint(t *testing.T) {
 		"an empty fragment":              "https://models.example/pl4nted#",
 		"an escape in the host":          "https://%70l4nted.example",
 		"an escape in the path":          "https://models.example/pl4nted%2f..",
+		"an escape of a plain letter":    "https://models.example/%70l4nted",
 		"two dots in the path":           "https://models.example/v1/../pl4nted",
 		"one dot in the path":            "https://models.example/./pl4nted",
 		"two slashes in the path":        "https://models.example//pl4nted",
@@ -237,6 +238,15 @@ func TestAKnownEndpointCannotBeBent(t *testing.T) {
 			refusedEndpoints(t, "  mine: {url: \""+url+"\", paid: false}\n", "endpoints.mine.url", "the address of "+known)
 		})
 	}
+	// Another host is another address, also one under the name of a known endpoint: paid and private are the operator's word there.
+	for _, url := range []string{"https://eu.openrouter.ai/api/v1", "https://notopenrouter.ai/api/v1", "https://openrouter.ai.h.example"} {
+		f, err := parseEndpoints("  mine: {url: \"" + url + "\", paid: false, private: true}\n")
+		if err != nil {
+			t.Errorf("%s: %v", url, err)
+		} else if e := f.Endpoints["mine"]; e.URL != url || e.Paid || !e.Private {
+			t.Errorf("%s: read as %+v", url, e)
+		}
+	}
 	for name, url := range map[string]string{ // refused for their form, so they reach no known address either
 		"a dot after the name":  "https://openrouter.ai./api/v1",
 		"an escape in the name": "https://openrouter%2eai/api/v1",
@@ -269,6 +279,14 @@ func TestTheCredentialOfAnEndpointIsGuarded(t *testing.T) {
 		"env empty":                 {"claude: {credential: {env: \"\"}}", "endpoints.claude.credential.env"},
 		"env as a list":             {"claude: {credential: {env: [pl4nted]}}", "endpoints.claude.credential.env"},
 		"a tag that does not fit":   {"claude: {credential: {env: !!int pl4nted}}", "!!int"},
+		"a tag before two lines":    {"claude: {credential: {env: !!int \"a\\npl4nted\"}}", "!!int"},
+		"an alias with no anchor":   {"claude: {credential: {env: *pl4nted}}", "unknown anchor"},
+		"a key that stands twice":   {"claude: {credential: {pl4nted: a, pl4nted: b}}", "already defined at line"},
+		"a key of the endpoint":     {"claude: {pl4nted: x}", "endpoints.claude: "},
+		"a long key of it":          {"claude: {pl4nted" + strings.Repeat("a", 30) + ": x}", "endpoints.claude: "},
+		"the endpoint's inactivity": {"claude: {inactivity: pl4nted}", "endpoints.claude.inactivity"},
+		"an endpoint's name":        {"\"https://u:a/b pl4nted@h\": {}", "endpoints: "},
+		"a model's name":            {"openrouter: {models: {\"https://u:a/b pl4nted@h\": {}}}", "endpoints.openrouter.models: "},
 		"a credential over http": {"home: {url: http://h.example/v1, credential: {command: [op, pl4nted]}}",
 			"endpoints.home.credential"},
 		"over http, in a private network": {"home: {url: http://192.168.1.5:8088, credential: {env: K}}", "endpoints.home.credential"},
@@ -401,6 +419,9 @@ func TestTheFactsOfAModel(t *testing.T) {
 		"output huge":           {"{input: 1, output: 1e300}", "price.output"},
 		"output beyond a float": {"{input: 1, output: 1e999}", "price.output"},
 		"input as text":         {"{input: \"1\", output: 1}", "price.input"},
+		"input above the most":  {"{input: 1000001, output: 1}", "price.input"},
+		"cache_read above it":   {"{input: 1, output: 1, cache_read: 1000001}", "price.cache_read"},
+		"cache_write above it":  {"{input: 1, output: 1, cache_write: 1000001}", "price.cache_write"},
 		"cache_read below zero": {"{input: 1, output: 1, cache_read: -1}", "price.cache_read"},
 		"cache_write not a one": {"{input: 1, output: 1, cache_write: .nan}", "price.cache_write"},
 		"cache_read as nothing": {"{input: 1, output: 1, cache_read: }", "price.cache_read"},
@@ -614,6 +635,19 @@ func TestTheConfigOfAnOldRunIsRead(t *testing.T) {
 		}
 		if b, err := ParseFactoryOfOldRun("factory.yaml", y, ad); err != nil || !reflect.DeepEqual(a, b) {
 			t.Errorf("ParseFactoryOfOldRun() = %+v, %v, want %+v", b, err, a)
+		}
+	})
+	t.Run("each value is read as it stands", func(t *testing.T) { // the same text as in a config that has no old key
+		for _, model := range []string{"2024-01-01", `"a\x85b"`, `"a\x7fb"`, `"a\ufffeb"`} {
+			role := "roles:\n  r: { agent: scripted, options: { script: s }, model: " + model
+			a, err := ParseFactory("factory.yaml", []byte(role+" }\n"+fullCaps), ad)
+			if err != nil {
+				t.Fatalf("%s: %v", model, err)
+			}
+			b, err := ParseFactoryOfOldRun("factory.yaml", []byte(role+", images: true }\n"+fullCaps+"credentials: { claude: { command: [op] } }\n"), ad)
+			if err != nil || !reflect.DeepEqual(a, b) {
+				t.Errorf("%s: ParseFactoryOfOldRun() = %+v, %v, want %+v", model, b, err, a)
+			}
 		}
 	})
 	for name, y := range map[string]string{
