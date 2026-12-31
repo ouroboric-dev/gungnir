@@ -73,6 +73,9 @@ func TestAListOfGateways(t *testing.T) {
 		"two networks":         {func(s *SandboxSpec) { s.Gateways[2].Network = "ygg-models" }, "the gateways are on two networks, \"ygg-gw\" and \"ygg-models\""},
 		"the first's service":  {func(s *SandboxSpec) { s.Gateways[0].Name = "postgres" }, "service postgres has the name of a gateway"},
 		"the last's service":   {func(s *SandboxSpec) { s.Gateways[2].Name = "postgres" }, "service postgres has the name of a gateway"},
+		"the work container":   {func(s *SandboxSpec) { s.Gateways[2].Name = "work" }, "gateway name \"work\" is taken"},
+		"the firewall":         {func(s *SandboxSpec) { s.Gateways[0].Name = "fw" }, "gateway name \"fw\" is taken"},
+		"the machine itself":   {func(s *SandboxSpec) { s.Gateways[1].Name = "localhost" }, "gateway name \"localhost\" is taken"},
 		"a bad one at the end": {func(s *SandboxSpec) { s.Gateways[2].Port = 0 }, "gateway port 0"},
 	}
 	for name, tt := range bad {

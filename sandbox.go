@@ -149,9 +149,9 @@ func (s SandboxSpec) Validate() error {
 	return errors.Join(append(errs, ValidateServices(s.Services))...)
 }
 
-// validateGateways refuses a gateway whose form is wrong, two networks, two gateways with one name, and a service with
-// the name of a gateway: the firewall opens a name's ports on every address that the name has, so a shared name would
-// open more than one port.
+// validateGateways refuses a gateway whose form is wrong or whose name the sandbox itself has, two networks, two
+// gateways with one name, and a service with the name of a gateway: the firewall opens a name's ports on every address
+// that the name has, so a shared name would open more than one port.
 func (s SandboxSpec) validateGateways() []error {
 	var errs []error
 	names := map[string]bool{}
@@ -161,6 +161,9 @@ func (s SandboxSpec) validateGateways() []error {
 		}
 		if !ValidModelHost(g.Name) {
 			errs = append(errs, fmt.Errorf("gateway name %q must be one DNS label, matching %s", g.Name, modelHost))
+		}
+		if g.Name == "work" || g.Name == "fw" || g.Name == "localhost" {
+			errs = append(errs, fmt.Errorf("gateway name %q is taken by the sandbox itself", g.Name))
 		}
 		if g.Port < 1 || g.Port > 65535 {
 			errs = append(errs, fmt.Errorf("gateway port %d is outside 1 to 65535", g.Port))
