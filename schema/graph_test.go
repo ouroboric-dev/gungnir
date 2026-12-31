@@ -154,12 +154,12 @@ func TestLoadPack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("name: toy\nversion: 0.1.0\ngraph: graph.yaml\nroles:\n  planner: { agent: scripted, model: none }\nchecks:\n  unit: [go, test, ./...]\n")
+	write("name: toy\nversion: 0.1.0\ngraph: graph.yaml\nchecks:\n  unit: [go, test, ./...]\n")
 	p, err := LoadPack(dir)
 	if err != nil {
 		t.Fatalf("LoadPack() = %v", err)
 	}
-	if p.Graph != "graph.yaml" || p.Roles["planner"].Agent != "scripted" || len(p.Checks["unit"]) != 3 {
+	if p.Graph != "graph.yaml" || len(p.Checks["unit"]) != 3 {
 		t.Errorf("got %+v", p)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "templates", "app"), 0o755); err != nil {

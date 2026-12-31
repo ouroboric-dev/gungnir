@@ -53,7 +53,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   declares no node's input and output (change typed-boundaries). `factory.yaml` names the
   store of graph packs with `graphs:` (`dir`, a clean absolute path, as `realms:` is). A graph pack is a
   `pack.yaml` with a `graph`; `HoldsRecipe` (of `Pack`) says whether it also holds a recipe (`checks`, `leaf`,
-  `leaves`, `sandbox` or `services`), and only such a pack serves the leaves that pin no realm.
+  `leaves`, `sandbox` or `services`), and only such a pack serves the leaves that pin no realm. No `pack.yaml` says which
+  agent or model a role has: a graph does (change model-endpoints).
 - Defines the graph's nodes beyond the loop: `foreach` (a task shape repeated for every ready task, in the
   leaf and the realm of the task), scratch agents, `publish`, `tasks` and `init`, and `back_to` for a
   refusal that goes back into an earlier node.

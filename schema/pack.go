@@ -20,7 +20,6 @@ type Pack struct {
 	Name    string              `yaml:"name"`
 	Version string              `yaml:"version"`
 	Graph   string              `yaml:"graph"`   // relative to the pack; empty for a realm that offers no graph
-	Roles   map[string]PackRole `yaml:"roles"`   // default roles; factory.yaml's roles are used from Phase 1
 	Checks  map[string][]string `yaml:"checks"`  // check commands: merge and pointer nodes run them from Phase 2
 	Leaves  map[string]PackLeaf `yaml:"leaves"`  // the default leaves of the graph, by path relative to the project
 	Sandbox *PackSandbox        `yaml:"sandbox"` // the realm's stack layer and the hosts its commands reach (spec §6.1)
@@ -410,12 +409,6 @@ type PackLeaf struct {
 	Description string   `yaml:"description"`  // the new repo's description
 	Template    string   `yaml:"template"`     // the leaf's template directory, relative to the pack
 	FirstCommit []string `yaml:"first_commit"` // files of the template that make the repo's first commit, such as its licence
-}
-
-// PackRole is a realm's default agent and model for a role.
-type PackRole struct {
-	Agent string `yaml:"agent"`
-	Model string `yaml:"model"`
 }
 
 // checkStandalone checks the standalone block of the leaf recipe: the leaf owns no contract, and its template is a
