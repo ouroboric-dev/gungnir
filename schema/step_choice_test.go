@@ -11,13 +11,19 @@ import (
 
 // serverAddresses are values that no field of a ledger, a view or a record takes: each names a server.
 var serverAddresses = []string{
+	"LOCALHOST:8080", "LocalHost:8080/v1", "me@LocalHost:8080", "me@10.0.0.5:8080", "me@gpu.lan:8080/v1", "me@[::1]:8080",
+	"me:pw@10.0.0.5:8080", "me:p/w@x@h.example:80", "me:pw@h.example:8", "me:pw@h.example/v1", "me:pw@h.example", "me:pw@localhost", ":pw@10.0.0.5", "me:pw@gpubox:8080",
 	"https://models.example/v1", "http://10.0.0.5:8080", "http://gpubox/v1", "https://me:pw@models.example", "unix:///run/x.sock",
 	"localhost:8080", "localhost:8080/v1", "10.0.0.5:80", "10.0.0.5:8080/v1", "[fd00::5]:8080", "[::1]:8080/v1",
-	"models.example:8080", "models.example:8080/v1", "gpu-1.lan:1", "Models.Example:443", "models.example.:8080",
+	"models.example:8080", "models.example:8080/v1", "gpu-1.lan:10", "Models.Example:443", "models.example.:8080",
 }
 
 // ownNames are names that servers give to models. None is an address.
 var ownNames = []string{
+	"amazon.nova-pro-v1:0", "anthropic.claude-3-5-sonnet-20241022-v2:0", "us.anthropic.claude-opus-5-v1:0", "anthropic.claude-v2:1",
+	"meta.llama3-70b-instruct-v1:0", "mistral.mistral-large-2407-v1:0",
+	"model@q4_k_m", "qwen3-8b@8bit", "claude-3-5-sonnet@20240620", "qwen3:8b@q4_k_m", "qwen2.5:7b@v1.5",
+	"qwen3:8b@sha256:0123456789012345678901234567890123456789012345678901234567890123",
 	// Ollama: a name, a tag, and the host of another library
 	"mistral:2409", "qwen3:8", "qwen3:8080", "llama3:8b", "phi:3", "qwen2.5:7", "qwen2.5:32b-instruct-q4_K_M", "llama3.1:latest", "library/llama3.1:70",
 	"hf.co/unsloth/Qwen3-GGUF:Q4_K_M", "registry.example/team/m:8b", "localhost/m",

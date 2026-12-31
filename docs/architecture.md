@@ -213,7 +213,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   and `steps` of a pack in the graph store, by the step's name and beside the roles. An address is refused in all of
   them, and as `as` in `factory.yaml`, by one definition (`no_address` in `run-record.schema.json`), so that the ledger
   takes each name that a config gives: a value with `://`, or one that starts with `localhost`, an IP address or a host
-  with a dot, and then a port of digits alone. `mistral:2409`, `qwen2.5:7` and `model.gguf` are names.
+  with a dot, and then a port of two to five digits, also after `name@`. After `name:password@` a host needs no port, so
+  that no password gets there. `mistral:2409`, `amazon.nova-pro-v1:0`, `model@q4_k_m` and `model.gguf` are names.
 - Defines the kinds of a failure in a check's result (`ygg.check/v1`, `CheckFailure.Kind`): `test`, `lint`, `type`,
   `build`, `scan`, `policy`, `service` and `other`. `service` (`FailureService`, change review-loop) is a service
   that the sandbox gives the check and that did not answer. `CheckResult.ServiceUnavailable()` says that a check
