@@ -172,6 +172,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `as` (the endpoint's own name, else the common one), `context`, `output`, `images`, `efforts` and `price`. `context` and
   `output` are needed. A model of a paid endpoint needs a `price` with input and output above 0. A price for cached
   tokens that is left out reads as the input price, and one that is written as 0 stays 0. `claude` takes no `models`.
+  `EndpointModel.Effort` gives the word that a role's sessions send: the role's, else the highest of `efforts`, else
+  `off`, and none when the model lists none. A word that is not listed is refused.
 - Defines the ledger fields that `ygg view metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a

@@ -248,3 +248,24 @@ func ownAddress(raw string) (string, error) {
 	}
 	return u.Scheme + "://" + host + port + strings.TrimSuffix(path, "/"), nil
 }
+
+// Effort returns the word of effort that a role's sessions send to the model: the role's own (Role.Reasoning), or, for
+// a role that sets none, the highest that the model lists, and "off" when it lists nothing else. "" means that none is
+// sent: the model lists none, whatever the role asks for. A word that is not listed is refused.
+func (m EndpointModel) Effort(role string) (string, error) {
+	if len(m.Efforts) == 0 {
+		return "", nil
+	}
+	if role != "" {
+		if !slices.Contains(m.Efforts, role) {
+			return "", fmt.Errorf("the reasoning effort %q is not one that the model takes there: %s", role, strings.Join(m.Efforts, ", "))
+		}
+		return role, nil
+	}
+	for _, e := range []string{"high", "medium", "low"} {
+		if slices.Contains(m.Efforts, e) {
+			return e, nil
+		}
+	}
+	return "off", nil
+}

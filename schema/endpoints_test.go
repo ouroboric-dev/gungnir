@@ -416,3 +416,44 @@ func TestTheFactsOfAModel(t *testing.T) {
 		}
 	}
 }
+
+func TestTheEffortOfARole(t *testing.T) {
+	for name, c := range map[string]struct {
+		listed []string
+		role   string
+		want   string // "" for none
+	}{
+		"the role's word":                    {[]string{"low", "medium", "high", "off"}, "low", "low"},
+		"the role's off":                     {[]string{"low", "off"}, "off", "off"},
+		"none set, all listed":               {[]string{"low", "medium", "high", "off"}, "", "high"},
+		"none set, in another order":         {[]string{"off", "high", "low"}, "", "high"},
+		"none set, no high":                  {[]string{"off", "low", "medium"}, "", "medium"},
+		"none set, low and off":              {[]string{"off", "low"}, "", "low"},
+		"none set, only off":                 {[]string{"off"}, "", "off"},
+		"none set, none listed":              {nil, "", ""},
+		"a word where none is listed":        {nil, "high", ""},
+		"a word where an empty list is":      {[]string{}, "medium", ""},
+		"off where none is listed":           {nil, "off", ""},
+		"a model that no entry names":        {EndpointModel{}.Efforts, "low", ""},
+		"one word listed, and the role's so": {[]string{"medium"}, "medium", "medium"},
+	} {
+		if got, err := (EndpointModel{Efforts: c.listed}).Effort(c.role); err != nil || got != c.want {
+			t.Errorf("%s: Effort(%q) = %q, %v, want %q", name, c.role, got, err, c.want)
+		}
+	}
+	for name, c := range map[string]struct {
+		listed []string
+		role   string
+	}{
+		"a word that is not listed": {[]string{"low", "high"}, "medium"},
+		"off that is not listed":    {[]string{"low", "high"}, "off"},
+		"high where only off is":    {[]string{"off"}, "high"},
+		"a word of no list":         {[]string{"low", "high"}, "max"},
+		"another letter case":       {[]string{"low", "high"}, "High"},
+	} {
+		got, err := EndpointModel{Efforts: c.listed}.Effort(c.role)
+		if err == nil || got != "" || !strings.Contains(err.Error(), `"`+c.role+`"`) || !strings.Contains(err.Error(), strings.Join(c.listed, ", ")) {
+			t.Errorf("%s: Effort(%q) = %q, %v, want a refusal that names the word and the list", name, c.role, got, err)
+		}
+	}
+}
