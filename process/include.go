@@ -60,7 +60,7 @@ func (x *expander) allTaken(f *frame) error {
 	if roles = left(alone); len(roles) == 0 {
 		return nil
 	}
-	return fmt.Errorf("roles.%s: no step has this role: neither one of the graph itself, nor one of a graph that it includes and that says nothing of the role", roles[0])
+	return fmt.Errorf("roles.%s: no step has this role with the graph's own parameters: neither one of the graph itself, nor one of a graph that it includes and that says nothing of the role", roles[0])
 }
 
 func topFrame(top *part) *frame {

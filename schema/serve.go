@@ -3,6 +3,7 @@ package schema
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -23,6 +24,13 @@ type Choice struct {
 
 // ParseRunFile parses a run file, which ygg run --serve takes. endpoints are those of the run's config.
 func ParseRunFile(file string, data []byte, endpoints map[string]Endpoint) (*Serve, error) {
+	doc, err := decodeYAML(file, data)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkStepNames(doc); err != nil {
+		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
+	}
 	var s Serve
 	if err := parseYAML(file, "run-file.schema.json", data, &s); err != nil {
 		return nil, err
@@ -31,6 +39,20 @@ func ParseRunFile(file string, data []byte, endpoints map[string]Endpoint) (*Ser
 		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
 	}
 	return &s, nil
+}
+
+// stepName is the form of the name that a step has in the graph as it is run: an id, or the ids of a loop and its reviewer.
+var stepName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// checkStepNames refuses a name under steps that no graph can have, before the schema does. It quotes the name, which
+// may hold a line break.
+func checkStepNames(doc any) error {
+	for _, step := range sortedKeys(child(doc, "steps")) {
+		if !stepName.MatchString(step) {
+			return fmt.Errorf("steps: %q is not a step's name (a-z, 0-9 and '-', starting with a letter)", step)
+		}
+	}
+	return nil
 }
 
 // Check refuses an endpoint that is not one of endpoints. ParseFactory and ParseRunFile have asked it.

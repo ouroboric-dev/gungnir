@@ -364,18 +364,22 @@ func ParseRunGraph(file string, data []byte) (*Graph, error) {
 	return &g, nil
 }
 
-// choose puts the choice of the graph's roles at each step, and refuses a role that no step has.
+// choose puts the choice of the graph's roles at each step, and refuses a role that no step has. A choice that stands at
+// a step already is held to what a role's is.
 func (g *Graph) choose() error {
-	if len(g.Roles) == 0 {
-		return nil
-	}
 	if err := checkRoles(g.Roles); err != nil {
 		return err
 	}
 	used := map[string]bool{}
 	set := func(at **Chosen, step, role string) error {
 		if *at != nil {
-			return fmt.Errorf("%s holds a choice, and the graph holds roles: a graph that a run keeps has one of the two", step)
+			if len(g.Roles) > 0 {
+				return fmt.Errorf("%s holds a choice, and the graph holds roles: a graph that a run keeps has one of the two", step)
+			}
+			if err := (*at).check(); err != nil {
+				return fmt.Errorf("%s: choice.%w", step, err)
+			}
+			return nil
 		}
 		if c, ok := g.Roles[role]; ok {
 			*at, used[role] = &Chosen{Choice: c, Graph: g.Name}, true

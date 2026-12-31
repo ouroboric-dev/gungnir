@@ -89,7 +89,7 @@ func TestEachGraphsChoiceHoldsForItsOwnSteps(t *testing.T) {
 	strict := graphOf("strict", roles("reviewer strict-model"), look)
 	kind := graphOf("kind", roles("reviewer kind-model"), look)
 	silent := graphOf("silent", "", look)
-	top := graphOf("top", roles("reviewer top-model", "planner plan-model", "designer draw-model"), docNodes+
+	top := graphOf("top", roles("reviewer top-model", "planner plan-model", "designer draw-model", "implementer build-model"), docNodes+
 		"  - { id: one, graph: voluspa/strict }\n  - { id: two, graph: voluspa/kind }\n  - { id: three, graph: voluspa/silent }\n  - { id: again, graph: voluspa/strict }\n"+
 		"  - graph: voluspa/ui-design\n"+
 		`  - { id: plan, step: jormungandr/plan }
@@ -111,19 +111,20 @@ func TestEachGraphsChoiceHoldsForItsOwnSteps(t *testing.T) {
 `).with(tree{"graphs/top/prompts/taste.md": "Judge the `change`.\n"})
 	got, res := chosen(t, "top", nil, top, strict, kind, silent, uiDesign)
 	const planner, reviewer, designer = "plan-model voluspa/top", "top-model voluspa/top", "draw-model voluspa/top"
+	const implementer = "build-model voluspa/top" // of a loop part and of a loop that the graph writes
 	wantChoices(t, got, map[string]string{
 		"design": planner, "spec": planner, "plan": planner,
 		"one--look": "strict-model voluspa/strict", "two--look": "kind-model voluspa/kind", "again--look": "strict-model voluspa/strict",
 		"three--look": reviewer,
 		"ui-outline":  planner, "ui-recipes": planner, "ui-screen": designer,
-		"implement": "", "implement-spec": reviewer, "implement-quality": reviewer,
-		"polish": "", "polish-taste": reviewer, "polish-law": "",
+		"implement": implementer, "implement-spec": reviewer, "implement-quality": reviewer,
+		"polish": implementer, "polish-taste": reviewer, "polish-law": "",
 	})
 	if strings.Contains(string(res.FlatYAML), "roles:") || res.Flat.Roles != nil {
 		t.Errorf("the flat graph has roles, which cannot say whose they are:\n%s", res.FlatYAML)
 	}
-	if n := strings.Count(string(res.FlatYAML), "choice:"); n != 13 {
-		t.Errorf("the flat graph writes %d choices, want 13", n)
+	if n := strings.Count(string(res.FlatYAML), "choice:"); n != 15 {
+		t.Errorf("the flat graph writes %d choices, want 15", n)
 	}
 	if _, err := schema.ParseGraph("graph.yaml", res.FlatYAML); err == nil {
 		t.Error("ParseGraph() takes the choices of a resolved graph, as if a person might write them")
@@ -197,12 +198,12 @@ func TestARoleThatNoStepHasIsRefused(t *testing.T) {
 	}{
 		"a step of its own":                 {roles("reviewer m"), look, nil, nil},
 		"a step of a silent graph":          {roles("reviewer m"), "  - graph: voluspa/silent\n", nil, nil},
-		"no step":                           {roles("reviewer m", "planner m"), look, nil, []string{"graph voluspa/top", "roles.planner", "no step"}},
-		"a step of a graph that speaks":     {roles("reviewer m"), "  - graph: voluspa/speaks\n", nil, []string{"graph voluspa/top", "roles.reviewer", "no step"}},
-		"a slip in an included graph":       {"", "  - { id: x, graph: voluspa/typo }\n", nil, []string{"graph voluspa/typo", "roles.reviwer", "no step"}},
-		"a slip where the use gives a role": {"", "  - { id: x, graph: voluspa/typo, with: { who: other } }\n", nil, []string{"graph voluspa/typo", "roles.reviwer", "no step"}},
+		"no step":                           {roles("reviewer m", "planner m"), look, nil, []string{"graph voluspa/top", "roles.planner", "no step", "with the graph's own parameters"}},
+		"a step of a graph that speaks":     {roles("reviewer m"), "  - graph: voluspa/speaks\n", nil, []string{"graph voluspa/top", "roles.reviewer", "no step", "with the graph's own parameters"}},
+		"a slip in an included graph":       {"", "  - { id: x, graph: voluspa/typo }\n", nil, []string{"graph voluspa/typo", "roles.reviwer", "no step", "with the graph's own parameters"}},
+		"a slip where the use gives a role": {"", "  - { id: x, graph: voluspa/typo, with: { who: other } }\n", nil, []string{"graph voluspa/typo", "roles.reviwer", "no step", "with the graph's own parameters"}},
 		"a slip where the operator gives a role": {"params:\n  who: { kind: role, default: reviewer, sets: look.who }\n" + roles("reviewer m", "reviwer m"), look,
-			map[string]string{"who": "other"}, []string{"graph voluspa/top", "roles.reviwer", "no step"}},
+			map[string]string{"who": "other"}, []string{"graph voluspa/top", "roles.reviwer", "no step", "with the graph's own parameters"}},
 	} {
 		trees := map[string]tree{"jormungandr": lookSteps, "voluspa": voluspaOf(graphOf("top", c.roles, c.nodes), speaks, silent, typo)}
 		req := request("voluspa/top", trees)
