@@ -1,5 +1,22 @@
 package schema
 
+// StepChoice is what runs one step of a graph, or one reviewer, and where: an item of steps in the run view, in the run
+// record and in a pack of the graph store. Its key is the step's name, a node's id or Node.SessionKey for a reviewer.
+// The run record is Odin's type (metrics.Run), which holds them as
+//
+//	Steps map[string]schema.StepChoice `json:"steps,omitempty"`
+//
+// Endpoint, EndpointModel and Paid are the place, all three or none: a scripted step has none, and so has a step for
+// which nobody chose a place yet.
+type StepChoice struct {
+	Agent         string `json:"agent"`
+	Model         string `json:"model"`            // the model's common name
+	Effort        string `json:"effort,omitempty"` // low, medium, high or off; none is sent when it is absent
+	Endpoint      string `json:"endpoint,omitempty"`
+	EndpointModel string `json:"endpoint_model,omitempty"` // the endpoint's own name for the model
+	Paid          *bool  `json:"paid,omitempty"`           // a pointer, so an unpaid step is still written
+}
+
 // ScenarioNotRun is one item of the run record's scenarios_not_run (ygg.run-record/v1, change
 // binding-contract-and-scenarios): a scenario of the run that had not run when the record was built, and why. The
 // record itself is Odin's type (metrics.Run), which holds the list as
