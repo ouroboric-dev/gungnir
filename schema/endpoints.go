@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // The endpoints that ygg knows. Every other one is the operator's own.
@@ -34,6 +35,18 @@ type Endpoint struct {
 	Paid       bool              `yaml:"paid"`       // its sessions cost money by use, so they count towards the dollar caps
 	Private    bool              `yaml:"private"`    // the operator states that nothing sent there is kept or used by others
 	Inactivity string            `yaml:"inactivity"` // as Role.Inactivity, and in its place; "" means the role's
+	// Models are the models it serves, by their common name. claude has none here: it serves what its gateway lists.
+	Models map[string]EndpointModel `yaml:"models"`
+}
+
+// EndpointModel holds the facts of a model at one endpoint; they differ from place to place.
+type EndpointModel struct {
+	As      string   `yaml:"as"`      // the endpoint's own name for the model; the common name when the entry gives none
+	Context int      `yaml:"context"` // tokens
+	Output  int      `yaml:"output"`  // the longest answer, in tokens
+	Images  bool     `yaml:"images"`  // it reads pictures there
+	Efforts []string `yaml:"efforts"` // the words of effort that it takes there; none means that no effort is sent
+	Price   *Price   `yaml:"price"`   // never nil at a paid endpoint; a price for cached tokens that is left out is the input price
 }
 
 // knownEndpoints is all that ygg knows of its two endpoints. No config changes a line of it. claude is not paid: its
@@ -76,6 +89,14 @@ func checkEndpointKeys(doc any) error {
 				if _, ok := entry[key]; ok {
 					return fmt.Errorf("endpoints.%s.%s: ygg knows %s, so a config cannot set this", name, key, name)
 				}
+			}
+		}
+		if _, ok := entry["models"]; ok && name == EndpointClaude {
+			return errors.New("endpoints.claude.models: claude serves the names that its gateway lists, so a config gives it no models")
+		}
+		for _, model := range sortedKeys(child(entry, "models")) {
+			if !localName.MatchString(model) {
+				return fmt.Errorf("endpoints.%s.models: %q is not a model's common name (1 to 64 characters from a-z, 0-9, '.', '_' and '-', starting with a letter or digit); the endpoint's own name goes in as", name, model)
 			}
 		}
 		for key := range child(entry, "credential") {
@@ -133,7 +154,38 @@ func (e Endpoint) complete(name string, entry map[string]any) (Endpoint, error) 
 			return e, errors.New("credential: goes only over https, or to a server on this machine (localhost or 127.0.0.1)")
 		}
 	}
+	for _, model := range sortedKeys(e.Models) {
+		m, err := e.Models[model].complete(model, e.Paid, child(child(entry, "models"), model))
+		if err != nil {
+			return e, fmt.Errorf("models.%s.%w", model, err)
+		}
+		e.Models[model] = m
+	}
 	return e, checkInactivity("", e.Inactivity)
+}
+
+// complete is completeEndpoints for one model of an endpoint. Its errors start with the key inside the entry.
+func (m EndpointModel) complete(name string, paid bool, entry map[string]any) (EndpointModel, error) {
+	if m.As == "" {
+		m.As = name // the schema refuses an empty one
+	}
+	if strings.TrimSpace(m.As) != m.As || strings.ContainsFunc(m.As, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return m, errors.New("as: must be one line of plain text with no space at either end")
+	}
+	if m.Price == nil {
+		if paid {
+			return m, errors.New("price: is needed, since the endpoint is paid: {input: <dollars>, output: <dollars>} for a million tokens")
+		}
+		return m, nil
+	}
+	price := child(entry, "price")
+	if _, ok := price["cache_read"]; !ok {
+		m.Price.CacheRead = m.Price.Input
+	}
+	if _, ok := price["cache_write"]; !ok {
+		m.Price.CacheWrite = m.Price.Input
+	}
+	return m, m.Price.check(paid)
 }
 
 var (

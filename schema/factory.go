@@ -137,13 +137,18 @@ func nameCredentialKeys(err error) error {
 			return
 		}
 		key := strings.Join(at, ".")
-		if extra, ok := v.ErrorKind.(*kind.AdditionalProperties); ok {
-			for _, p := range extra.Properties {
-				keys = append(keys, key+"."+p)
-			}
-			return
+		var inside []string
+		switch k := v.ErrorKind.(type) {
+		case *kind.AdditionalProperties:
+			inside = k.Properties
+		case *kind.Required:
+			inside = k.Missing
+		default:
+			keys = append(keys, key)
 		}
-		keys = append(keys, key)
+		for _, p := range inside {
+			keys = append(keys, key+"."+p)
+		}
 	}
 	walk(invalid)
 	if len(keys) == 0 {

@@ -182,7 +182,38 @@
         "credential": { "$ref": "#/$defs/endpoint_credential" },
         "paid": { "type": "boolean", "description": "its sessions cost money by use; absent means true" },
         "private": { "type": "boolean", "description": "the operator states that nothing sent there is kept or used by others; absent means false" },
-        "inactivity": { "type": "string", "minLength": 1, "description": "a duration from 30s to 1h, in place of the role's for the sessions there" }
+        "inactivity": { "type": "string", "minLength": 1, "description": "a duration from 30s to 1h, in place of the role's for the sessions there" },
+        "models": {
+          "type": "object",
+          "description": "the models it serves, by their common name; refused on claude, which serves what its gateway lists",
+          "propertyNames": { "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
+          "additionalProperties": { "$ref": "#/$defs/endpoint_model" }
+        }
+      }
+    },
+    "endpoint_model": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "the facts of a model at this endpoint",
+      "required": ["context", "output"],
+      "properties": {
+        "as": { "type": "string", "minLength": 1, "description": "the endpoint's own name for the model; absent means the common name" },
+        "context": { "type": "integer", "minimum": 1, "maximum": 1000000000, "description": "tokens" },
+        "output": { "type": "integer", "minimum": 1, "maximum": 1000000000, "description": "the longest answer, in tokens" },
+        "images": { "type": "boolean", "description": "the model reads pictures there; absent means false" },
+        "efforts": { "type": "array", "uniqueItems": true, "items": { "enum": ["low", "medium", "high", "off"] }, "description": "the words of effort that the model takes there; absent or empty means that no effort is sent" },
+        "price": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "dollars for a million tokens; required at a paid endpoint, with input and output above 0; an absent price for cached tokens means the input price",
+          "required": ["input", "output"],
+          "properties": {
+            "input": { "type": "number", "minimum": 0, "maximum": 1000000 },
+            "output": { "type": "number", "minimum": 0, "maximum": 1000000 },
+            "cache_read": { "type": "number", "minimum": 0, "maximum": 1000000 },
+            "cache_write": { "type": "number", "minimum": 0, "maximum": 1000000 }
+          }
+        }
       }
     },
     "endpoint_credential": {

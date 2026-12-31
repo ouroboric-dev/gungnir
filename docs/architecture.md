@@ -167,7 +167,11 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   needs a `url`, and speaks `openai`. Its address is taken only in a form that every program reads in the same way (no
   user, query, fragment or escape, no dot after the name, an IP address in full) and is kept in one form. A
   credential goes over `https`, or to this machine (`Endpoint.OnThisMachine`: `localhost` or `127.0.0.1`). No refusal
-  shows a `url`, a variable's name, a command or an unknown key inside a credential.
+  shows a `url`, a command, an unknown key inside a credential or what stands in `env` and is no variable's name.
+- Holds the facts of a model at an endpoint (`Endpoint.Models`, `EndpointModel`), by its common name, which has no `/`:
+  `as` (the endpoint's own name, else the common one), `context`, `output`, `images`, `efforts` and `price`. `context` and
+  `output` are needed. A model of a paid endpoint needs a `price` with input and output above 0. A price for cached
+  tokens that is left out reads as the input price, and one that is written as 0 stays 0. `claude` takes no `models`.
 - Defines the ledger fields that `ygg view metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a

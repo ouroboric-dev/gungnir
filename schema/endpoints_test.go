@@ -309,3 +309,110 @@ func TestAnEndpointCanNameACredentialCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestTheFactsOfAModel(t *testing.T) {
+	const home = "  home: {url: \"http://127.0.0.1:8088\", paid: false, models: "
+	t.Run("every fact", func(t *testing.T) {
+		f, err := parseEndpoints(`  openrouter:
+    models:
+      glm-5: {as: z-ai/glm-5, context: 200000, output: 32000, images: true, efforts: [low, high, off], price: {input: 0.6, output: 2.2, cache_read: 0.11, cache_write: 0.7}}
+      plain: {context: 1, output: 1, price: {input: 0.2, output: 0.8}}
+      free-cache: {context: 1, output: 1, price: {input: 0.2, output: 0.8, cache_read: 0}}
+  home:
+    url: http://127.0.0.1:8088/v1
+    paid: false
+    models:
+      glm-5: {context: 262144, output: 32768}
+      priced: {context: 8, output: 4, efforts: [], price: {input: 0, output: 0}}
+`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]EndpointModel{
+			"glm-5": {As: "z-ai/glm-5", Context: 200000, Output: 32000, Images: true, Efforts: []string{"low", "high", "off"},
+				Price: &Price{Input: 0.6, Output: 2.2, CacheRead: 0.11, CacheWrite: 0.7}},
+			// A missing price for cached tokens is the input price, never 0; one that is written as 0 is 0.
+			"plain":      {As: "plain", Context: 1, Output: 1, Price: &Price{Input: 0.2, Output: 0.8, CacheRead: 0.2, CacheWrite: 0.2}},
+			"free-cache": {As: "free-cache", Context: 1, Output: 1, Price: &Price{Input: 0.2, Output: 0.8, CacheRead: 0, CacheWrite: 0.2}},
+		}
+		if got := f.Endpoints["openrouter"].Models; !reflect.DeepEqual(got, want) {
+			t.Errorf("openrouter = %+v, want %+v", got, want)
+		}
+		want = map[string]EndpointModel{
+			"glm-5":  {As: "glm-5", Context: 262144, Output: 32768},
+			"priced": {As: "priced", Context: 8, Output: 4, Efforts: []string{}, Price: &Price{}},
+		}
+		if got := f.Endpoints["home"].Models; !reflect.DeepEqual(got, want) {
+			t.Errorf("home = %+v, want %+v", got, want)
+		}
+	})
+	const at = "endpoints.home.models.m"
+	for name, c := range map[string]struct{ model, want string }{
+		"nothing":                 {"m: ", at},
+		"no context":              {"m: {output: 1}", at + ".context"},
+		"no output":               {"m: {context: 1}", at + ".output"},
+		"context of zero":         {"m: {context: 0, output: 1}", at + ".context"},
+		"context below zero":      {"m: {context: -1, output: 1}", at + ".context"},
+		"context as a fraction":   {"m: {context: 1.5, output: 1}", at + ".context"},
+		"context as text":         {"m: {context: 200k, output: 1}", at + ".context"},
+		"context that is huge":    {"m: {context: 1000000001, output: 1}", at + ".context"},
+		"context beyond a number": {"m: {context: 99999999999999999999999, output: 1}", at + ".context"},
+		"context infinite":        {"m: {context: .inf, output: 1}", at + ".context"},
+		"output of zero":          {"m: {context: 1, output: 0}", at + ".output"},
+		"output below zero":       {"m: {context: 1, output: -5}", at + ".output"},
+		"output that is huge":     {"m: {context: 1, output: 1e300}", at + ".output"},
+		"output not a number":     {"m: {context: 1, output: .nan}", at + ".output"},
+		"images as a word":        {"m: {context: 1, output: 1, images: \"yes\"}", at + ".images"},
+		"an unknown fact":         {"m: {context: 1, output: 1, quant: q8}", at + ".quant"},
+		"as empty":                {"m: {as: \"\", context: 1, output: 1}", at + ".as"},
+		"as with a line break":    {"m: {as: \"a\\nb\", context: 1, output: 1}", at + ".as"},
+		"as with a space at end":  {"m: {as: \"a \", context: 1, output: 1}", at + ".as"},
+		"as with a hidden letter": {"m: {as: \"a\\u200bb\", context: 1, output: 1}", at + ".as"},
+		"an unknown effort":       {"m: {context: 1, output: 1, efforts: [max]}", at + ".efforts"},
+		"an effort in capitals":   {"m: {context: 1, output: 1, efforts: [High]}", at + ".efforts"},
+		"an effort twice":         {"m: {context: 1, output: 1, efforts: [low, low]}", at + ".efforts"},
+		"efforts as one word":     {"m: {context: 1, output: 1, efforts: low}", at + ".efforts"},
+		"a name with a place":     {"openrouter/m: {context: 1, output: 1}", `endpoints.home.models: "openrouter/m" is not`},
+		"a name in capitals":      {"GLM: {context: 1, output: 1}", `endpoints.home.models: "GLM" is not`},
+		"an empty name":           {"\"\": {context: 1, output: 1}", `endpoints.home.models: "" is not`},
+		"a price with no input":   {"m: {context: 1, output: 1, price: {output: 1}}", at + ".price"},
+		"a price with no output":  {"m: {context: 1, output: 1, price: {input: 1}}", at + ".price"},
+		"a price below zero":      {"m: {context: 1, output: 1, price: {input: -1, output: 1}}", at + ".price.input"},
+		"an unknown price":        {"m: {context: 1, output: 1, price: {input: 1, output: 1, discount: 1}}", at + ".price.discount"},
+	} {
+		t.Run(name, func(t *testing.T) { refusedEndpoints(t, home+"{"+c.model+"}}\n", c.want) })
+	}
+	t.Run("models as a list", func(t *testing.T) { refusedEndpoints(t, home+"[m]}\n", "endpoints.home.models") })
+	t.Run("models on claude", func(t *testing.T) {
+		for _, models := range []string{"{opus: {context: 1, output: 1}}", "{}"} {
+			refusedEndpoints(t, "  claude: {models: "+models+"}\n", "endpoints.claude.models")
+		}
+	})
+	for name, c := range map[string]struct{ price, want string }{
+		"no price":              {"", "price"},
+		"input of zero":         {"{input: 0, output: 1}", "price.input"},
+		"output of zero":        {"{input: 1, output: 0}", "price.output"},
+		"input of minus zero":   {"{input: -0.0, output: 1}", "price.input"},
+		"input too small":       {"{input: 1e-400, output: 1}", "price.input"},
+		"input below zero":      {"{input: -0.1, output: 1}", "price.input"},
+		"input not a number":    {"{input: .nan, output: 1}", "price.input"},
+		"output infinite":       {"{input: 1, output: .inf}", "price.output"},
+		"output huge":           {"{input: 1, output: 1e300}", "price.output"},
+		"output beyond a float": {"{input: 1, output: 1e999}", "price.output"},
+		"input as text":         {"{input: \"1\", output: 1}", "price.input"},
+		"cache_read below zero": {"{input: 1, output: 1, cache_read: -1}", "price.cache_read"},
+		"cache_write not a one": {"{input: 1, output: 1, cache_write: .nan}", "price.cache_write"},
+		"cache_read as nothing": {"{input: 1, output: 1, cache_read: }", "price.cache_read"},
+	} {
+		for _, endpoint := range []string{"openrouter: {", "far: {url: https://far.example, ", "home: {url: http://localhost, paid: true, "} {
+			t.Run(name+" at "+endpoint, func(t *testing.T) {
+				price := ""
+				if c.price != "" {
+					price = ", price: " + c.price
+				}
+				place, _, _ := strings.Cut(endpoint, ":")
+				refusedEndpoints(t, "  "+endpoint+"models: {m: {context: 1, output: 1"+price+"}}}\n", "endpoints."+place+".models.m."+c.want)
+			})
+		}
+	}
+}
