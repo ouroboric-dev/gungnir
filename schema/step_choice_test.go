@@ -13,6 +13,7 @@ import (
 var serverAddresses = []string{
 	"LOCALHOST:8080", "LocalHost:8080/v1", "me@LocalHost:8080", "me@10.0.0.5:8080", "me@gpu.lan:8080/v1", "me@[::1]:8080",
 	"me:pw@10.0.0.5:8080", "me:p/w@x@h.example:80", "me:pw@h.example:8", "me:pw@h.example/v1", "me:pw@h.example", "me:pw@localhost", ":pw@10.0.0.5", "me:pw@gpubox:8080",
+	"me@corp.example:pw@h.example", "me@corp.example:pw@10.0.0.5", "me@corp.example:pw@gpubox:8080", "//me:pw@h.example",
 	"https://models.example/v1", "http://10.0.0.5:8080", "http://gpubox/v1", "https://me:pw@models.example", "unix:///run/x.sock",
 	"localhost:8080", "localhost:8080/v1", "10.0.0.5:80", "10.0.0.5:8080/v1", "[fd00::5]:8080", "[::1]:8080/v1",
 	"models.example:8080", "models.example:8080/v1", "gpu-1.lan:10", "Models.Example:443", "models.example.:8080",
