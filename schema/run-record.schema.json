@@ -96,11 +96,15 @@
       "$ref": "#/$defs/usage"
     },
     "by_role": {
-      "description": "\"role adapter model\": what its sessions used.",
+      "description": "\"role adapter model\", and \" at endpoint\" after it when the ledger names the session's endpoint: what its sessions used.",
       "type": "object",
       "additionalProperties": {
         "$ref": "#/$defs/usage"
       }
+    },
+    "small_requests": {
+      "$ref": "#/$defs/usage",
+      "description": "Of usage: what the small requests before the first session used, which are of no role and no session. Absent when the ledger has none, as in a run of an older ygg."
     },
     "tasks": {
       "type": "array",

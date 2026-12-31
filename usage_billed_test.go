@@ -57,3 +57,28 @@ func TestAUsageWithoutTheMarkDoesNotWriteIt(t *testing.T) {
 		}
 	}
 }
+
+// What a provider reported is no estimate because of another cost beside it, which nobody billed.
+func TestTheBilledPartHasItsOwnMark(t *testing.T) {
+	exact, estimate := Usage{CostUSD: 0.25, BilledUSD: 0.25}, Usage{CostUSD: 4, CostEstimated: true}
+	billed := Usage{CostUSD: 1, CostEstimated: true, BilledUSD: 1, BilledEstimated: true}
+	for name, c := range map[string]struct {
+		sum          Usage
+		cost, billed bool
+	}{
+		"beside an estimate that is not billed": {exact.Add(estimate), true, false},
+		"beside one that is":                    {exact.Add(billed), true, true},
+		"the other way round":                   {billed.Add(exact), true, true},
+		"alone":                                 {exact.Add(exact), false, false},
+	} {
+		if c.sum.CostEstimated != c.cost || c.sum.BilledEstimated != c.billed {
+			t.Errorf("%s: %+v; want the cost marked: %v, the billed part: %v", name, c.sum, c.cost, c.billed)
+		}
+	}
+	for want, u := range map[bool]Usage{false: exact, true: billed} { // an older ygg reads the spend journal strictly
+		line, err := json.Marshal(u)
+		if err != nil || strings.Contains(string(line), "billed_estimated") != want {
+			t.Errorf("%s, %v; want the key: %v", line, err, want)
+		}
+	}
+}

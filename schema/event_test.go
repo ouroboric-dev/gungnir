@@ -59,6 +59,9 @@ func TestLedgerEventSchema(t *testing.T) {
 		if strings.HasPrefix(string(n), "part_") {
 			e.Repository = "repos/api"
 		}
+		if n == gungnir.EventSmallRequest {
+			e = smallRequest() // it needs a place and a result
+		}
 		line, _ := json.Marshal(e)
 		if err := ValidateEvent(line); err != nil {
 			t.Errorf("%s: %v", n, err)
@@ -210,6 +213,9 @@ func TestTheLedgerTakesPartDoneAndItsLines(t *testing.T) {
 			t.Errorf("%s with a login name: ValidateEvent() = %v, want it taken: %v", name, err, answered)
 		}
 		e.Repository, e.Login = "", ""
+		if name == gungnir.EventSmallRequest {
+			e = smallRequest() // it needs a place and a result
+		}
 		line, _ = json.Marshal(e)
 		part := strings.HasPrefix(string(name), "part_")
 		if err := ValidateEvent(line); (err != nil) != part {
