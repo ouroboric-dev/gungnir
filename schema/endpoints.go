@@ -72,6 +72,7 @@ func (e Endpoint) OnThisMachine() bool {
 var (
 	// endpointName has no comma, slash or dot: ygg run --serve takes names with commas between, or a file.
 	endpointName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$`)
+	plainKey     = regexp.MustCompile(`^[a-z_]{1,20}$`) // the form of every key of an endpoint, and of most slips in one
 	envName      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
@@ -81,6 +82,9 @@ func checkEndpointKeys(doc any) error {
 	endpoints := child(doc, "endpoints")
 	for _, name := range sortedKeys(endpoints) {
 		if !endpointName.MatchString(name) {
+			if strings.Contains(name, "@") {
+				return errors.New("endpoints: holds a key with an @, which is not an endpoint's name; it is not shown, since it may hold a password")
+			}
 			return fmt.Errorf("endpoints: %q is not an endpoint's name (lower case letters, digits and dashes, starting with a letter and not ending with a dash, 32 characters at most)", name)
 		}
 		entry := child(endpoints, name)
@@ -96,7 +100,15 @@ func checkEndpointKeys(doc any) error {
 		}
 		for _, model := range sortedKeys(child(entry, "models")) {
 			if !localName.MatchString(model) {
+				if strings.Contains(model, "@") {
+					return fmt.Errorf("endpoints.%s.models: holds a key with an @, which is not a model's common name; it is not shown, since it may hold a password", name)
+				}
 				return fmt.Errorf("endpoints.%s.models: %q is not a model's common name (1 to 64 characters from a-z, 0-9, '.', '_' and '-', starting with a letter or digit); the endpoint's own name goes in as", name, model)
+			}
+		}
+		for key := range entry {
+			if !plainKey.MatchString(key) {
+				return fmt.Errorf("endpoints.%s: holds a key that an endpoint does not have; it is not shown, since it may be the credential", name)
 			}
 		}
 		for key := range child(entry, "credential") {
@@ -161,7 +173,10 @@ func (e Endpoint) complete(name string, entry map[string]any) (Endpoint, error) 
 		}
 		e.Models[model] = m
 	}
-	return e, checkInactivity("", e.Inactivity)
+	if checkInactivity("", e.Inactivity) != nil { // whose text holds the value
+		return e, errors.New("inactivity: must be a duration between 30s and 1h; the value is not shown, since it may be the credential")
+	}
+	return e, nil
 }
 
 // complete is completeEndpoints for one model of an endpoint. Its errors start with the key inside the entry.

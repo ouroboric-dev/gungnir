@@ -1,10 +1,10 @@
 package schema
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // The keys of factory.yaml that endpoints took the place of. A role's model also held its place, as in
@@ -33,10 +33,20 @@ func ParseFactoryOfOldRun(file string, data []byte, ad Adapters) (*Factory, erro
 			}
 		}
 	}
-	if data, err = json.Marshal(doc); err != nil { // JSON is YAML, so what is left is read as every config is
-		return nil, fmt.Errorf("%s: %w", file, err)
+	// data still holds the old keys. The schema refused every other unknown key.
+	return parseFactory(file, doc, data, ad, unmarshalWithoutOld)
+}
+
+// unmarshalWithoutOld is yaml.Unmarshal into a Factory that then loses what is gone from the format.
+func unmarshalWithoutOld(data []byte, v any) error {
+	err := yaml.Unmarshal(data, v)
+	f := v.(*Factory)
+	f.Credentials, f.Models = nil, nil
+	for name, r := range f.Roles {
+		r.Price, r.Images = nil, false
+		f.Roles[name] = r
 	}
-	return parseFactory(file, doc, data, ad)
+	return err
 }
 
 // newModelLines is an entry of a model at its endpoint. In these lines, <…> is the operator's to fill in.

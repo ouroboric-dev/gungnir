@@ -405,8 +405,9 @@ func LoadFactory(path string, ad Adapters) (*Factory, error) {
 	return ParseFactory(path, data, ad)
 }
 
-// ParseFactory parses factory.yaml. Incomplete caps give a *CapsError before nearly every other check, so
-// the operator learns what to set; the endpoints' names come first, since that error holds one. A key that endpoints took the place of is refused with the new lines, before all else. The gate overrides are checked against the file's own mode.
+// ParseFactory parses factory.yaml. A key that endpoints took the place of is refused with the new lines, before all
+// else. Incomplete caps give a *CapsError before nearly every other check, so the operator learns what to set; the
+// endpoints' names come first, since that error holds one. The gate overrides are checked against the file's own mode.
 func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	doc, err := decodeYAML(file, data)
 	if err != nil {
@@ -415,11 +416,12 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	if err := checkOldForms(doc); err != nil {
 		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
 	}
-	return parseFactory(file, doc, data, ad)
+	return parseFactory(file, doc, data, ad, unmarshalKnown)
 }
 
-// parseFactory is ParseFactory once the old forms are gone from doc, which is what data holds.
-func parseFactory(file string, doc any, data []byte, ad Adapters) (*Factory, error) {
+// parseFactory is ParseFactory once the old forms are gone from doc, the document in data. unmarshal reads data into the
+// Factory: with unmarshalKnown, a key that doc lost would be refused.
+func parseFactory(file string, doc any, data []byte, ad Adapters, unmarshal func([]byte, any) error) (*Factory, error) {
 	if err := checkOldScript(file, doc); err != nil {
 		return nil, err
 	}
@@ -445,8 +447,8 @@ func parseFactory(file string, doc any, data []byte, ad Adapters) (*Factory, err
 		return nil, err
 	}
 	var f Factory
-	if err := decodeStrict(file, data, &f); err != nil {
-		return nil, err
+	if err := unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := f.checkTrackers(); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)

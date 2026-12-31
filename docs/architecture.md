@@ -162,21 +162,22 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   one entry for each project by the exact text of `project`, with `kind` (only `command`), `command`, and the optional
   `scope`, `url` and `token_env`, the name of the environment variable that holds the credential, never its value.
   In place of `token_env` an entry may hold `token` (`CredentialSource`), a map with the one key `command`: a program
-  and its arguments, run with no shell, that gives the credential; an entry that has both is refused. `Factory.NamesCredentialCommand` says whether the
-  config names a command here or at an endpoint. Gungnir runs no command.
-  `TrackerTokenEnv` is `YGG_TRACKER_TOKEN`.
+  and its arguments, run with no shell, that gives the credential; an entry that has both is refused.
+  `Factory.NamesCredentialCommand` says whether the config names a command here or at an endpoint. Gungnir runs no
+  command. `TrackerTokenEnv` is `YGG_TRACKER_TOKEN`.
 - Says where models are served (change model-endpoints): `endpoints` of `factory.yaml` (`Factory.Endpoints`, `Endpoint`)
   maps a name to `url`, `api`, `credential` (a `command` or the name of a variable, `env`), `paid`, `private` and
-  `inactivity`. `ParseFactory` fills in what an entry leaves out: `api` is `openai`, `paid` is true. One table holds the two
-  endpoints that ygg knows, `claude` and `openrouter` (`KnownEndpoint`): `url`, `api`, `paid` and `private` are refused
-  on them, and so is an own endpoint at the host of one, whatever its port, path or letter case. An own endpoint
+  `inactivity`. `ParseFactory` fills in what an entry leaves out: `api` is `openai`, `paid` is true. One table holds the
+  two endpoints that ygg knows, `claude` and `openrouter` (`KnownEndpoint`): `url`, `api`, `paid` and `private` are
+  refused on them, and so is an own endpoint at the host of one, whatever its port, path or letter case. An own endpoint
   needs a `url`, and speaks `openai`. Its address is taken only in a form that every program reads in the same way (no
   user, query, fragment or escape, no dot after the name, an IP address in full) and is kept in one form. A
   credential goes over `https`, or to this machine (`Endpoint.OnThisMachine`: `localhost` or `127.0.0.1`). No refusal
-  shows a `url`, a command, an unknown key inside a credential or what stands in `env` and is no variable's name.
+  shows a `url`, a command, an unknown key inside a credential, a value of `inactivity`, or what stands in `env` and is no
+  variable's name. A key that has no form of ours, or that holds an `@`, is not shown either.
 - Holds the facts of a model at an endpoint (`Endpoint.Models`, `EndpointModel`), by its common name, which has no `/`:
-  `as` (the endpoint's own name, else the common one), `context`, `output`, `images`, `efforts` and `price`. `context` and
-  `output` are needed. A model of a paid endpoint needs a `price` with input and output above 0. A price for cached
+  `as` (the endpoint's own name, else the common one), `context`, `output`, `images`, `efforts` and `price`. `context`
+  and `output` are needed. A model of a paid endpoint needs a `price` with input and output above 0. A price for cached
   tokens that is left out reads as the input price, and one that is written as 0 stays 0. `claude` takes no `models`.
   `EndpointModel.Effort` gives the word that a role's sessions send: the role's, else the highest of `efforts`, else
   `off`, and none when the model lists none. A word that is not listed is refused.
@@ -508,8 +509,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   string for the screen itself), `seen`, `change` and `verify`, none of the three blank. `UIReview.Check` refuses a
   hold with no finding and a pass with one, which the schema does not say, and holds the schema's rules too, for a
   review that Odin builds. The review's role in the factory's graphs is `design-reviewer`: role names are open
-  (`factory.yaml` `roles`), and its model must read images at its endpoint (`EndpointModel.Images`); whether the role is set is Odin's
-  to check.
+  (`factory.yaml` `roles`), and its model must read images at its endpoint (`EndpointModel.Images`); whether the role is
+  set is Odin's to check.
 - The rendered check (change ui-design-quality, UI-Q07). Odin draws each prototype with the web realm's pinned browser
   and refuses on measured rules. Gungnir holds the two keys and the numbers, and draws nothing. `pack.yaml` `leaf.renders`
   names the check that draws prototype pages: a key of the pack's `checks` that is not in `leaf.checks`, in a realm with

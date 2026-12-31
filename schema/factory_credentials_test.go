@@ -59,11 +59,11 @@ func TestFactoryNamesCredentialCommand(t *testing.T) {
 	}
 }
 
-// A key under endpoints that is an address with a password is named without the password, in the schema's own words
-// and in the dotted key.
+// A key inside a model of an endpoint that is an address with a password is named without the password, in the schema's
+// own words and in the dotted key.
 func TestFactoryHidesAPasswordInAKeyOfAnEndpoint(t *testing.T) {
-	_, err := ParseFactory("factory.yaml", []byte(factoryHead+"endpoints: {claude: {\"https://me:wo/word@host/a\": x}}\n"), ad)
-	if err == nil || strings.Contains(err.Error(), "word") || !strings.Contains(err.Error(), "key: endpoints.claude.") || strings.Count(err.Error(), "://…@host/a") != 2 {
+	_, err := ParseFactory("factory.yaml", []byte(factoryHead+"endpoints: {home: {url: http://localhost, paid: false, models: {m: {\"https://me:wo/word@host/a\": x}}}}\n"), ad)
+	if err == nil || strings.Contains(err.Error(), "word") || !strings.Contains(err.Error(), "endpoints.home.models.m.") || strings.Count(err.Error(), "://…@host/a") != 2 {
 		t.Errorf("err = %v", err)
 	}
 }
