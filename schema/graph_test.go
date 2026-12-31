@@ -522,6 +522,13 @@ func TestAPersonWritesNoChoiceAtANode(t *testing.T) {
 		_, err := ParseRunGraph("graph.yaml", []byte(strings.Replace(chosenGraph(""), "id: plan,", "id: plan, choice: "+c+",", 1)))
 		refusal(t, name, err, "/choice")
 	}
+	// The model of a choice is held to what a role's is, at a node and at a reviewer: a person may edit a kept graph.
+	for model, why := range map[string]string{"openrouter/x": "no place", "GLM": "common name", "-x": "common name"} {
+		for _, step := range []string{"plan", "quality"} {
+			_, err := ParseRunGraph("graph.yaml", []byte(strings.Replace(at(step), "model: m", "model: "+model, 1)))
+			refusal(t, step+" on "+model, err, "graph.yaml", step+": choice.model", `"`+model+`"`, why)
+		}
+	}
 	_, err = ParseRunGraph("graph.yaml", []byte(strings.Replace(chosenGraph(""), "id: ready,", "id: ready"+choice+",", 1)))
 	refusal(t, "a node with no session", err, "choice")
 }

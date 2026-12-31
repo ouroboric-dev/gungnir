@@ -12,6 +12,7 @@
       "type": "object",
       "minProperties": 1,
       "description": "the endpoint of a step, before default: by the step's node in the graph as it is run, or by <node>-<reviewer>",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
       "additionalProperties": { "type": "string" }
     }
   },

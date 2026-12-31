@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -67,6 +68,16 @@ func TestARunFile(t *testing.T) {
 	} {
 		_, err := ParseRunFile("run.yaml", []byte(text), f.Endpoints)
 		refusal(t, text, err, want...)
+	}
+	// No graph has such a step. The refusal quotes the name, so that a line break in it starts no line of its own.
+	for _, step := range []string{"", " ", "Implement", "-plan", "2nd", "plan spec", "plan_spec", "plan/spec", "plan\nspec", "plan\n"} {
+		_, err := ParseRunFile("run.yaml", fmt.Appendf(nil, "steps: {%q: home}\n", step), f.Endpoints)
+		refusal(t, fmt.Sprintf("the step %q", step), err, "run.yaml", "steps", fmt.Sprintf("%q", step), "not a step's name")
+	}
+	_, err = ParseRunFile("run.yaml", []byte("steps: {\"https://me:hunter2@h.example\": home}\n"), f.Endpoints)
+	refusal(t, "an address for a step", err, "steps")
+	if err != nil && strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("the refusal shows the password: %v", err)
 	}
 	// An address pasted for a name does not give its password away.
 	_, err = ParseRunFile("run.yaml", []byte("default: [\"https://me:hunter2@h.example\"]\n"), f.Endpoints)
