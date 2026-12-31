@@ -1,0 +1,39 @@
+name: product
+version: 1.2.0
+schema: 3
+serves: [midgard-react]
+params:
+  tries: {kind: count, default: 2, min: 1, max: 5, sets: tasks.implement.attempts}
+  second: {kind: role, default: second-reviewer, sets: other.who}
+nodes:
+  - {id: design, kind: agent, role: planner, prompt: prompts/design.md, scratch: true,
+     input: [brief, decisions, rejection, date], output: ygg.design/v1}
+  - {id: design-gate, kind: gate, gate: design}
+  - {id: spec, kind: agent, role: planner, prompt: prompts/spec.md, scratch: true,
+     input: [design, decisions, brief, rejection, date], output: ygg.spec/v1}
+  - {id: draft, kind: agent, role: designer, prompt: prompts/design.md, scratch: true,
+     input: [brief, rejection, date], output: ygg.design/v1}
+  - graph: voluspa/ui-design
+  - id: again
+    graph: voluspa/looks
+  - id: other
+    graph: voluspa/look
+  - id: plan
+    step: jormungandr/plan
+  - {id: ready, kind: tasks, from: plan, leaves: docs/leaves.yaml}
+  - {id: plan-gate, kind: gate, gate: plan, reruns: plan}
+  - id: tasks
+    kind: foreach
+    over: tasks
+    nodes:
+      - id: implement
+        loop: jormungandr/implement
+      - id: polish
+        kind: loop
+        realm: leaf
+        role: implementer
+        input: [task, open_findings, check_results, rejection, refusal]
+        output: ygg.implement/v1
+        reviewers:
+          - {id: taste, role: reviewer, prompt: prompts/taste.md, input: [task, change], output: ygg.review/v1}
+      - {id: land, kind: merge, realm: leaf, back_to: polish}

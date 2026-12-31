@@ -1,0 +1,9 @@
+name: ui-outline
+version: 1.0.0
+role: planner
+prompt: prompt.md
+scratch: true
+when: ui-realm
+input: [spec, design_input, rejection, date]
+output: ygg.ui-outline/v1
+max_turns: 25

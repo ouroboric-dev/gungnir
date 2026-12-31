@@ -1,0 +1,11 @@
+name: look
+version: 1.2.0
+schema: 3
+serves: [midgard-react]
+inputs: [spec]
+outputs: [look]
+params:
+  who: {kind: role, default: reviewer, sets: look.who}
+nodes:
+  - id: look
+    step: jormungandr/second-look

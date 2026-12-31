@@ -1,0 +1,8 @@
+name: second-look
+version: 1.0.0
+prompt: prompt.md
+scratch: true
+input: [spec, rejection]
+output: ygg.reuse-review/v1
+params:
+  who: {kind: role, default: reviewer, sets: role}

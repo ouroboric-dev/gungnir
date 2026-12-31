@@ -1,0 +1,7 @@
+name: ui-screen
+version: 1.0.0
+role: designer
+prompt: prompt.md
+scratch: true
+input: [ui-outline, ui-recipes, rejection]
+output: ygg.ui-screen/v1

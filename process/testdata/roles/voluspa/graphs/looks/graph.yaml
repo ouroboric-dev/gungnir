@@ -1,0 +1,11 @@
+name: looks
+version: 1.2.0
+schema: 3
+serves: [midgard-react]
+inputs: [spec]
+outputs: [note]
+nodes:
+  - id: first
+    graph: voluspa/look
+  - {id: note, kind: agent, role: planner, prompt: prompts/plan.md, scratch: true,
+     input: [spec, first--look, rejection], output: ygg.plan/v1}
