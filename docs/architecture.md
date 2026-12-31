@@ -133,12 +133,12 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   calls `New`.
 - Defines the model list of the local models: `models.schema.json`, `ParseModels` (the schema, then the checks it cannot make:
   one DNS label for the server name, a port that is not 8080, clean absolute folders, plain `args` keys and values) and
-  `Preset`, which writes llama-server's preset INI. `SandboxSpec.Models` (`ModelServer`: network, name, port) lets a sandbox reach the shared model server; `Validate`
-  checks it with `ValidModelHost` and `ValidModelNetwork`.
-- `SandboxSpec.Gateway` (`Gateway`: network, name, port; change credential-gateway-claude-code) lets a sandbox reach the
-  gateway through which its session reaches its provider, alone or beside `Models`. `Validate` holds it to the model
-  server's forms, and refuses a gateway that shares its network or its name with the model server, and, beside a
-  gateway, a service with the name of either: the firewall opens a name's ports on every address the name has.
+  `Preset`, which writes llama-server's preset INI.
+- `SandboxSpec.Gateways` (a list of `Gateway`: network, name, port; change model-endpoints) names the gateways through
+  which the sandbox's sessions reach their models, one for each endpoint. A sandbox names no model server. `Validate`
+  holds each to one DNS label that starts with a letter, a plain network name and a port. It refuses the names `work`,
+  `fw` and `localhost`, two networks, two gateways with one name, and a service with the name of a gateway: the firewall opens a
+  name's ports on every address the name has.
 - Defines `Tracker`, and the `Board`, `Card` and `Column` it returns: six columns in reading order, a board that is
   checked (no unknown column, no task twice, a blocked card says why).
 - Defines the tracker work item (`TrackerItem`, `tracker-item.schema.json`, `ygg.tracker-item/v1`) and its revision

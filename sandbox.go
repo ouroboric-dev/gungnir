@@ -44,23 +44,13 @@ type SandboxSpec struct {
 	// ReadOnly mounts the leaf's working copy read-only too: the sandbox of a loop's reviewer, which reads the leaf
 	// and writes nothing in it (change reviewers-side-by-side). A scratch folder is a workspace, never read-only.
 	ReadOnly bool
-	// Models is the shared model server the sandbox reaches over an internal network, or nil for none
-	// (local-models spec §3.6).
-	Models *ModelServer
-	// Gateway is the gateway through which the sandbox's session reaches its provider, over an internal network,
-	// or nil for none (change credential-gateway-claude-code). It may stand beside Models.
-	Gateway *Gateway
+	// Gateways are the gateways through which the sandbox's sessions reach their models, one for each endpoint, all on
+	// one internal network (change model-endpoints). Empty means none: the sandbox then reaches no model.
+	Gateways []Gateway
 }
 
-// Gateway is the gateway a sandbox reaches: by Name, on Port, over Network. It has ModelServer's forms.
+// Gateway is a gateway a sandbox reaches: by Name, on Port, over Network.
 type Gateway struct {
-	Network string
-	Name    string
-	Port    int
-}
-
-// ModelServer is the shared model server a sandbox reaches: by Name, on Port, over Network.
-type ModelServer struct {
 	Network string
 	Name    string
 	Port    int
@@ -89,6 +79,7 @@ var (
 	image        = regexp.MustCompile(`^[a-z0-9][a-z0-9./_-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$`)
 	serviceName  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	modelHost    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	gatewayName  = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`) // a number alone would be read as an address
 	modelNetwork = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 	secretName   = regexp.MustCompile(`(?i)(API_?KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)`)
 )
@@ -107,10 +98,10 @@ var (
 func ValidHost(h string) bool { return hostName.MatchString(h) }
 
 // ValidModelHost reports whether s may name the model server: one DNS label, so the sandbox's firewall
-// resolves a name on the model network and never a public host (local-models spec §3.6).
+// resolves a name on an internal network and never a public host (local-models spec §3.6).
 func ValidModelHost(s string) bool { return modelHost.MatchString(s) }
 
-// ValidModelNetwork reports whether s may name the model server's network (local-models spec §3.6).
+// ValidModelNetwork reports whether s may name the network of the gateways or of the model server (local-models spec §3.6).
 func ValidModelNetwork(s string) bool { return modelNetwork.MatchString(s) }
 
 // Validate refuses a spec the driver couldn't build exactly as described.
@@ -155,51 +146,40 @@ func (s SandboxSpec) Validate() error {
 	if s.Stack != "" && !ValidStack(s.Stack) {
 		errs = append(errs, fmt.Errorf("stack %q is neither an image pinned by digest nor the tag of a built stack", s.Stack))
 	}
-	if m := s.Models; m != nil {
-		if !ValidModelNetwork(m.Network) {
-			errs = append(errs, fmt.Errorf("models network %q must match %s", m.Network, modelNetwork))
-		}
-		if !ValidModelHost(m.Name) {
-			errs = append(errs, fmt.Errorf("models name %q must be one DNS label, matching %s", m.Name, modelHost))
-		}
-		if m.Port < 1 || m.Port > 65535 {
-			errs = append(errs, fmt.Errorf("models port %d is outside 1 to 65535", m.Port))
-		}
-	}
-	if s.Gateway != nil {
-		errs = append(errs, s.validateGateway()...)
-	}
+	errs = append(errs, s.validateGateways()...)
 	return errors.Join(append(errs, ValidateServices(s.Services))...)
 }
 
-// validateGateway holds the gateway to the model server's forms. It also refuses a network or a name that the
-// gateway shares with the model server, and a service with the name of either: the firewall opens a name's ports
-// on every address that the name has, so a shared name would open more than one port.
-func (s SandboxSpec) validateGateway() []error {
+// validateGateways refuses a gateway whose form is wrong or whose name the sandbox itself has, two networks, two
+// gateways with one name, and a service with the name of a gateway: the firewall opens a name's ports on every address
+// that the name has, so a shared name would open more than one port.
+func (s SandboxSpec) validateGateways() []error {
 	var errs []error
-	g := s.Gateway
-	if !ValidModelNetwork(g.Network) {
-		errs = append(errs, fmt.Errorf("gateway network %q must match %s", g.Network, modelNetwork))
-	}
-	if !ValidModelHost(g.Name) {
-		errs = append(errs, fmt.Errorf("gateway name %q must be one DNS label, matching %s", g.Name, modelHost))
-	}
-	if g.Port < 1 || g.Port > 65535 {
-		errs = append(errs, fmt.Errorf("gateway port %d is outside 1 to 65535", g.Port))
-	}
-	names := map[string]string{g.Name: "gateway"}
-	if m := s.Models; m != nil {
-		if m.Network == g.Network {
-			errs = append(errs, fmt.Errorf("the gateway and the model server share the network %q", g.Network))
+	names := map[string]bool{}
+	for _, g := range s.Gateways {
+		if !ValidModelNetwork(g.Network) {
+			errs = append(errs, fmt.Errorf("gateway network %q must match %s", g.Network, modelNetwork))
 		}
-		if m.Name == g.Name {
-			errs = append(errs, fmt.Errorf("the gateway and the model server share the name %q", g.Name))
+		if !gatewayName.MatchString(g.Name) {
+			errs = append(errs, fmt.Errorf("gateway name %q must be one DNS label that starts with a letter, matching %s", g.Name, gatewayName))
 		}
-		names[m.Name] = "model server"
+		if g.Name == "work" || g.Name == "fw" || g.Name == "localhost" {
+			errs = append(errs, fmt.Errorf("gateway name %q is taken by the sandbox itself", g.Name))
+		}
+		if g.Port < 1 || g.Port > 65535 {
+			errs = append(errs, fmt.Errorf("gateway port %d is outside 1 to 65535", g.Port))
+		}
+		if first := s.Gateways[0].Network; g.Network != first {
+			errs = append(errs, fmt.Errorf("the gateways are on two networks, %q and %q", first, g.Network))
+		}
+		if names[g.Name] {
+			errs = append(errs, fmt.Errorf("two gateways have the name %q", g.Name))
+		}
+		names[g.Name] = true
 	}
 	for _, v := range s.Services {
-		if what, ok := names[v.Name]; ok {
-			errs = append(errs, fmt.Errorf("service %s has the name of the %s, in a sandbox with a gateway", v.Name, what))
+		if names[v.Name] {
+			errs = append(errs, fmt.Errorf("service %s has the name of a gateway", v.Name))
 		}
 	}
 	return errs
