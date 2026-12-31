@@ -125,6 +125,30 @@ func checkSettings(file string, doc any) error {
 	return nil
 }
 
+// checkTrackerSecrets refuses a tracker entry whose fault may be a pasted credential, before the schema does, which would
+// print it: a token_env that is no variable's name, and a key that is none of ours in the entry or in its token.
+func checkTrackerSecrets(doc any) error {
+	root, _ := doc.(map[string]any)
+	entries, _ := root["trackers"].([]any)
+	for i, e := range entries {
+		entry, _ := e.(map[string]any)
+		if v, ok := entry["token_env"].(string); ok && !envName.MatchString(v) {
+			return fmt.Errorf("trackers[%d].token_env: %s", i, noEnvName)
+		}
+		for key := range entry {
+			if !plainKey.MatchString(key) {
+				return fmt.Errorf("trackers[%d]: holds a key that a tracker does not have (it has project, kind, command, scope, url, token_env, token and settings); it is not shown, since it may be the credential", i)
+			}
+		}
+		for key := range child(entry, "token") {
+			if !plainKey.MatchString(key) {
+				return fmt.Errorf("trackers[%d].token: holds a key that is not command; it is not shown, since it may be the credential", i)
+			}
+		}
+	}
+	return nil
+}
+
 // nameEndpointKeys adds to a schema refusal the dotted key of each fault under endpoints, such as
 // endpoints.claude.credential, since the schema's own message names a JSON pointer.
 func nameEndpointKeys(err error) error {
@@ -433,6 +457,9 @@ func parseFactory(file string, doc any, data []byte, ad Adapters, unmarshal func
 	}
 	if err := checkSettings(file, doc); err != nil {
 		return nil, err
+	}
+	if err := checkTrackerSecrets(doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := checkReplaceKeys(doc); err != nil {
 		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))

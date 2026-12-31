@@ -57,7 +57,7 @@ func checkStepNames(doc any) error {
 
 // Check refuses an endpoint that is not one of endpoints. ParseFactory and ParseRunFile have asked it.
 func (s Serve) Check(endpoints map[string]Endpoint) error {
-	known := func(at, name string) error {
+	known := func(at, entry, name string) error {
 		if _, ok := endpoints[name]; ok {
 			return nil
 		}
@@ -65,15 +65,18 @@ func (s Serve) Check(endpoints map[string]Endpoint) error {
 		if has == "" {
 			has = "none"
 		}
+		if len(name) >= longName {
+			return fmt.Errorf("%s: %s is not an endpoint of factory.yaml (it has: %s); it is not shown, since a text that long may be a credential", at, entry, has)
+		}
 		return fmt.Errorf("%s: %q is not an endpoint of factory.yaml (it has: %s)", at, name, has)
 	}
-	for _, name := range s.Default {
-		if err := known("default", name); err != nil {
+	for i, name := range s.Default {
+		if err := known("default", fmt.Sprintf("entry %d", i+1), name); err != nil {
 			return err
 		}
 	}
 	for _, step := range sortedKeys(s.Steps) {
-		if err := known("steps."+step, s.Steps[step]); err != nil {
+		if err := known("steps."+step, "its value", s.Steps[step]); err != nil {
 			return err
 		}
 	}

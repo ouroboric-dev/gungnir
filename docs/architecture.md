@@ -174,7 +174,9 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   user, query, fragment or escape, no dot after the name, an IP address in full) and is kept in one form. A
   credential goes over `https`, or to this machine (`Endpoint.OnThisMachine`: `localhost` or `127.0.0.1`). No refusal
   shows a `url`, a command, an unknown key inside a credential, a value of `inactivity`, or what stands in `env` and is no
-  variable's name. A key that has no form of ours, or that holds an `@`, is not shown either.
+  variable's name. A key that has no form of ours, or that holds an `@`, is not shown either. The same holds for a
+  tracker's `token_env`, for a key of a tracker or of its `token`, and for a wrong name of an endpoint of more than 20
+  characters, in `serve` and a run file too. The message names the place and says why the value is not there.
 - Holds the facts of a model at an endpoint (`Endpoint.Models`, `EndpointModel`), by its common name, which has no `/`:
   `as` (the endpoint's own name, else the common one), `context`, `output`, `images`, `efforts` and `price`. `context`
   and `output` are needed. A model of a paid endpoint needs a `price` with input and output above 0. A price for cached
