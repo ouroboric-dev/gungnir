@@ -4,6 +4,12 @@
 package agent
 
 import (
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/ouroboric-dev/gungnir"
@@ -18,7 +24,7 @@ type Spec struct {
 	API string
 	// Program is the program that a session runs, by the name that the gateway's lists have for it; "" for none.
 	Program string
-	// New makes the adapter for one step. It starts nothing, so the engine calls it for every step before anything
+	// New makes the adapter for one step. Make calls it, and nothing else does: New may rely on what Make checks. It starts nothing, so the engine calls it for every step before anything
 	// starts: its error refuses the run, such as one for a place that the adapter cannot use.
 	New func(s Settings, p Place, env Env) (gungnir.Agent, error)
 	// ReadsImages says whether a session at the place reads pictures, before the adapter is made; nil means never.
@@ -35,6 +41,38 @@ type Spec struct {
 // NeedsPlace reports whether a session of the adapter is served at an endpoint. Each that does reaches it through a
 // gateway (gungnir.Task.Gateway), so no adapter names a host.
 func (s Spec) NeedsPlace() bool { return s.API != "" }
+
+// Make makes the adapter for one step. Every value that a place leaves out would be the lenient one, so Make refuses a
+// place that is not whole before it calls New.
+func (s Spec) Make(set Settings, p Place, env Env) (gungnir.Agent, error) {
+	if err := s.checkPlace(p); err != nil {
+		return nil, fmt.Errorf("%s: %w", s.Name, err)
+	}
+	return s.New(set, p, env)
+}
+
+func (s Spec) checkPlace(p Place) error {
+	if !s.NeedsPlace() {
+		switch {
+		case s.Program != "":
+			return fmt.Errorf("runs the program %s and names no protocol, so no endpoint could serve it", s.Program)
+		case !reflect.ValueOf(p).IsZero():
+			return errors.New("asks no model, so it takes no place")
+		}
+		return nil
+	}
+	switch {
+	case KindOf(p.Kind) != p.Kind:
+		return fmt.Errorf("the kind of the endpoint is %q, which is none of %s, %s and %s", p.Kind, schema.EndpointClaude, schema.EndpointOpenRouter, OwnEndpoint)
+	case p.Model == "":
+		return errors.New("the place names no model")
+	case p.Effort == "" && len(p.Efforts) > 0:
+		return fmt.Errorf("the model takes the efforts %s, and none is chosen", strings.Join(p.Efforts, ", "))
+	case p.Effort != "" && !slices.Contains(p.Efforts, p.Effort):
+		return fmt.Errorf("the effort %q is not one that the model takes there", p.Effort)
+	}
+	return nil
+}
 
 // Settings are what the operator's config says of the adapter itself.
 type Settings struct {

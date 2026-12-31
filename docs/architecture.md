@@ -126,6 +126,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   the model, `Context`, `Output`, `Images`, the listed `Efforts` and the `Effort` to send, where `off` is sent as `none` and
   an empty one is not sent. An adapter with no `API`, such as `scripted`, needs no place (`Spec.NeedsPlace`); every other
   one reaches its endpoint through a gateway. `New` starts nothing, so its error refuses a run before it starts.
+  `Spec.Make` is what the engine calls: it refuses a place that is not whole (an unknown kind, no model, an effort that
+  is not listed or not chosen), a place for an adapter that needs none, and a program with no protocol, then calls `New`.
 - Defines the model list of the local models: `models.schema.json`, `ParseModels` (the schema, then the checks it cannot make:
   one DNS label for the server name, a port that is not 8080, clean absolute folders, plain `args` keys and values) and
   `Preset`, which writes llama-server's preset INI. `SandboxSpec.Models` (`ModelServer`: network, name, port) lets a sandbox reach the shared model server; `Validate`
