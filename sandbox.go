@@ -79,6 +79,7 @@ var (
 	image        = regexp.MustCompile(`^[a-z0-9][a-z0-9./_-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$`)
 	serviceName  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	modelHost    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	gatewayName  = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`) // a number alone would be read as an address
 	modelNetwork = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 	secretName   = regexp.MustCompile(`(?i)(API_?KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)`)
 )
@@ -96,7 +97,7 @@ var (
 // wildcard or address. The firewall opens names, never ranges.
 func ValidHost(h string) bool { return hostName.MatchString(h) }
 
-// ValidModelHost reports whether s may name a gateway or the model server: one DNS label, so the sandbox's firewall
+// ValidModelHost reports whether s may name the model server: one DNS label, so the sandbox's firewall
 // resolves a name on an internal network and never a public host (local-models spec §3.6).
 func ValidModelHost(s string) bool { return modelHost.MatchString(s) }
 
@@ -159,8 +160,8 @@ func (s SandboxSpec) validateGateways() []error {
 		if !ValidModelNetwork(g.Network) {
 			errs = append(errs, fmt.Errorf("gateway network %q must match %s", g.Network, modelNetwork))
 		}
-		if !ValidModelHost(g.Name) {
-			errs = append(errs, fmt.Errorf("gateway name %q must be one DNS label, matching %s", g.Name, modelHost))
+		if !gatewayName.MatchString(g.Name) {
+			errs = append(errs, fmt.Errorf("gateway name %q must be one DNS label that starts with a letter, matching %s", g.Name, gatewayName))
 		}
 		if g.Name == "work" || g.Name == "fw" || g.Name == "localhost" {
 			errs = append(errs, fmt.Errorf("gateway name %q is taken by the sandbox itself", g.Name))

@@ -136,7 +136,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `Preset`, which writes llama-server's preset INI.
 - `SandboxSpec.Gateways` (a list of `Gateway`: network, name, port; change model-endpoints) names the gateways through
   which the sandbox's sessions reach their models, one for each endpoint. A sandbox names no model server. `Validate`
-  holds each to one DNS label, a plain network name and a port. It refuses the names `work`, `fw` and
+  holds each to one DNS label that starts with a letter, a plain network name and a port. It refuses the names `work`, `fw` and
   `localhost`, two networks, two gateways with one name, and a service with the name of a gateway: the firewall opens a
   name's ports on every address the name has.
 - Defines `Tracker`, and the `Board`, `Card` and `Column` it returns: six columns in reading order, a board that is
