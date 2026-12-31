@@ -116,7 +116,7 @@ type Usage struct {
 }
 
 // Add returns the sum of u and v. The sum is estimated if either part is. Its cost came from the gateway if that of
-// one part did and the other has no cost from anywhere else.
+// each part did; a part with neither a cost nor tokens does not count.
 func (u Usage) Add(v Usage) Usage {
 	return Usage{
 		InTok:         u.InTok + v.InTok,
@@ -128,9 +128,12 @@ func (u Usage) Add(v Usage) Usage {
 		CostEstimated: u.CostEstimated || v.CostEstimated,
 		BilledUSD:     u.BilledUSD + v.BilledUSD,
 		CostFromGateway: (u.CostFromGateway || v.CostFromGateway) &&
-			(u.CostFromGateway || u.CostUSD == 0) && (v.CostFromGateway || v.CostUSD == 0),
+			(u.CostFromGateway || u.free()) && (v.CostFromGateway || v.free()),
 	}
 }
+
+// free reports whether u has neither a cost nor tokens, whose cost would be unknown.
+func (u Usage) free() bool { return u.CostUSD == 0 && u.InTok == 0 && u.OutTok == 0 && u.CacheTok == 0 }
 
 // FailureKind says how a session failed, which decides what happens next (spec §12).
 type FailureKind string

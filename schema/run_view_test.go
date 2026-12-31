@@ -284,7 +284,7 @@ func TestRunListEntryEmptyStrings(t *testing.T) {
 
 // TestRunViewUsage holds the optional usage of a run, a node, an item and a task (DD-T02).
 func TestRunViewUsage(t *testing.T) {
-	const u = `"usage": {"in_tok": 10, "out_tok": 5, "cache_tok": 1, "turns": 2, "compactions": 1, "cost_usd": 0.5, "cost_estimated": true, "billed_usd": 0.25, "cost_from_gateway": true, "sessions": 2, "local_sessions": 1}, `
+	const u = `"usage": {"in_tok": 10, "out_tok": 5, "cache_tok": 1, "turns": 2, "compactions": 1, "cost_usd": 0.5, "cost_estimated": true, "billed_usd": 0.25, "sessions": 2, "local_sessions": 1}, `
 	with := settledRunView
 	for _, from := range []string{
 		`"runs": [{"attempt": 1,`, // a run of a node
@@ -307,6 +307,9 @@ func TestRunViewUsage(t *testing.T) {
 	}
 	if got.Nodes[1].Runs[0].Usage == nil || got.Nodes[0].Usage == nil || got.Nodes[9].Items[0].Usage == nil || got.Tasks[0].Usage == nil {
 		t.Fatalf("usage lost: %+v", got)
+	}
+	if Validate(ContractRunView, []byte(strings.Replace(with, `"billed_usd": 0.25,`, `"billed_usd": 0.25, "cost_from_gateway": true,`, 1))) == nil {
+		t.Error("a view that says where a cost came from passed: the ledger does not hold it")
 	}
 	if g := got.Tasks[0].Usage; g.Sessions != 2 || g.LocalSessions != 1 || g.Compactions != 1 || g.Turns != 2 {
 		t.Errorf("task usage = %+v", g)
