@@ -43,6 +43,9 @@ type Factory struct {
 	RunName *RunName `yaml:"run_name,omitempty"`
 	// Trackers ties each project to its tracker program; optional.
 	Trackers []FactoryTracker `yaml:"trackers"`
+	// Endpoints says where models are served, by the endpoint's name; optional. ParseFactory fills in what each entry
+	// leaves out, and what ygg knows of claude and openrouter.
+	Endpoints map[string]Endpoint `yaml:"endpoints"`
 	// Credentials names the source of a credential, by CredentialClaude or CredentialOpenRouter; optional.
 	Credentials map[string]CredentialSource `yaml:"credentials"`
 	// Wait is how long a process stays at an approval point for its answer: nil means the factory's own time, and 0
@@ -50,9 +53,11 @@ type Factory struct {
 	Wait *Duration `yaml:"wait,omitempty"`
 }
 
-// CredentialSource says where a credential comes from: a program and its arguments, run with no shell.
+// CredentialSource says where a credential comes from: a program and its arguments, run with no shell, or, at an
+// endpoint alone, a variable of the environment.
 type CredentialSource struct {
 	Command []string `yaml:"command"`
+	Env     string   `yaml:"env"` // the variable's name, never the credential
 }
 
 // The names of the credentials that Factory.Credentials may hold.
@@ -63,6 +68,11 @@ const (
 
 // NamesCredentialCommand says whether the config names a command for any credential or tracker token.
 func (f *Factory) NamesCredentialCommand() bool {
+	for _, e := range f.Endpoints {
+		if e.Credential != nil && len(e.Credential.Command) > 0 {
+			return true
+		}
+	}
 	return len(f.Credentials) > 0 || slices.ContainsFunc(f.Trackers, func(t FactoryTracker) bool { return t.Token != nil })
 }
 
@@ -109,8 +119,8 @@ func checkSettings(file string, doc any) error {
 	return nil
 }
 
-// nameCredentialKeys adds to a schema refusal the dotted key of each fault under credentials, such as
-// credentials.claude.command, since the schema's own message names a JSON pointer.
+// nameCredentialKeys adds to a schema refusal the dotted key of each fault under credentials or endpoints, such as
+// endpoints.claude.credential, since the schema's own message names a JSON pointer.
 func nameCredentialKeys(err error) error {
 	var invalid *jsonschema.ValidationError
 	if !errors.As(err, &invalid) {
@@ -123,7 +133,7 @@ func nameCredentialKeys(err error) error {
 			walk(c)
 		}
 		at := v.InstanceLocation
-		if len(v.Causes) > 0 || len(at) == 0 || at[0] != "credentials" {
+		if len(v.Causes) > 0 || len(at) == 0 || (at[0] != "credentials" && at[0] != "endpoints") {
 			return
 		}
 		key := strings.Join(at, ".")
@@ -442,6 +452,9 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	if err := checkSettings(file, doc); err != nil {
 		return nil, err
 	}
+	if err := checkEndpointKeys(doc); err != nil {
+		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
+	}
 	if err := validate(file, "factory.schema.json", doc); err != nil {
 		return nil, nameCredentialKeys(err)
 	}
@@ -453,6 +466,9 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 		return nil, err
 	}
 	if err := f.checkTrackers(); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if err := f.completeEndpoints(doc); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	if f.Mode == "" {
@@ -676,7 +692,7 @@ func sortedKeys[K ~string, V any](m map[K]V) []K {
 	return keys
 }
 
-// The bounds of roles.<role>.inactivity.
+// The bounds of the inactivity of a role and of an endpoint.
 const (
 	minInactivity = 30 * time.Second
 	maxInactivity = time.Hour
@@ -685,14 +701,22 @@ const (
 // checkInactivity refuses a role whose inactivity is not a duration from 30s to 1h. Unset is fine.
 func (f *Factory) checkInactivity() error {
 	for _, name := range sortedKeys(f.Roles) {
-		v := f.Roles[name].Inactivity
-		if v == "" {
-			continue
+		if err := checkInactivity("roles."+name+".", f.Roles[name].Inactivity); err != nil {
+			return err
 		}
-		d, err := time.ParseDuration(v)
-		if err != nil || d < minInactivity || d > maxInactivity {
-			return fmt.Errorf("roles.%s.inactivity must be a duration between 30s and 1h, got %q", name, v)
-		}
+	}
+	return nil
+}
+
+// checkInactivity refuses an inactivity that is set and not a duration from 30s to 1h. prefix is what stands before the
+// key in the message.
+func checkInactivity(prefix, v string) error {
+	if v == "" {
+		return nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < minInactivity || d > maxInactivity {
+		return fmt.Errorf("%sinactivity must be a duration between 30s and 1h, got %q", prefix, v)
 	}
 	return nil
 }

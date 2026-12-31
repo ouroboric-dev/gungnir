@@ -1,0 +1,311 @@
+package schema
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// parseEndpoints parses a config with scripted roles, both caps in dollars and the endpoints given.
+func parseEndpoints(endpoints string) (*Factory, error) {
+	return ParseFactory("factory.yaml", []byte(scriptedRoles+paidCaps+"endpoints:\n"+endpoints), ad)
+}
+
+// refusedEndpoints fails unless the endpoints are refused with every text of want, and returns the message.
+func refusedEndpoints(t *testing.T, endpoints string, want ...string) string {
+	t.Helper()
+	_, err := parseEndpoints(endpoints)
+	if err == nil {
+		t.Fatalf("%s: ParseFactory() = nil, want a refusal with %q", endpoints, want)
+	}
+	for _, w := range append(want, "factory.yaml") {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("%s: ParseFactory() = %v, want %q in it", endpoints, err, w)
+		}
+	}
+	return err.Error()
+}
+
+func TestAnEndpoint(t *testing.T) {
+	t.Run("every field", func(t *testing.T) {
+		f, err := parseEndpoints(`  claude:
+    credential: {command: [op, read, x]}
+  openrouter:
+    credential: {env: MY_KEY}
+    inactivity: 10m
+  home:
+    url: http://127.0.0.1:8088/v1
+    api: openai
+    paid: false
+    private: true
+    inactivity: 30s
+    credential: {env: HOME_KEY}
+`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]Endpoint{
+			"claude":     {URL: "https://api.anthropic.com", API: APIAnthropic, Credential: &CredentialSource{Command: []string{"op", "read", "x"}}},
+			"openrouter": {URL: "https://openrouter.ai/api/v1", API: APIOpenAI, Paid: true, Credential: &CredentialSource{Env: "MY_KEY"}, Inactivity: "10m"},
+			"home":       {URL: "http://127.0.0.1:8088/v1", API: APIOpenAI, Private: true, Credential: &CredentialSource{Env: "HOME_KEY"}, Inactivity: "30s"},
+		}
+		if !reflect.DeepEqual(f.Endpoints, want) {
+			t.Errorf("Endpoints = %+v, want %+v", f.Endpoints, want)
+		}
+	})
+	t.Run("the defaults", func(t *testing.T) {
+		f, err := parseEndpoints("  claude: {}\n  openrouter: {}\n  far: {url: https://models.example}\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]Endpoint{
+			"claude":     {URL: "https://api.anthropic.com", API: APIAnthropic},
+			"openrouter": {URL: "https://openrouter.ai/api/v1", API: APIOpenAI, Paid: true},
+			"far":        {URL: "https://models.example", API: APIOpenAI, Paid: true},
+		}
+		if !reflect.DeepEqual(f.Endpoints, want) {
+			t.Errorf("Endpoints = %+v, want %+v", f.Endpoints, want)
+		}
+	})
+	t.Run("no block", func(t *testing.T) {
+		if f, err := ParseFactory("factory.yaml", []byte(scriptedRoles+fullCaps), ad); err != nil || f.Endpoints != nil {
+			t.Errorf("Endpoints = %+v, %v, want none", f, err)
+		}
+	})
+	t.Run("a merge key", func(t *testing.T) {
+		f, err := parseEndpoints("  a: &a {url: https://a.example, paid: false}\n  b: {<<: *a, url: https://b.example}\n  c: {<<: *a, paid: true}\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, c := f.Endpoints["b"], f.Endpoints["c"]; b.Paid || b.URL != "https://b.example" || !c.Paid || c.URL != "https://a.example" {
+			t.Errorf("b = %+v, c = %+v", b, c)
+		}
+	})
+	for name, c := range map[string]struct{ entry, want string }{
+		"an unknown key":            {"home: {url: https://h.example, gpu: 1}", "endpoints.home.gpu"},
+		"no url":                    {"home: {paid: false}", "endpoints.home.url"},
+		"nothing at all":            {"home:", "endpoints.home"},
+		"a list":                    {"home: [a]", "endpoints.home"},
+		"a url that is no text":     {"home: {url: 5}", "endpoints.home.url"},
+		"an unknown protocol":       {"home: {url: https://h.example, api: grpc}", "endpoints.home.api"},
+		"the protocol of Claude":    {"home: {url: https://h.example, api: anthropic}", "endpoints.home.api"},
+		"paid as a word":            {"home: {url: https://h.example, paid: \"no\"}", "endpoints.home.paid"},
+		"private as a number":       {"home: {url: https://h.example, private: 1}", "endpoints.home.private"},
+		"inactivity too short":      {"home: {url: https://h.example, inactivity: 29s}", "endpoints.home.inactivity"},
+		"inactivity too long":       {"home: {url: https://h.example, inactivity: 61m}", "endpoints.home.inactivity"},
+		"inactivity below zero":     {"home: {url: https://h.example, inactivity: -5m}", "endpoints.home.inactivity"},
+		"inactivity on a known one": {"claude: {inactivity: soon}", "endpoints.claude.inactivity"},
+		"inactivity empty":          {"home: {url: https://h.example, inactivity: \"\"}", "endpoints.home.inactivity"},
+		"a name in capitals":        {"Home: {url: https://h.example}", `endpoints: "Home" is not`},
+		"a known name in capitals":  {"OpenRouter: {url: https://h.example}", `endpoints: "OpenRouter" is not`},
+		"a name with a slash":       {"a/b: {url: https://h.example}", `endpoints: "a/b" is not`},
+		"a name with a comma":       {"\"a,b\": {url: https://h.example}", `endpoints: "a,b" is not`},
+		"a name with a dot":         {"run.yaml: {url: https://h.example}", `endpoints: "run.yaml" is not`},
+		"a name that ends in -":     {"a-: {url: https://h.example}", `endpoints: "a-" is not`},
+		"an empty name":             {"\"\": {url: https://h.example}", `endpoints: "" is not`},
+		"a name of 33 characters":   {strings.Repeat("a", 33) + ": {url: https://h.example}", "is not an endpoint's name"},
+	} {
+		t.Run(name, func(t *testing.T) { refusedEndpoints(t, "  "+c.entry+"\n", c.want) })
+	}
+}
+
+func TestTheAddressOfAnEndpoint(t *testing.T) {
+	t.Run("one address has one form", func(t *testing.T) {
+		for raw, want := range map[string]string{
+			"https://models.example/v1":           "https://models.example/v1",
+			"https://models.example/v1/":          "https://models.example/v1",
+			"https://models.example/":             "https://models.example",
+			"HTTPS://Models.Example:443/V1":       "https://models.example/V1",
+			"https://models.example:0443":         "https://models.example",
+			"http://models.example:80":            "http://models.example",
+			"http://models.example:443":           "http://models.example:443",
+			"https://models.example:8443/a/b.c-d": "https://models.example:8443/a/b.c-d",
+			"http://LocalHost:8088/v1":            "http://localhost:8088/v1",
+			"http://192.0.2.7:8088":               "http://192.0.2.7:8088",
+			"http://[2001:DB8:0::7]:8088/v1":      "http://[2001:db8::7]:8088/v1",
+			"http://my_box:8088":                  "http://my_box:8088",
+		} {
+			f, err := parseEndpoints("  home: {url: \"" + raw + "\"}\n")
+			if err != nil {
+				t.Errorf("%s: %v", raw, err)
+				continue
+			}
+			if got := f.Endpoints["home"].URL; got != want {
+				t.Errorf("%s: URL = %q, want %q", raw, got, want)
+			}
+		}
+	})
+	// planted stands in each address that is refused, and in no message.
+	const planted = "pl4nted"
+	for name, raw := range map[string]string{
+		"empty":                          "",
+		"no scheme":                      "models.example/pl4nted",
+		"no scheme, with a port":         "models.example:8088/pl4nted",
+		"another scheme":                 "ftp://models.example/pl4nted",
+		"a socket":                       "unix:///run/pl4nted",
+		"no slashes":                     "https:models.example/pl4nted",
+		"no host":                        "https:///pl4nted",
+		"only a port":                    "https://:8088/pl4nted",
+		"a user":                         "https://pl4nted@models.example",
+		"a user and a password":          "https://me:pl4nted@models.example",
+		"a password with a slash":        "https://me:pl4/pl4nted@models.example",
+		"an empty user":                  "https://@models.example/pl4nted",
+		"a query":                        "https://models.example/v1?key=pl4nted",
+		"an empty query":                 "https://models.example/pl4nted?",
+		"a fragment":                     "https://models.example/v1#pl4nted",
+		"an empty fragment":              "https://models.example/pl4nted#",
+		"an escape in the host":          "https://%70l4nted.example",
+		"an escape in the path":          "https://models.example/pl4nted%2f..",
+		"two dots in the path":           "https://models.example/v1/../pl4nted",
+		"one dot in the path":            "https://models.example/./pl4nted",
+		"two slashes in the path":        "https://models.example//pl4nted",
+		"two slashes at the end":         "https://models.example/pl4nted//",
+		"a space in the path":            "https://models.example/pl4nted x",
+		"a space before":                 " https://models.example/pl4nted",
+		"a backslash":                    `https://models.example\\pl4nted`,
+		"a dot after the name":           "https://pl4nted.example.",
+		"two dots in the name":           "https://pl4nted..example",
+		"a name that starts with -":      "https://-pl4nted.example",
+		"letters outside ASCII":          "https://pl4nted.ｅxample",
+		"a label that is too long":       "https://pl4nted" + strings.Repeat("a", 60) + ".example",
+		"a name that is too long":        "https://pl4nted" + strings.Repeat(".aaaaaaa", 40),
+		"a port of zero":                 "https://pl4nted.example:0",
+		"a port that is too high":        "https://pl4nted.example:65536",
+		"a port that is huge":            "https://pl4nted.example:99999999999999999999",
+		"a port below zero":              "https://pl4nted.example:-1",
+		"a port that is a word":          "https://pl4nted.example:http",
+		"a colon with no port":           "https://pl4nted.example:/v1",
+		"a short IPv4 address":           "http://127.1/pl4nted",
+		"an IPv4 address as one number":  "http://2130706433/pl4nted",
+		"an IPv4 address in hexadecimal": "http://0x7f.0.0.0x1/pl4nted",
+		"an IPv4 address with a zero":    "http://127.0.0.01/pl4nted",
+		"an IPv6 address, no brackets":   "http://::1/pl4nted",
+		"an IPv6 address with a zone":    "http://[fe80::1%25eth0]/pl4nted",
+		"an open bracket":                "http://[::1/pl4nted",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if msg := refusedEndpoints(t, "  home: {url: \""+raw+"\"}\n", "endpoints.home.url"); strings.Contains(msg, planted) || strings.Contains(msg, "l4nted") {
+				t.Errorf("the message shows a part of the address: %s", msg)
+			}
+		})
+	}
+}
+
+// The known endpoints are data in one table, and no line of a config changes what the table says.
+func TestAKnownEndpointCannotBeBent(t *testing.T) {
+	t.Run("the table", func(t *testing.T) {
+		for name, want := range map[string]Endpoint{
+			EndpointClaude:     {URL: "https://api.anthropic.com", API: APIAnthropic},
+			EndpointOpenRouter: {URL: "https://openrouter.ai/api/v1", API: APIOpenAI, Paid: true},
+		} {
+			if got, ok := KnownEndpoint(name); !ok || !reflect.DeepEqual(got, want) {
+				t.Errorf("KnownEndpoint(%q) = %+v, %v, want %+v", name, got, ok, want)
+			}
+		}
+		if e, ok := KnownEndpoint("home"); ok {
+			t.Errorf("KnownEndpoint(home) = %+v, want none", e)
+		}
+	})
+	for _, name := range []string{"claude", "openrouter"} {
+		known, _ := KnownEndpoint(name)
+		for key, value := range map[string]string{
+			"url": known.URL, "api": known.API, "paid": "false", "private": "true",
+		} {
+			t.Run(name+" "+key, func(t *testing.T) {
+				refusedEndpoints(t, "  "+name+": {"+key+": "+value+"}\n", "endpoints."+name+"."+key)
+			})
+		}
+		t.Run(name+" by a merge key", func(t *testing.T) {
+			refusedEndpoints(t, "  home: &h {url: https://h.example, paid: false}\n  "+name+": {<<: *h}\n", "endpoints."+name+".")
+		})
+	}
+	for name, url := range map[string]string{
+		"openrouter":                      "https://openrouter.ai/api/v1",
+		"openrouter, another path":        "https://openrouter.ai/other",
+		"openrouter, no path":             "https://openrouter.ai",
+		"openrouter in capitals":          "HTTPS://OpenRouter.AI/api/v1",
+		"openrouter with its port":        "https://openrouter.ai:443/api/v1",
+		"openrouter with zeros before it": "https://openrouter.ai:0443/api/v1",
+		"openrouter on another port":      "https://openrouter.ai:8443/api/v1",
+		"openrouter over http":            "http://openrouter.ai/api/v1",
+		"claude":                          "https://api.anthropic.com",
+		"claude in capitals, with a port": "https://API.Anthropic.com:443/v1/",
+	} {
+		t.Run("an own endpoint at "+name, func(t *testing.T) {
+			known, _, _ := strings.Cut(strings.ReplaceAll(name, ",", " "), " ")
+			refusedEndpoints(t, "  mine: {url: \""+url+"\", paid: false}\n", "endpoints.mine.url", "the address of "+known)
+		})
+	}
+	for name, url := range map[string]string{ // refused for their form, so they reach no known address either
+		"a dot after the name":  "https://openrouter.ai./api/v1",
+		"an escape in the name": "https://openrouter%2eai/api/v1",
+		"wide letters":          "https://ｏpenrouter.ai/api/v1",
+		"a wide dot":            "https://openrouter。ai/api/v1",
+		"a user before it":      "https://h.example@openrouter.ai/api/v1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			refusedEndpoints(t, "  mine: {url: \""+url+"\", paid: false}\n", "endpoints.mine.url")
+		})
+	}
+}
+
+func TestTheCredentialOfAnEndpointIsGuarded(t *testing.T) {
+	const planted = "pl4nted"
+	for name, c := range map[string]struct{ entry, want string }{
+		"neither command nor env":   {"claude: {credential: {}}", "endpoints.claude.credential"},
+		"both":                      {"claude: {credential: {command: [pl4nted], env: MY_KEY}}", "endpoints.claude.credential"},
+		"the credential itself":     {"claude: {credential: pl4nted}", "endpoints.claude.credential"},
+		"the credential as a key":   {"claude: {credential: {pl4nted}}", "endpoints.claude.credential"},
+		"a key beside command":      {"claude: {credential: {command: [op], pl4nted: x}}", "endpoints.claude.credential"},
+		"a list":                    {"claude: {credential: [pl4nted]}", "endpoints.claude.credential"},
+		"nothing":                   {"claude: {credential: }", "endpoints.claude.credential"},
+		"command as text":           {"claude: {credential: {command: op read pl4nted}}", "endpoints.claude.credential.command"},
+		"command empty":             {"claude: {credential: {command: []}}", "endpoints.claude.credential.command"},
+		"an empty argument":         {"claude: {credential: {command: [pl4nted, \"\"]}}", "endpoints.claude.credential.command.1"},
+		"an argument that is a map": {"claude: {credential: {command: [op, {pl4nted: x}]}}", "endpoints.claude.credential.command.1"},
+		"the credential in env":     {"claude: {credential: {env: sk-pl4nted}}", "endpoints.claude.credential.env"},
+		"env with a dollar":         {"claude: {credential: {env: $pl4nted}}", "endpoints.claude.credential.env"},
+		"env empty":                 {"claude: {credential: {env: \"\"}}", "endpoints.claude.credential.env"},
+		"env as a list":             {"claude: {credential: {env: [pl4nted]}}", "endpoints.claude.credential.env"},
+		"a tag that does not fit":   {"claude: {credential: {env: !!int pl4nted}}", "!!int"},
+		"a credential over http": {"home: {url: http://h.example/v1, credential: {command: [op, pl4nted]}}",
+			"endpoints.home.credential"},
+		"over http, in a private network": {"home: {url: http://192.168.1.5:8088, credential: {env: K}}", "endpoints.home.credential"},
+		"over http, another name of this machine": {"home: {url: \"http://[::1]:8088\", credential: {env: K}}",
+			"endpoints.home.credential"},
+		"over http, a name that only starts so": {"home: {url: http://localhost.h.example, credential: {env: K}}", "endpoints.home.credential"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if msg := refusedEndpoints(t, "  "+c.entry+"\n", c.want); strings.Contains(msg, planted) {
+				t.Errorf("the message shows what stands in the credential: %s", msg)
+			}
+		})
+	}
+	for url, here := range map[string]bool{
+		"http://127.0.0.1:8088/v1": true, "http://localhost:8088": true, "http://LOCALHOST": true, "https://localhost": true,
+		"https://h.example": false, "https://127.0.0.2": false, "https://[::1]": false, "https://0.0.0.0": false,
+	} {
+		f, err := parseEndpoints("  home: {url: \"" + url + "\", credential: {env: K}}\n")
+		if err != nil {
+			t.Errorf("%s with a credential: %v", url, err)
+			continue
+		}
+		if got := f.Endpoints["home"].OnThisMachine(); got != here {
+			t.Errorf("%s: OnThisMachine() = %v, want %v", url, got, here)
+		}
+	}
+}
+
+func TestAnEndpointCanNameACredentialCommand(t *testing.T) {
+	for entry, want := range map[string]bool{
+		"claude: {credential: {command: [op]}}": true, "claude: {credential: {env: K}}": false, "claude: {}": false,
+	} {
+		f, err := parseEndpoints("  " + entry + "\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.NamesCredentialCommand(); got != want {
+			t.Errorf("%s: NamesCredentialCommand() = %v, want %v", entry, got, want)
+		}
+	}
+}

@@ -89,6 +89,9 @@ type hiddenError struct {
 func (e hiddenError) Error() string { return e.text }
 func (e hiddenError) Unwrap() error { return e.err }
 
+// wrongTag finds the value in the decoder's refusal of a tag that does not fit it, such as !!int before a word.
+var wrongTag = regexp.MustCompile("(?s)cannot decode !!\\w+ `.*` as a ")
+
 // decodeYAML reads exactly one YAML document and returns it as JSON values, ready for validate.
 // Duplicate keys are an error in the YAML decoder itself. A key that is not a string is refused
 // before the value is decoded: what json.Marshal does with a map[interface{}]interface{} differs
@@ -101,6 +104,9 @@ func decodeYAML(file string, data []byte) (any, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc any
 	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
+		if wrongTag.MatchString(err.Error()) { // the text may be a credential, and the decoder's own words hold it
+			return nil, fmt.Errorf("%s: %s", file, wrongTag.ReplaceAllString(err.Error(), "cannot decode a value as a "))
+		}
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	var extra any

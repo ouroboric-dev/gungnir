@@ -159,6 +159,15 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   (`CredentialClaude`) and `openrouter` (`CredentialOpenRouter`). `Factory.NamesCredentialCommand` says whether the
   config names a command in either place. Gungnir runs no command.
   `TrackerTokenEnv` is `YGG_TRACKER_TOKEN`.
+- Says where models are served (change model-endpoints): `endpoints` of `factory.yaml` (`Factory.Endpoints`, `Endpoint`)
+  maps a name to `url`, `api`, `credential` (a `command` or the name of a variable, `env`), `paid`, `private` and
+  `inactivity`. `ParseFactory` fills in what an entry leaves out: `api` is `openai`, `paid` is true. One table holds the two
+  endpoints that ygg knows, `claude` and `openrouter` (`KnownEndpoint`): `url`, `api`, `paid` and `private` are refused
+  on them, and so is an own endpoint at the host of one, whatever its port, path or letter case. An own endpoint
+  needs a `url`, and speaks `openai`. Its address is taken only in a form that every program reads in the same way (no
+  user, query, fragment or escape, no dot after the name, an IP address in full) and is kept in one form. A
+  credential goes over `https`, or to this machine (`Endpoint.OnThisMachine`: `localhost` or `127.0.0.1`). No refusal
+  shows a `url`, a variable's name, a command or an unknown key inside a credential.
 - Defines the ledger fields that `ygg view metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a

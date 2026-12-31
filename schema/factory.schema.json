@@ -121,6 +121,12 @@
         "openrouter": { "$ref": "#/$defs/credential_source" }
       }
     },
+    "endpoints": {
+      "type": "object",
+      "description": "where models are served, by the endpoint's name; claude and openrouter are known to ygg, so url, api, paid and private are refused on them",
+      "propertyNames": { "pattern": "^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$" },
+      "additionalProperties": { "$ref": "#/$defs/endpoint" }
+    },
     "run_name": {
       "type": "object",
       "additionalProperties": false,
@@ -165,6 +171,29 @@
       "required": ["command"],
       "properties": {
         "command": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "a program and its arguments, run with no shell" }
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "description": "https or http, up to the part that the protocol adds, such as http://127.0.0.1:8088/v1; required on an endpoint of the operator's own" },
+        "api": { "enum": ["openai", "anthropic"], "description": "the protocol; absent means openai; anthropic is refused on an endpoint of the operator's own" },
+        "credential": { "$ref": "#/$defs/endpoint_credential" },
+        "paid": { "type": "boolean", "description": "its sessions cost money by use; absent means true" },
+        "private": { "type": "boolean", "description": "the operator states that nothing sent there is kept or used by others; absent means false" },
+        "inactivity": { "type": "string", "minLength": 1, "description": "a duration from 30s to 1h, in place of the role's for the sessions there" }
+      }
+    },
+    "endpoint_credential": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "where the credential comes from, never the credential itself: one of the two",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "command": { "$ref": "#/$defs/credential_source/properties/command" },
+        "env": { "type": "string", "description": "the name of an environment variable; the loader refuses what is no name" }
       }
     },
     "role": {
