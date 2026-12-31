@@ -135,8 +135,8 @@ type Event struct {
 	Name    EventName `json:"event"`
 	Attempt int       `json:"ygg.attempt,omitempty"`
 
-	Role       string `json:"gen_ai.agent.name,omitempty"` // the factory.yaml role
-	Provider   string `json:"gen_ai.provider.name,omitempty"`
+	Role       string `json:"gen_ai.agent.name,omitempty"`    // the factory.yaml role
+	Provider   string `json:"gen_ai.provider.name,omitempty"` // who served the model, in older ledgers: no adapter says it now
 	Model      string `json:"gen_ai.request.model,omitempty"`
 	Adapter    string `json:"ygg.agent.adapter,omitempty"`
 	CLIVersion string `json:"ygg.agent.cli_version,omitempty"`

@@ -49,6 +49,9 @@ type Download struct {
 // m and a are the short forms the parser maps to model and alias.
 var presetKeys = []string{"model", "m", "ctx-size", "c", "host", "port", "alias", "a"}
 
+// localName is a model's common name, here and at an endpoint.
+var localName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
 // argKey is a long option name, as llama-server writes it.
 var argKey = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
@@ -105,7 +108,7 @@ func (l *ModelList) check() error {
 	return nil
 }
 
-// A model name may have 64 characters, as local/<name> allows; the server name and network take 63, the engine's limit.
+// A model name may have 64 characters; the server name and network take 63, the engine's limit.
 func (m LocalModelConfig) check(name string) error {
 	if !localName.MatchString(name) {
 		return fmt.Errorf("model %q: the name must be 1 to 64 characters from a-z, 0-9, '.', '_' and '-', starting with a letter or digit", name)

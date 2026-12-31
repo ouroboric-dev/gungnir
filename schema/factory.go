@@ -29,7 +29,6 @@ type Factory struct {
 	Skills  Skills                  `yaml:"skills"`
 	Realms  *Realms                 `yaml:"realms"` // where the realm leaves are, so a leaf's pinned realm can be found
 	Graphs  *Graphs                 `yaml:"graphs"` // where the graph packs are, so --graph can name one
-	Models  *Models                 `yaml:"models"` // gone from the format, so it is never set
 	Grader  *Grader                 `yaml:"grader"` // where the benchmark tasks and the hidden suites are, and the limits of a grading run (spec §11)
 	// Libraries names the process libraries (git folders) by library name; the name MUST equal the library.yaml's.
 	Libraries map[string]LibraryDir `yaml:"libraries"`
@@ -46,8 +45,6 @@ type Factory struct {
 	// Endpoints says where models are served, by the endpoint's name; optional. ParseFactory fills in what each entry
 	// leaves out, and what ygg knows of claude and openrouter.
 	Endpoints map[string]Endpoint `yaml:"endpoints"`
-	// Credentials is gone from the format, so it is never set: a credential stands at its endpoint.
-	Credentials map[string]CredentialSource `yaml:"credentials"`
 	// Wait is how long a process stays at an approval point for its answer: nil means the factory's own time, and 0
 	// means that no process stays (change a-run-that-waits).
 	Wait *Duration `yaml:"wait,omitempty"`
@@ -66,12 +63,6 @@ type CredentialSource struct {
 	Env     string   `yaml:"env"` // the variable's name, never the credential
 }
 
-// The names of the credentials that Factory.Credentials may hold.
-const (
-	CredentialClaude     = "claude"
-	CredentialOpenRouter = "openrouter"
-)
-
 // NamesCredentialCommand says whether the config names a command for any credential or tracker token.
 func (f *Factory) NamesCredentialCommand() bool {
 	for _, e := range f.Endpoints {
@@ -79,7 +70,7 @@ func (f *Factory) NamesCredentialCommand() bool {
 			return true
 		}
 	}
-	return len(f.Credentials) > 0 || slices.ContainsFunc(f.Trackers, func(t FactoryTracker) bool { return t.Token != nil })
+	return slices.ContainsFunc(f.Trackers, func(t FactoryTracker) bool { return t.Token != nil })
 }
 
 // FactoryTracker says which tracker program serves a project, and where and with which credential it works.
@@ -208,11 +199,6 @@ type LibraryDir struct {
 	Writable bool   `yaml:"writable"` // what the graph editor may write (slice 3)
 }
 
-// Models says where the operator's list of local models is (local-models spec §3.1).
-type Models struct {
-	File string `yaml:"file"` // an absolute path
-}
-
 // Grader says where grading finds its inputs and how much it may use (spec §11, change benchmark-split).
 // Nothing is defaulted: the operator sets every limit.
 type Grader struct {
@@ -259,10 +245,8 @@ type Skills struct {
 type Role struct {
 	Agent      string `yaml:"agent"`
 	Model      string `yaml:"model"`
-	Price      *Price `yaml:"price"`      // gone from the format, so it is never set: EndpointModel.Price
 	Reasoning  string `yaml:"reasoning"`  // optional: low, medium, high or off; "" means unset; EndpointModel.Effort says what is sent
 	Inactivity string `yaml:"inactivity"` // optional: a Go duration from 30s to 1h; how long the adapter waits for output before it stops a session; "" means unset: opencode and pi apply 5m, claude-code no limit, and scripted ignores it
-	Images     bool   `yaml:"images"`     // gone from the format, so it is never set: EndpointModel.Images
 	// Options is the adapter's own block, such as the script of a scripted role. The loader reads none of it: the
 	// adapter's spec holds it to a schema (Adapters.CheckOptions).
 	Options map[string]any `yaml:"options"`
@@ -335,42 +319,6 @@ func (f *Factory) PaysPerToken() bool {
 		}
 	}
 	return false
-}
-
-// PaidModel reports whether a role on agent and model bills a paid API: false for a local model, and
-// otherwise what the adapters say. An adapter they don't know is paid, so it needs a spend limit.
-// It is for a caller that has only the agent and the model: Paid then sees a Role with only Agent and Model set.
-func PaidModel(ad Adapters, agent, model string) bool {
-	if _, local := LocalModel(model); local {
-		return false
-	}
-	return ad.Paid(Role{Agent: agent, Model: model})
-}
-
-// localPrefix starts the reference of a model that a local server runs.
-const localPrefix = "local/"
-
-var localName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-
-// LocalModel reports whether model is a local model reference, local/<name>, and returns its name.
-func LocalModel(model string) (name string, ok bool) {
-	name, found := strings.CutPrefix(model, localPrefix)
-	if !found || !localName.MatchString(name) {
-		return "", false
-	}
-	return name, true
-}
-
-// LocalModels returns the sorted, distinct names of the local models the roles of f use.
-func (f *Factory) LocalModels() []string {
-	var names []string
-	for _, r := range f.Roles {
-		if name, ok := LocalModel(r.Model); ok && !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
-	slices.Sort(names)
-	return names
 }
 
 // CapsError lists the cap fields that factory.yaml lacks.

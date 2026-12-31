@@ -212,6 +212,9 @@
           "type": "number",
           "minimum": 0
         },
+        "cost_from_gateway": {
+          "type": "boolean"
+        },
         "compactions": {
           "type": "integer",
           "minimum": 0
@@ -925,6 +928,9 @@
         "billed_usd": {
           "type": "number",
           "minimum": 0
+        },
+        "cost_from_gateway": {
+          "type": "boolean"
         },
         "compactions": {
           "type": "integer",

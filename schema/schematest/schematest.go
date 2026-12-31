@@ -10,8 +10,8 @@ import (
 	"github.com/ouroboric-dev/gungnir/schema"
 )
 
-// Adapters is the capability table of the design: claude-code, opencode and pi run only in a sandbox, opencode and pi
-// bill a paid API and run local models, and scripted runs anywhere. An adapter it does not know is paid.
+// Adapters is the capability table of the design: claude-code, opencode and pi run only in a sandbox, and
+// scripted runs anywhere.
 type Adapters struct{}
 
 var _ schema.Adapters = Adapters{}
@@ -21,12 +21,6 @@ func (Adapters) Names() []string { return []string{"claude-code", "opencode", "p
 
 // Known reports whether name is one of Names.
 func (a Adapters) Known(name string) bool { return slices.Contains(a.Names(), name) }
-
-// Paid is true for opencode, pi and for an adapter that is not known.
-func (Adapters) Paid(r schema.Role) bool { return r.Agent != "claude-code" && r.Agent != "scripted" }
-
-// RunsLocal is true for opencode and pi.
-func (Adapters) RunsLocal(name string) bool { return name == "opencode" || name == "pi" }
 
 // SandboxOnly is false for scripted only.
 func (Adapters) SandboxOnly(name string) bool { return name != "scripted" }

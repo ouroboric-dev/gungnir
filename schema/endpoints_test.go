@@ -605,10 +605,6 @@ func TestTheConfigOfAnOldRunIsRead(t *testing.T) {
 		len(f.Trackers) != 1 || f.Budget.PerDay.USD != 2 || f.Mode != "unattended" || f.Gates["plan"] != "stop" {
 		t.Errorf("the rest of the config was not read: %+v", f)
 	}
-	// Such a config starts nothing, so what is gone is dropped: no command of a credential comes out of it.
-	if f.Credentials != nil || f.Models != nil || f.Roles["reviewer"].Price != nil || f.Roles["reviewer"].Images {
-		t.Errorf("an old block came through: %+v", f)
-	}
 	t.Run("a new config reads the same with both", func(t *testing.T) {
 		y := []byte(scriptedRoles + paidCaps + "endpoints: { openrouter: { credential: { env: K }, models: { m: { context: 2e5, output: 1, price: { input: 0.1, output: 1 } } } } }\n" +
 			"run_name: { reference: { pattern: \"(\\\\d+)<é\\u2028\" } }\nwait: 12h\n")
