@@ -143,6 +143,7 @@ func (x *expander) expand(f *frame, nodes []schema.PartNode, sc scope, at string
 				flat.Reruns = lastOwn
 			}
 		}
+		f.choose(&flat)
 		sc[n.ID] = flat.ID
 		if n.Body != nil {
 			if flat.Body, err = x.expand(f, n.Body, maps.Clone(sc), flatPath(at, n.ID), below); err != nil {

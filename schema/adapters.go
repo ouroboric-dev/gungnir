@@ -21,15 +21,15 @@ type Adapters interface {
 	Known(name string) bool
 	// Names lists the adapters in the order the registry holds them.
 	Names() []string
-	// Paid reports whether the role bills a paid API. An adapter that is not known is paid. PaysPerToken
-	// passes the whole role; PaidModel, for a caller with only the agent and the model, passes only Agent and Model.
+	// Paid reports whether the role bills a paid API. An adapter that is not known is paid. PaidModel, for a caller with
+	// only the agent and the model, passes only Agent and Model.
 	Paid(role Role) bool
 	// RunsLocal reports whether the adapter may name a local/<name> model.
 	RunsLocal(name string) bool
 	// SandboxOnly reports whether the adapter runs only in a sandbox.
 	SandboxOnly(name string) bool
 	// CheckOptions refuses a role whose options: block its adapter does not accept. The loader calls it for
-	// every role, after its own checks, and prefixes the error with the file and the role.
+	// every role with an agent, after its own checks, and prefixes the error with the file and the role.
 	CheckOptions(role Role) error
 }
 

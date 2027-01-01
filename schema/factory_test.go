@@ -18,7 +18,9 @@ roles:
 const paidRoles = `
 roles:
   planner: { agent: claude-code, model: opus }
-  reviewer-spec: { agent: opencode, model: openrouter/qwen }
+  reviewer-spec: { agent: opencode, model: qwen }
+endpoints:
+  openrouter: { models: { qwen: { context: 1000, output: 100, price: { input: 1, output: 1 } } } }
 `
 
 const fullCaps = `
@@ -38,9 +40,9 @@ func TestFactorySchemaRequiresCaps(t *testing.T) {
 		{"a cap without turns", scriptedRoles + "budget:\n  per_run: { tokens: 1000 }\n  per_day: { tokens: 2000, turns: 20 }\n",
 			[]string{"budget.per_run.turns"}},
 		{"an empty file", "", []string{"budget.per_run", "budget.per_day"}},
-		{"a paid-API role and no spend limit", paidRoles + fullCaps, []string{
-			"budget.per_run.usd (role reviewer-spec runs on opencode, which bills a paid API)",
-			"budget.per_day.usd (role reviewer-spec runs on opencode, which bills a paid API)"}},
+		{"a paid endpoint and no spend limit", paidRoles + fullCaps, []string{
+			"budget.per_run.usd (endpoint openrouter is paid)",
+			"budget.per_day.usd (endpoint openrouter is paid)"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -80,7 +82,7 @@ func TestFactorySchemaRequiresCaps(t *testing.T) {
 		}
 		if _, err := ParseFactory("factory.yaml", []byte(paidRoles+
 			"budget:\n  per_run: { tokens: 1000, turns: 10, usd: 5 }\n  per_day: { tokens: 2000, turns: 20, usd: 10 }\n"+sandboxBlock), ad); err != nil {
-			t.Errorf("paid roles with spend limits: %v", err)
+			t.Errorf("a paid endpoint with spend limits: %v", err)
 		}
 	})
 }
@@ -242,14 +244,6 @@ func TestCapReached(t *testing.T) {
 	}
 }
 
-func TestPaysPerToken(t *testing.T) {
-	sub := &Factory{Roles: map[string]Role{"a": {Agent: "claude-code"}, "b": {Agent: "scripted"}}}
-	paid := &Factory{Roles: map[string]Role{"a": {Agent: "claude-code"}, "b": {Agent: "opencode"}}}
-	if sub.PaysPerToken(ad) || !paid.PaysPerToken(ad) {
-		t.Errorf("PaysPerToken() = %v and %v, want false and true", sub.PaysPerToken(ad), paid.PaysPerToken(ad))
-	}
-}
-
 func TestBudgetJournal(t *testing.T) {
 	caps := "budget:\n  per_run: { tokens: 1, turns: 1 }\n  per_day: { tokens: 1, turns: 1 }\n  journal: "
 	f, err := ParseFactory("factory.yaml", []byte(scriptedRoles+caps+"/var/lib/ygg/spend\n"), ad)
@@ -281,23 +275,3 @@ budget:
   per_run: { tokens: 1000, turns: 10, usd: 1 }
   per_day: { tokens: 2000, turns: 20, usd: 2 }
 `
-
-func TestARoleSaysWhetherItReadsImages(t *testing.T) {
-	f, err := ParseFactory("factory.yaml", []byte(`
-roles:
-  planner: { agent: opencode, model: openrouter/qwen }
-  reviewer-spec: { agent: opencode, model: openrouter/qwen/qwen4-35b-a3b, images: true }
-`+paidCaps+sandboxBlock), ad)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.Roles["planner"].Images || !f.Roles["reviewer-spec"].Images {
-		t.Errorf("images = %v, %v; want false, true", f.Roles["planner"].Images, f.Roles["reviewer-spec"].Images)
-	}
-	if _, err := ParseFactory("factory.yaml", []byte(`
-roles:
-  planner: { agent: opencode, model: openrouter/qwen, images: "yes" }
-`+paidCaps+sandboxBlock), ad); err == nil {
-		t.Error("a text value for images was accepted")
-	}
-}

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ouroboric-dev/gungnir/schema/run-file.schema.json",
+  "title": "the run file of ygg run --serve",
+  "description": "Who serves the steps of one run, never what they are: endpoints of the operator's factory.yaml, by name. The loader refuses one that the config lacks.",
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 1,
+  "properties": {
+    "default": { "$ref": "#/$defs/default" },
+    "steps": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "the endpoint of a step, before default: by the step's node in the graph as it is run, or by <node>-<reviewer>",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "default": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string" },
+      "description": "endpoints, in order: a step goes to the first that serves its model in the protocol of its agent"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+name: ui-design
+version: 1.0.0
+schema: 3
+serves: [midgard-react]
+design_input: true
+inputs: [spec]
+outputs: [ui-design]
+nodes:
+  - id: ui-outline
+    step: jormungandr/ui-outline
+  - {id: ui-recipes, kind: agent, role: planner, prompt: prompts/ui-recipes.md, scratch: true,
+     input: [spec, ui-outline, rejection], output: ygg.ui-recipes/v1}
+  - id: ui-design
+    kind: fanout
+    over: ui-outline
+    assemble: ygg.ui/v1
+    parallel: 1
+    nodes:
+      - id: ui-screen
+        step: jormungandr/ui-screen
+  - {id: ui-gate, kind: gate, gate: ui, reruns: ui-outline}
+  - {id: ui-docs, kind: publish, from: ui-design, to: docs}

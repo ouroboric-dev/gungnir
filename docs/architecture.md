@@ -46,6 +46,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   use is refused, naming it. A foreach or fanout body may hold uses. No id or part name holds `--`, which is reserved for
   includes. A graph parameter `sets` a path of node ids, then a field of spec §3.5's graph list, a use's `step`, `loop` or
   `graph`, or a parameter of the used part; the never-list is refused at parse. What needs the used parts is the resolver's.
+  Its `roles` say which agent and model a role has, as a graph pack's do.
 - Says which runs need a design input (change product-ui-from-design-system): a graph pack's `design_input: true`
   (refused on a pack with no graph), and a build realm's `leaf.ui: true` for a leaf with a user interface.
 - Gives a graph a schema version: `graph.yaml` states `schema: 2` (required, an integer; 2 is what
@@ -53,7 +54,15 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   declares no node's input and output (change typed-boundaries). `factory.yaml` names the
   store of graph packs with `graphs:` (`dir`, a clean absolute path, as `realms:` is). A graph pack is a
   `pack.yaml` with a `graph`; `HoldsRecipe` (of `Pack`) says whether it also holds a recipe (`checks`, `leaf`,
-  `leaves`, `sandbox` or `services`), and only such a pack serves the leaves that pin no realm.
+  `leaves`, `sandbox` or `services`), and only such a pack serves the leaves that pin no realm. No `pack.yaml` says which
+  agent or model a role has: a graph does (change model-endpoints).
+- Lets a graph say which agent and model a role has (change model-endpoints): `roles` maps a role to a `Choice`, with
+  an `agent`, a `model` by its common name and maybe an effort, `reasoning`. A role that no step has, with the graph's
+  own parameters or in this run, is refused, and so is a model's name with a `/`. A reader finds the choice at each
+  step, never by the role's name: `Node.Choice` and `Reviewer.Choice` (`Chosen`: the choice, and in `Graph` the graph
+  that made it), nil where no graph chose, so `factory.yaml` answers. `ParseGraph` puts it there from `roles`, and
+  refuses the key `choice` in a graph that a person wrote. `ParseRunGraph` is for the graph that a run keeps, a graph
+  pack's copy or a resolved one: it takes the key, but not beside `roles`, and holds its model to the same form.
 - Defines the graph's nodes beyond the loop: `foreach` (a task shape repeated for every ready task, in the
   leaf and the realm of the task), scratch agents, `publish`, `tasks` and `init`, and `back_to` for a
   refusal that goes back into an earlier node.
@@ -104,8 +113,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Defines `Usage.BilledUSD`, the part of a session's cost that a paid API bills. The dollar caps count it, and not the
   cost figure of a subscription's sessions, which is what they would cost on the API and which nobody charges. A local
   model (`local/<name>` on an adapter that runs one) bills nothing either: `schema.PaidModel(ad, agent, model)` is false
-  for it, and the dollar caps (`PaysPerToken(ad)`, the caps check) use `PaidModel`; `ad.Paid(role)` stays the answer for
-  an adapter alone. The schema never names an adapter: it asks `schema.Adapters` (`Known`, `Names`, `Paid`, `RunsLocal`,
+  for it. The caps count dollars, and need a `usd`, when an endpoint of `factory.yaml` is paid and serves a model
+  (`Factory.PaysPerToken`), whatever a role's agent or model is called. The schema never names an adapter: it asks `schema.Adapters` (`Known`, `Names`, `Paid`, `RunsLocal`,
   `SandboxOnly`, `CheckOptions`), which `agent.Registry` implements. `schema/schematest` holds a stand-in for tests.
 - Describes the agent adapters: package `agent` holds `Spec` (name, how to make the adapter, whether it reads images, is
   paid, runs local models, runs only in a sandbox, its firewall hosts and the JSON schema of its `options:`), `Registry` (the list of specs), `Hosts` and
@@ -115,8 +124,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   models the adapter knows. `Registry.Gateway` gives nil for an adapter without the function and for a local model.
 - Defines the model list of the local models: `models.schema.json`, `ParseModels` (the schema, then the checks it cannot make:
   one DNS label for the server name, a port that is not 8080, clean absolute folders, plain `args` keys and values) and
-  `Preset`, which writes llama-server's preset INI. The `models:` section of `factory.yaml` holds `file`, the path of that
-  list. `SandboxSpec.Models` (`ModelServer`: network, name, port) lets a sandbox reach the shared model server; `Validate`
+  `Preset`, which writes llama-server's preset INI. `SandboxSpec.Models` (`ModelServer`: network, name, port) lets a sandbox reach the shared model server; `Validate`
   checks it with `ValidModelHost` and `ValidModelNetwork`.
 - `SandboxSpec.Gateway` (`Gateway`: network, name, port; change credential-gateway-claude-code) lets a sandbox reach the
   gateway through which its session reaches its provider, alone or beside `Models`. `Validate` holds it to the model
@@ -154,11 +162,41 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   one entry for each project by the exact text of `project`, with `kind` (only `command`), `command`, and the optional
   `scope`, `url` and `token_env`, the name of the environment variable that holds the credential, never its value.
   In place of `token_env` an entry may hold `token` (`CredentialSource`), a map with the one key `command`: a program
-  and its arguments, run with no shell, that gives the credential; an entry that has both is refused. The optional
-  `credentials` map of `factory.yaml` (`Factory.Credentials`) takes the same form under its only keys, `claude`
-  (`CredentialClaude`) and `openrouter` (`CredentialOpenRouter`). `Factory.NamesCredentialCommand` says whether the
-  config names a command in either place. Gungnir runs no command.
-  `TrackerTokenEnv` is `YGG_TRACKER_TOKEN`.
+  and its arguments, run with no shell, that gives the credential; an entry that has both is refused.
+  `Factory.NamesCredentialCommand` says whether the config names a command here or at an endpoint. Gungnir runs no
+  command. `TrackerTokenEnv` is `YGG_TRACKER_TOKEN`.
+- Says where models are served (change model-endpoints): `endpoints` of `factory.yaml` (`Factory.Endpoints`, `Endpoint`)
+  maps a name to `url`, `api`, `credential` (a `command` or the name of a variable, `env`), `paid`, `private` and
+  `inactivity`. `ParseFactory` fills in what an entry leaves out: `api` is `openai`, `paid` is true. One table holds the
+  two endpoints that ygg knows, `claude` and `openrouter` (`KnownEndpoint`): `url`, `api`, `paid` and `private` are
+  refused on them, and so is an own endpoint at the host of one, whatever its port, path or letter case. An own endpoint
+  needs a `url`, and speaks `openai`. Its address is taken only in a form that every program reads in the same way (no
+  user, query, fragment or escape, no dot after the name, an IP address in full) and is kept in one form. A
+  credential goes over `https`, or to this machine (`Endpoint.OnThisMachine`: `localhost` or `127.0.0.1`). No refusal
+  shows a `url`, a command, an unknown key inside a credential, a value of `inactivity`, or what stands in `env` and is no
+  variable's name. A key that has no form of ours, or that holds an `@`, is not shown either. The same holds for a
+  tracker's `token_env`, for a key of a tracker or of its `token`, and for a wrong name of an endpoint of more than 20
+  characters, in `serve` and a run file too. The message names the place and says why the value is not there.
+- Holds the facts of a model at an endpoint (`Endpoint.Models`, `EndpointModel`), by its common name, which has no `/`:
+  `as` (the endpoint's own name, else the common one), `context`, `output`, `images`, `efforts` and `price`. `context`
+  and `output` are needed. A model of a paid endpoint needs a `price` with input and output above 0. A price for cached
+  tokens that is left out reads as the input price, and one that is written as 0 stays 0. `claude` takes no `models`.
+  `EndpointModel.Effort` gives the word that a role's sessions send: the role's, else the highest of `efforts`, else
+  `off`, and none when the model lists none. A word that is not listed is refused.
+- Says who serves a run (change model-endpoints): a run file (`ParseRunFile`, `run-file.schema.json`), which `ygg run --serve`
+  takes, holds `default`, a list of endpoints, and `steps`, the endpoint of a step by its name, or one of the two. `serve` in
+  `factory.yaml` (`Factory.Serve`) is the operator's standing choice and holds `default` alone. An endpoint that `endpoints`
+  does not have is refused by name, a known one too (`Serve.Check`, also for names that no file gave). A step's
+  name that no graph can have is refused too. Whether the graph has a step, and what an endpoint can serve, is Odin's.
+- Holds what the operator puts in place of a graph's choice (`Factory.Replace`): `replace.<graph>.<role>` is a `Choice`, with an
+  `agent` that the adapters know, a `model` by its common name and maybe an effort, `reasoning`. The graph is the one that is
+  run, `<library>/<graph>` or a graph pack's name. An agent that runs only in a sandbox needs the `sandbox` section, as a
+  role's does. A pack and a graph hold no `endpoints`, `serve` or `replace`.
+- Refuses a `factory.yaml` from before endpoints, with the lines that take the place of each old key and none of its
+  values: the blocks `credentials` and `models`, a role's `price` and `images`, and a role's `model` that holds a place
+  (a `/`), such as `openrouter/…` or `local/…`. `ParseFactoryOfOldRun` is for a command that only reads or cleans a run:
+  it takes such a config too and drops the old blocks, so no command of `credentials` comes out of it. The Go fields of the
+  old keys stand empty until nothing uses them.
 - Defines the ledger fields that `ygg view metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a
@@ -338,7 +376,7 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `bind` or by scope, and `input_names` records a name that differs from its node id. Each prompt is copied to
   `parts/<library>/<level>/<part>/<file>`, which the flat node names. It refuses the level order, a missing library, part or
   file, a symbolic link or a file that is not regular, a manifest above 1 MiB, and more than 5000 files or 64 MiB read from a
-  library (Odin's realm limits). It parses its output back with `ParseGraph` and checks the prompts with
+  library (Odin's realm limits). It parses its output back with `ParseRunGraph` and checks the prompts with
   `Graph.CheckPromptFiles` (`CheckPrompts` on files in memory), naming the part each refused node comes from. It imports
   only Gungnir, the standard library and yaml.v3. A graph use (an include, PL-T07) adds the included graph's nodes, with
   ids `<use id>--<id>` when the use has an id and their own ids when it has none; every reference inside is renamed the
@@ -356,6 +394,13 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   path (`tasks.implement.attempts`) and layer, sorted, and `graph`, `version`, `local` and `flat_sha256`; Odin adds the
   skills hash and the fingerprint. `schema.ReviewersFromSteps` gives a `steps` value's reviewers their part names as
   ids, for `ParseLoop`'s default and the resolver's value alike.
+- The resolver writes the choice of an agent and a model at each step (change model-endpoints): the key `choice` of an agent
+  or a loop node and of a reviewer in the flat graph, with the `graph` that made it, `<library>/<graph>`. One map for the flat graph
+  could not say it, since two included graphs may both have a `reviewer`. The role that the step has in this run
+  decides, also one that a parameter gave. The graph that wrote the step or its use answers first. Where it says nothing of the
+  role, the nearest graph around it that does answers, for that role alone. Where none does, the key is left out, so a graph
+  without `roles` has the flat graph and the hash that it had before. A graph whose `roles` hold a role that no
+  step takes, neither in this run nor with the graph's own parameters, is refused.
 - The words of the graph contract (change graph-editor, GE-T15) are in `schema/about.go`, so the page that explains
   a graph and the rules that check it have one source. `AboutKind(kind)` gives one sentence for each node kind and
   for `reviewer` (`KindReviewer`), `AboutField(key)` one for each key that `graph.schema.json` allows on a node or
@@ -466,8 +511,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   string for the screen itself), `seen`, `change` and `verify`, none of the three blank. `UIReview.Check` refuses a
   hold with no finding and a pass with one, which the schema does not say, and holds the schema's rules too, for a
   review that Odin builds. The review's role in the factory's graphs is `design-reviewer`: role names are open
-  (`factory.yaml` `roles`), and its model must read images (`roles.<role>.images`); whether the role is set is Odin's
-  to check.
+  (`factory.yaml` `roles`), and its model must read images at its endpoint (`EndpointModel.Images`); whether the role is
+  set is Odin's to check.
 - The rendered check (change ui-design-quality, UI-Q07). Odin draws each prototype with the web realm's pinned browser
   and refuses on measured rules. Gungnir holds the two keys and the numbers, and draws nothing. `pack.yaml` `leaf.renders`
   names the check that draws prototype pages: a key of the pack's `checks` that is not in `leaf.checks`, in a realm with
@@ -551,15 +596,19 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   reaches its provider. Its `String` and `GoString` hide both, so a task printed with `%v`, `%+v` or `%#v` holds neither.
 - `Task.Images` lists PNG files in the session's working folder (relative paths, no `..`; `Task.CheckImages` refuses the rest).
   An adapter that reads images implements `ImageReader`; one that does not implement it reads none. A task with images
-  goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `factory.yaml`
-  `roles.<role>.images` (a boolean, false by default) says that the role's model reads images; `claude-code` reads them
-  whatever it says.
+  goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `images` of a
+  model at its endpoint (`EndpointModel.Images`, false by default) says that it reads images; `claude-code` reads them
+  whatever a config says.
+- `roles` of `factory.yaml` may be absent or empty, since a graph can choose everything (change model-endpoints). An entry
+  holds an `agent` and a `model` together, or neither and only limits (`inactivity`); one without the other is refused,
+  and so are `reasoning` and `options` without the two. `Role.Agent` is then empty, and a reader must not look it up as
+  an adapter. Whether each step of a graph has an agent and a model is Odin's to check.
 - `roles.<role>.inactivity` (a Go duration from `30s` to `1h`, such as `10m`) sets how long an adapter waits for a
   session's output before it stops the session (`Config.Inactivity`); unset means five minutes for `opencode` and no limit
   for `claude-code`. `scripted` roles ignore it, and the factory check refuses a value that is not a duration in that range.
 - `roles.<role>.options` (`Role.Options`, a map) is the adapter's own block, such as `options: { script: toy.yaml }` of a
   `scripted` role. The JSON schema asks only for an object; after its other checks the loader calls `Adapters.CheckOptions`
-  for every role, and `agent.Registry` holds the block to the `Options` schema of the adapter's spec (`schema.ValidateOptions`).
+  for every role with an agent, and `agent.Registry` holds the block to the `Options` schema of the adapter's spec (`schema.ValidateOptions`).
   An unknown key, a wrong type or a missing key is an error of one line that names the role and the key, such as
   `role designer: options: unknown key "scrpt"`; an adapter whose spec has no schema takes no options. `script:` is no
   longer a field of the role.

@@ -2,6 +2,7 @@ package process
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -16,10 +17,54 @@ type frame struct {
 	chain  []string        // the refs of the graphs from the top graph to g, outermost first
 	via    string          // how g is included, for a refusal: ", included as X by graph Y, ..."; "" for the top
 	own    map[string]bool // the ids of g's own nodes (inline nodes, step and loop uses), bodies included
+	outer  *frame          // the graph that includes g; nil for the top graph
+	taken  map[string]bool // the roles of g that a step took its choice from
+}
+
+// choice is what the nearest graph that speaks of the role chose for it, from f's part outward; nil when none does.
+func (f *frame) choice(role string) *schema.Chosen {
+	for ; f != nil; f = f.outer {
+		if c, ok := f.g.graph.Roles[role]; ok {
+			f.taken[role] = true
+			return &schema.Chosen{Choice: c, Graph: f.g.ref.String()}
+		}
+	}
+	return nil
+}
+
+// choose writes the choice at a flat node of f's part and at its reviewers, once their roles are final.
+func (f *frame) choose(n *schema.Node) {
+	if !agentOrLoop(*n) {
+		return
+	}
+	n.Choice = f.choice(n.Role)
+	for i := range n.Reviewers {
+		n.Reviewers[i].Choice = f.choice(n.Reviewers[i].Role)
+	}
+}
+
+// allTaken refuses a role of f's part that no step has, once the part is expanded. A parameter may give a step another
+// role in this run, so a role that a step has with the graph's own parameters is no fault.
+func (x *expander) allTaken(f *frame) error {
+	left := func(f *frame) []string {
+		return slices.DeleteFunc(slices.Sorted(maps.Keys(f.g.graph.Roles)), func(role string) bool { return f.taken[role] })
+	}
+	roles := left(f)
+	if len(roles) == 0 {
+		return nil
+	}
+	alone := &frame{g: f.g, chain: f.chain, via: f.via, own: f.own, taken: maps.Clone(f.taken)}
+	if _, err := x.withDefaults(alone); err != nil {
+		return fmt.Errorf("with its own parameters: %w", err)
+	}
+	if roles = left(alone); len(roles) == 0 {
+		return nil
+	}
+	return fmt.Errorf("roles.%s: no step has this role with the graph's own parameters: neither one of the graph itself, nor one of a graph that it includes and that says nothing of the role", roles[0])
 }
 
 func topFrame(top *part) *frame {
-	return &frame{g: top, chain: []string{top.ref.String()}, own: ownIDs(top.graph.Nodes)}
+	return &frame{g: top, chain: []string{top.ref.String()}, own: ownIDs(top.graph.Nodes), taken: map[string]bool{}}
 }
 
 // ownIDs gives the ids of the nodes a graph part writes itself: every node but a graph's use, bodies included.
@@ -140,6 +185,7 @@ func (x *expander) include(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 	child := &frame{
 		g: inc, prefix: f.prefix, chain: append(slices.Clone(f.chain), ref.String()),
 		via: fmt.Sprintf(", included%s by %s%s", as, f.g, f.via), own: own,
+		outer: f, taken: map[string]bool{},
 	}
 	if n.ID != "" {
 		child.prefix = flatID(f.prefix, n.ID)
@@ -162,6 +208,9 @@ func (x *expander) include(f *frame, n schema.PartNode, ref schema.Ref, sc scope
 			return fail(fmt.Errorf("%s: output %s is not a node of its own scope: an output names a node of the graph outside any body", inc, o))
 		}
 		sc[flatID(n.ID, o)] = id
+	}
+	if err := x.allTaken(child); err != nil {
+		return fail(fmt.Errorf("%s: %w", inc, err))
 	}
 	x.designInput = x.designInput || gp.DesignInput
 	return nodes, nil

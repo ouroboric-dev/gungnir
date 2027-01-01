@@ -1,8 +1,10 @@
 package schema
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -154,12 +156,12 @@ func TestLoadPack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("name: toy\nversion: 0.1.0\ngraph: graph.yaml\nroles:\n  planner: { agent: scripted, model: none }\nchecks:\n  unit: [go, test, ./...]\n")
+	write("name: toy\nversion: 0.1.0\ngraph: graph.yaml\nchecks:\n  unit: [go, test, ./...]\n")
 	p, err := LoadPack(dir)
 	if err != nil {
 		t.Fatalf("LoadPack() = %v", err)
 	}
-	if p.Graph != "graph.yaml" || p.Roles["planner"].Agent != "scripted" || len(p.Checks["unit"]) != 3 {
+	if p.Graph != "graph.yaml" || len(p.Checks["unit"]) != 3 {
 		t.Errorf("got %+v", p)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "templates", "app"), 0o755); err != nil {
@@ -388,4 +390,145 @@ func TestAFanoutMayReviewEachScreen(t *testing.T) {
 			t.Errorf("%s: ParseGraph() = %v, want an error naming %q", c.name, err, c.want)
 		}
 	}
+}
+
+// chosenGraph is a graph of schema 2 with a session of every kind: an agent, a fanout's item and review, a loop with
+// its reviewers in a foreach body, and one role that roles leaves out. more goes before the nodes.
+func chosenGraph(more string) string {
+	return "name: toy\nversion: 1.0.0\nschema: 2\n" + more + `nodes:
+  - { id: outline, kind: agent, role: planner, prompt: p.md, scratch: true, input: [brief, rejection], output: ygg.ui-outline/v1 }
+  - id: ui
+    kind: fanout
+    over: outline
+    assemble: ygg.ui/v1
+    nodes:
+      - { id: screen, kind: agent, role: designer, prompt: p.md, scratch: true, input: [outline, rejection], output: ygg.ui-screen/v1 }
+      - { id: look, kind: agent, role: reviewer, prompt: p.md, scratch: true, input: [outline, screen], output: ygg.ui-review/v1 }
+  - { id: plan, kind: agent, role: planner, prompt: p.md, scratch: true, input: [brief, rejection], output: ygg.plan/v1 }
+  - { id: ready, kind: tasks, from: plan }
+  - id: tasks
+    kind: foreach
+    over: tasks
+    nodes:
+      - id: implement
+        kind: loop
+        realm: leaf
+        role: implementer
+        input: [task, open_findings, check_results, rejection]
+        output: ygg.implement/v1
+        reviewers:
+          - { id: quality, role: reviewer, prompt: p.md, input: [task, change], output: ygg.review/v1 }
+          - { id: taste, role: judge, prompt: p.md, input: [task, change], output: ygg.review/v1 }
+`
+}
+
+// choices gives the choice at each step of the nodes, by its name.
+func choices(nodes []Node) map[string]*Chosen {
+	out := map[string]*Chosen{}
+	for _, n := range nodes {
+		if n.Kind == KindAgent || n.Kind == KindLoop || n.Choice != nil {
+			out[n.ID] = n.Choice
+		}
+		for _, r := range n.Reviewers {
+			out[n.SessionKey(r)] = r.Choice
+		}
+		maps.Copy(out, choices(n.Body))
+	}
+	return out
+}
+
+func TestRolesOfAGraph(t *testing.T) {
+	const roles = "roles:\n  planner: { agent: claude-code, model: opus }\n  implementer: { agent: opencode, model: glimmer-1.5-30b }\n" +
+		"  designer: { agent: pi, model: glm-5, reasoning: \"off\" }\n  reviewer: { agent: opencode, model: glm-5, reasoning: medium }\n"
+	planner := &Chosen{Choice{Agent: "claude-code", Model: "opus"}, "toy"}
+	reviewer := &Chosen{Choice{Agent: "opencode", Model: "glm-5", Reasoning: "medium"}, "toy"}
+	want := map[string]*Chosen{
+		"outline": planner, "plan": planner, "look": reviewer, "implement-quality": reviewer, "implement-taste": nil,
+		"screen":    {Choice{Agent: "pi", Model: "glm-5", Reasoning: "off"}, "toy"},
+		"implement": {Choice{Agent: "opencode", Model: "glimmer-1.5-30b"}, "toy"},
+	}
+	for name, parse := range map[string]func(string, []byte) (*Graph, error){"ParseGraph": ParseGraph, "ParseRunGraph": ParseRunGraph} {
+		g, err := parse("graph.yaml", []byte(chosenGraph(roles)))
+		if err != nil {
+			t.Fatalf("%s() = %v", name, err)
+		}
+		if got := choices(g.Nodes); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s(): the choices are %v, want %v", name, got, want)
+		}
+		if g, err = parse("graph.yaml", []byte(chosenGraph(""))); err != nil {
+			t.Fatalf("%s() = %v", name, err)
+		}
+		for step, c := range choices(g.Nodes) {
+			if c != nil {
+				t.Errorf("%s(): a graph without roles has a choice at %s: %v", name, step, c)
+			}
+		}
+		for line, want := range map[string][]string{
+			"roles: { reviwer: { agent: pi, model: m } }\n":                     {"graph.yaml", "roles.reviwer", "no step"},
+			"roles: { planner: { agent: pi, model: openrouter/z-ai/glm-5 } }\n": {"graph.yaml", "roles.planner.model", `"openrouter/z-ai/glm-5"`, "no place"},
+			"roles: { planner: { agent: pi, model: local/q } }\n":               {"roles.planner.model", "no place"},
+			"roles: { planner: { agent: pi, model: GLM } }\n":                   {"roles.planner.model", "common name"},
+			"roles: { planner: { agent: pi } }\n":                               {"/roles/planner", "model"},
+			"roles: { planner: { model: m } }\n":                                {"/roles/planner", "agent"},
+			"roles: { planner: { reasoning: high } }\n":                         {"/roles/planner", "agent"},
+			"roles: { planner: { agent: pi, model: m, reasoning: max } }\n":     {"/roles/planner/reasoning"},
+			"roles: { planner: { agent: pi, model: m, endpoint: home } }\n":     {"/roles/planner", "endpoint"},
+			"roles: { planner: { agent: pi, model: m, graph: a/b } }\n":         {"/roles/planner", "graph"},
+			"roles: { planner: { agent: Not_A_Name, model: m } }\n":             {"/roles/planner/agent"},
+			"roles: {}\n": {"/roles"},
+		} {
+			_, err := parse("graph.yaml", []byte(chosenGraph(line)))
+			refusal(t, name+": "+line, err, want...)
+		}
+	}
+}
+
+// The resolver writes the choice at a step, in the graph that a run keeps. A person says it with roles.
+func TestAPersonWritesNoChoiceAtANode(t *testing.T) {
+	const choice = ", choice: { agent: pi, model: m, reasoning: low, graph: a/b }"
+	at := func(step string) string {
+		return strings.Replace(chosenGraph(""), "id: "+step+",", "id: "+step+choice+",", 1)
+	}
+	inLoop := strings.Replace(chosenGraph(""), "        role: implementer\n", "        role: implementer\n"+strings.Replace(choice, ", ", "        ", 1)+"\n", 1)
+	merged := strings.Replace(chosenGraph(""), "id: plan,", "<<: { choice: { agent: pi, model: m, graph: a/b } }, id: plan,", 1)
+	for step, text := range map[string]string{
+		"plan": at("plan"), "look": at("look"), "implement-quality": at("quality"), "implement": inLoop, "plan, by a merge key": merged,
+	} {
+		_, err := ParseGraph("graph.yaml", []byte(text))
+		name, _, _ := strings.Cut(strings.TrimPrefix(step, "implement-"), ",")
+		refusal(t, step+": ParseGraph()", err, "graph.yaml", name, "choice", "roles")
+		_, err = ParseGraphPart("graph.yaml", []byte(strings.Replace(text, "schema: 2\n", "schema: 3\nserves: [helheim-go]\n", 1)))
+		refusal(t, step+": ParseGraphPart()", err, "graph.yaml", name, "choice", "roles")
+		g, err := ParseRunGraph("graph.yaml", []byte(text))
+		if err != nil {
+			t.Errorf("%s: ParseRunGraph() = %v", step, err)
+			continue
+		}
+		name, _, _ = strings.Cut(step, ",")
+		for id, c := range choices(g.Nodes) {
+			if (c != nil) != (id == name) || c != nil && (c.Agent != "pi" || c.Model != "m" || c.Graph != "a/b") {
+				t.Errorf("%s: ParseRunGraph() has the choice %+v at %s", step, c, id)
+			}
+		}
+	}
+	// Two answers for one step: no graph that a run keeps has both.
+	_, err := ParseRunGraph("graph.yaml", []byte(strings.Replace(at("plan"), "nodes:\n", "roles: { planner: { agent: pi, model: m } }\nnodes:\n", 1)))
+	refusal(t, "roles and a choice", err, "plan", "choice", "roles")
+	for name, c := range map[string]string{
+		"no graph":     "{ agent: pi, model: m }",
+		"no model":     "{ agent: pi, graph: a/b }",
+		"an extra key": "{ agent: pi, model: m, graph: a/b, endpoint: home }",
+	} {
+		_, err := ParseRunGraph("graph.yaml", []byte(strings.Replace(chosenGraph(""), "id: plan,", "id: plan, choice: "+c+",", 1)))
+		refusal(t, name, err, "/choice")
+	}
+	// The model of a choice is held to what a role's is, at a node and at a reviewer: a person may edit a kept graph.
+	for model, why := range map[string]string{"openrouter/x": "no place", "GLM": "common name", "-x": "common name"} {
+		for _, step := range []string{"plan", "quality"} {
+			_, err := ParseRunGraph("graph.yaml", []byte(strings.Replace(at(step), "model: m", "model: "+model, 1)))
+			refusal(t, step+" on "+model, err, "graph.yaml", step+": choice.model", `"`+model+`"`, why)
+		}
+	}
+	_, err = ParseRunGraph("graph.yaml", []byte(strings.Replace(chosenGraph(""), "id: ready,", "id: ready"+choice+",", 1)))
+	refusal(t, "a node with no session", err, "choice")
 }

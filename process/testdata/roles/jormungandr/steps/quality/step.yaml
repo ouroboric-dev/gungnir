@@ -1,0 +1,10 @@
+name: quality
+version: 1.1.0
+role: reviewer
+prompt: prompt.md
+input: [task, change]
+output: ygg.review/v1
+skills: [ponytail-review]
+timeout: 10m
+params:
+  turns: {kind: count, default: 12, min: 1, max: 40, sets: max_turns}

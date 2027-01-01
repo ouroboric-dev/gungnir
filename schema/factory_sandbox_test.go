@@ -52,58 +52,10 @@ func TestFactorySandboxRefusals(t *testing.T) {
 	}
 }
 
-func TestRolePrice(t *testing.T) {
-	roles := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y, price: { input: 0.14, output: 0.28, cache_read: 0.014 } }\n"
-	caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
-	f, err := ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock), ad)
-	if err != nil || f.Roles["reviewer"].Price == nil || f.Roles["reviewer"].Price.Output != 0.28 {
-		t.Fatalf("ParseFactory() = %+v, %v", f, err)
-	}
-	for name, p := range map[string]string{
-		"a negative price": "{ input: -1, output: 1 }",
-		"no output price":  "{ input: 1 }",
-		"an unknown price": "{ input: 1, output: 1, discount: 2 }",
-	} {
-		bad := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y, price: " + p + " }\n"
-		if _, err := ParseFactory("factory.yaml", []byte(bad+caps+sandboxBlock), ad); err == nil {
-			t.Errorf("%s: ParseFactory() = nil, want an error", name)
-		}
-	}
-}
-
-// YAML reads .nan, .inf and -.inf as floats. The YAML-to-JSON step refuses them before the schema runs, so the error
-// must name the field, not blame a key.
-func TestRolePriceMustBeFinite(t *testing.T) {
-	caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
-	for _, bad := range []string{".nan", ".inf", "-.inf"} {
-		for name, price := range map[string]string{
-			"price.input":       "{ input: " + bad + ", output: 1 }",
-			"price.output":      "{ input: 1, output: " + bad + " }",
-			"price.cache_read":  "{ input: 1, output: 1, cache_read: " + bad + " }",
-			"price.cache_write": "{ input: 1, output: 1, cache_write: " + bad + " }",
-		} {
-			roles := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y, price: " + price + " }\n"
-			_, err := ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock), ad)
-			if err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "key") {
-				t.Errorf("%s = %s: ParseFactory() error = %v, want a refusal naming %s", name, bad, err, name)
-			}
-		}
-	}
-}
-
-// A role's price may be 0, as the schema allows: a free model. The Go check on role prices is not the local models' one.
-func TestRolePriceMayBeZero(t *testing.T) {
-	roles := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y, price: { input: 0, output: 0, cache_read: 0 } }\n"
-	caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
-	if _, err := ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock), ad); err != nil {
-		t.Errorf("ParseFactory() error = %v, want none", err)
-	}
-}
-
 func TestRoleReasoning(t *testing.T) {
 	caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
 	load := func(setting string) (*Factory, error) {
-		roles := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y" + setting + " }\n"
+		roles := "roles:\n  reviewer: { agent: opencode, model: x" + setting + " }\n"
 		return ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock), ad)
 	}
 	for _, v := range []string{"low", "medium", "high", "off"} {
@@ -116,7 +68,7 @@ func TestRoleReasoning(t *testing.T) {
 	if err != nil || f.Roles["reviewer"].Reasoning != "" {
 		t.Errorf("unset: ParseFactory() = %+v, %v, want an empty Reasoning", f, err)
 	}
-	// Every agent type accepts the setting, as it accepts price.
+	// Every agent type accepts the setting.
 	for _, role := range []string{"{ agent: claude-code, model: m, reasoning: low }", "{ agent: scripted, model: m, options: { script: s.sh }, reasoning: off }"} {
 		if _, err := ParseFactory("factory.yaml", []byte("roles:\n  r: "+role+"\n"+caps+sandboxBlock), ad); err != nil {
 			t.Errorf("%s: ParseFactory() = %v", role, err)
@@ -139,7 +91,7 @@ func TestRoleReasoning(t *testing.T) {
 func TestRoleInactivity(t *testing.T) {
 	caps := "budget:\n  per_run: { tokens: 1, turns: 1, usd: 1 }\n  per_day: { tokens: 1, turns: 1, usd: 1 }\n"
 	load := func(setting string) (*Factory, error) {
-		roles := "roles:\n  reviewer: { agent: opencode, model: openrouter/x/y" + setting + " }\n"
+		roles := "roles:\n  reviewer: { agent: opencode, model: x" + setting + " }\n"
 		return ParseFactory("factory.yaml", []byte(roles+caps+sandboxBlock), ad)
 	}
 	for _, v := range []string{"30s", "5m", "10m", "1h"} {

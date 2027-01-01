@@ -223,21 +223,40 @@ func TestARealmNamesItsScenariosCheckAndStepPatterns(t *testing.T) {
 	}
 }
 
-// A pack's role names an adapter by its name (the registry decides which exist, not the pack schema).
-func TestAPackNamesPi(t *testing.T) {
-	pack := "name: x\nversion: 0.1.0\nroles:\n  implementer: { agent: pi, model: local/q }\n"
-	p, err := LoadPack(recipeRealm(t, pack))
-	if err != nil {
-		t.Fatalf("LoadPack() = %v", err)
-	}
-	if got := p.Roles["implementer"].Agent; got != "pi" {
-		t.Errorf("Agent = %q, want pi", got)
+// The graph says which agent and model a role has, so neither a realm's pack nor a graph pack's does.
+func TestAPackHoldsNoRoles(t *testing.T) {
+	const roles = "roles:\n  implementer: { agent: pi, model: glm-5 }\n"
+	for name, pack := range map[string]string{
+		"a realm":         recipe,
+		"a graph pack":    "name: x\nversion: 0.1.0\ngraph: graph.yaml\n",
+		"a pack of roles": "name: x\nversion: 0.1.0\n",
+	} {
+		if _, err := LoadPack(recipeRealm(t, pack)); err != nil {
+			t.Errorf("%s: LoadPack() = %v", name, err)
+		}
+		if _, err := LoadPack(recipeRealm(t, pack+roles)); err == nil || !strings.Contains(err.Error(), "'roles' not allowed") {
+			t.Errorf("%s: LoadPack() = %v, want a refusal that names roles", name, err)
+		}
 	}
 }
 
-func TestAPackRoleNameIsAPattern(t *testing.T) {
-	pack := "name: x\nversion: 0.1.0\nroles:\n  implementer: { agent: Not_A_Name, model: local/q }\n"
-	if _, err := LoadPack(recipeRealm(t, pack)); err == nil || !strings.Contains(err.Error(), "agent") {
-		t.Errorf("LoadPack() = %v, want an error naming agent", err)
+// Where models are served, and what the operator puts in place of a graph's choice, is the operator's alone: neither a
+// pack nor a graph may say it.
+func TestAPackDoesNotSayWhereAModelIsServed(t *testing.T) {
+	for key, value := range map[string]string{
+		"endpoints": "{home: {url: \"http://127.0.0.1:8088/v1\"}}",
+		"serve":     "{default: [home]}",
+		"replace":   "{a/b: {r: {agent: opencode, model: m}}}",
+	} {
+		line := key + ": " + value + "\n"
+		if _, err := LoadPack(recipeRealm(t, "name: x\nversion: 0.1.0\n"+line)); err == nil || !strings.Contains(err.Error(), "'"+key+"' not allowed") {
+			t.Errorf("a pack with %s: LoadPack() = %v, want a refusal that names it", key, err)
+		}
+		if _, err := ParseGraph("graph.yaml", []byte(treeGraph+"\n"+line)); err == nil || !strings.Contains(err.Error(), "'"+key+"' not allowed") {
+			t.Errorf("a graph with %s: ParseGraph() = %v, want a refusal that names it", key, err)
+		}
+		if _, err := ParseGraphPart("graph.yaml", []byte(everyKind+line)); err == nil || !strings.Contains(err.Error(), "'"+key+"' not allowed") {
+			t.Errorf("a graph part with %s: ParseGraphPart() = %v, want a refusal that names it", key, err)
+		}
 	}
 }

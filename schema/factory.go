@@ -29,7 +29,7 @@ type Factory struct {
 	Skills  Skills                  `yaml:"skills"`
 	Realms  *Realms                 `yaml:"realms"` // where the realm leaves are, so a leaf's pinned realm can be found
 	Graphs  *Graphs                 `yaml:"graphs"` // where the graph packs are, so --graph can name one
-	Models  *Models                 `yaml:"models"` // the model list of the local models; required when a role names local/<name>
+	Models  *Models                 `yaml:"models"` // gone from the format, so it is never set
 	Grader  *Grader                 `yaml:"grader"` // where the benchmark tasks and the hidden suites are, and the limits of a grading run (spec §11)
 	// Libraries names the process libraries (git folders) by library name; the name MUST equal the library.yaml's.
 	Libraries map[string]LibraryDir `yaml:"libraries"`
@@ -43,16 +43,27 @@ type Factory struct {
 	RunName *RunName `yaml:"run_name,omitempty"`
 	// Trackers ties each project to its tracker program; optional.
 	Trackers []FactoryTracker `yaml:"trackers"`
-	// Credentials names the source of a credential, by CredentialClaude or CredentialOpenRouter; optional.
+	// Endpoints says where models are served, by the endpoint's name; optional. ParseFactory fills in what each entry
+	// leaves out, and what ygg knows of claude and openrouter.
+	Endpoints map[string]Endpoint `yaml:"endpoints"`
+	// Credentials is gone from the format, so it is never set: a credential stands at its endpoint.
 	Credentials map[string]CredentialSource `yaml:"credentials"`
 	// Wait is how long a process stays at an approval point for its answer: nil means the factory's own time, and 0
 	// means that no process stays (change a-run-that-waits).
 	Wait *Duration `yaml:"wait,omitempty"`
+	// Serve is the operator's standing choice of who serves the steps; nil when there is none. A run file takes its
+	// place whole.
+	Serve *Serve `yaml:"serve"`
+	// Replace gives a role of a graph another agent, model and effort than the graph chose: by the graph that is run,
+	// <library>/<graph> or a graph pack's name, then by the role.
+	Replace map[string]map[string]Choice `yaml:"replace"`
 }
 
-// CredentialSource says where a credential comes from: a program and its arguments, run with no shell.
+// CredentialSource says where a credential comes from: a program and its arguments, run with no shell, or, at an
+// endpoint alone, a variable of the environment.
 type CredentialSource struct {
 	Command []string `yaml:"command"`
+	Env     string   `yaml:"env"` // the variable's name, never the credential
 }
 
 // The names of the credentials that Factory.Credentials may hold.
@@ -63,6 +74,11 @@ const (
 
 // NamesCredentialCommand says whether the config names a command for any credential or tracker token.
 func (f *Factory) NamesCredentialCommand() bool {
+	for _, e := range f.Endpoints {
+		if e.Credential != nil && len(e.Credential.Command) > 0 {
+			return true
+		}
+	}
 	return len(f.Credentials) > 0 || slices.ContainsFunc(f.Trackers, func(t FactoryTracker) bool { return t.Token != nil })
 }
 
@@ -109,9 +125,33 @@ func checkSettings(file string, doc any) error {
 	return nil
 }
 
-// nameCredentialKeys adds to a schema refusal the dotted key of each fault under credentials, such as
-// credentials.claude.command, since the schema's own message names a JSON pointer.
-func nameCredentialKeys(err error) error {
+// checkTrackerSecrets refuses a tracker entry whose fault may be a pasted credential, before the schema does, which would
+// print it: a token_env that is no variable's name, and a key that is none of ours in the entry or in its token.
+func checkTrackerSecrets(doc any) error {
+	root, _ := doc.(map[string]any)
+	entries, _ := root["trackers"].([]any)
+	for i, e := range entries {
+		entry, _ := e.(map[string]any)
+		if v, ok := entry["token_env"].(string); ok && !envName.MatchString(v) {
+			return fmt.Errorf("trackers[%d].token_env: %s", i, noEnvName)
+		}
+		for key := range entry {
+			if !plainKey.MatchString(key) {
+				return fmt.Errorf("trackers[%d]: holds a key that a tracker does not have (it has project, kind, command, scope, url, token_env, token and settings); it is not shown, since it may be the credential", i)
+			}
+		}
+		for key := range child(entry, "token") {
+			if !plainKey.MatchString(key) {
+				return fmt.Errorf("trackers[%d].token: holds a key that is not command; it is not shown, since it may be the credential", i)
+			}
+		}
+	}
+	return nil
+}
+
+// nameEndpointKeys adds to a schema refusal the dotted key of each fault under endpoints, such as
+// endpoints.claude.credential, since the schema's own message names a JSON pointer.
+func nameEndpointKeys(err error) error {
 	var invalid *jsonschema.ValidationError
 	if !errors.As(err, &invalid) {
 		return err
@@ -123,17 +163,22 @@ func nameCredentialKeys(err error) error {
 			walk(c)
 		}
 		at := v.InstanceLocation
-		if len(v.Causes) > 0 || len(at) == 0 || at[0] != "credentials" {
+		if len(v.Causes) > 0 || len(at) == 0 || at[0] != "endpoints" {
 			return
 		}
 		key := strings.Join(at, ".")
-		if extra, ok := v.ErrorKind.(*kind.AdditionalProperties); ok {
-			for _, p := range extra.Properties {
-				keys = append(keys, key+"."+p)
-			}
-			return
+		var inside []string
+		switch k := v.ErrorKind.(type) {
+		case *kind.AdditionalProperties:
+			inside = k.Properties
+		case *kind.Required:
+			inside = k.Missing
+		default:
+			keys = append(keys, key)
 		}
-		keys = append(keys, key)
+		for _, p := range inside {
+			keys = append(keys, key+"."+p)
+		}
 	}
 	walk(invalid)
 	if len(keys) == 0 {
@@ -233,14 +278,15 @@ type Skills struct {
 	PrivateDir string `yaml:"private_dir"` // an operator's private skills, which run.json records
 }
 
-// Role maps a role to an agent adapter and a model (spec §5).
+// Role maps a role to an agent adapter and a model (spec §5). Agent and Model are both empty when the entry holds only
+// limits: a graph then has to choose, and no adapter is looked up for "".
 type Role struct {
 	Agent      string `yaml:"agent"`
 	Model      string `yaml:"model"`
-	Price      *Price `yaml:"price"`      // optional: dollars per million tokens, for a tool that reports no cost of its own (spec §5)
-	Reasoning  string `yaml:"reasoning"`  // optional: low, medium, high or off; "" means unset, and the adapter applies high (spec §5)
+	Price      *Price `yaml:"price"`      // gone from the format, so it is never set: EndpointModel.Price
+	Reasoning  string `yaml:"reasoning"`  // optional: low, medium, high or off; "" means unset; EndpointModel.Effort says what is sent
 	Inactivity string `yaml:"inactivity"` // optional: a Go duration from 30s to 1h; how long the adapter waits for output before it stops a session; "" means unset: opencode and pi apply 5m, claude-code no limit, and scripted ignores it
-	Images     bool   `yaml:"images"`     // optional: the role's model reads images; false when unset. opencode needs it to attach pictures
+	Images     bool   `yaml:"images"`     // gone from the format, so it is never set: EndpointModel.Images
 	// Options is the adapter's own block, such as the script of a scripted role. The loader reads none of it: the
 	// adapter's spec holds it to a schema (Adapters.CheckOptions).
 	Options map[string]any `yaml:"options"`
@@ -281,7 +327,7 @@ type Budget struct {
 	Journal string `yaml:"journal"` // an absolute folder for the spend journal the per-day cap sums; "" means the operator's state folder
 }
 
-// Cap limits tokens and turns, and dollars when a role bills a paid API.
+// Cap limits tokens and turns, and dollars when an endpoint that a run may use is paid.
 type Cap struct {
 	Tokens int64   `yaml:"tokens"`
 	Turns  int64   `yaml:"turns"`
@@ -289,8 +335,8 @@ type Cap struct {
 }
 
 // Reached returns the first limit of c that u has reached, or nil. A limit is reached when use equals
-// it, so a cap of zero stops everything. Dollars count only when usd is true, which is when a role
-// bills a paid API (see PaidModel), and then only what was billed (Usage.BilledUSD): a subscription's dollar
+// it, so a cap of zero stops everything. Dollars count only when usd is true, which is when an endpoint
+// is paid (see PaysPerToken), and then only what was billed (Usage.BilledUSD): a subscription's dollar
 // figure is what its sessions would cost on the API, and nobody charges it.
 func (c Cap) Reached(scope gungnir.CapScope, u gungnir.Usage, usd bool) *gungnir.CapError {
 	switch {
@@ -304,10 +350,11 @@ func (c Cap) Reached(scope gungnir.CapScope, u gungnir.Usage, usd bool) *gungnir
 	return nil
 }
 
-// PaysPerToken reports whether any role of f bills a paid API, so the caps count dollars.
-func (f *Factory) PaysPerToken(ad Adapters) bool {
-	for _, r := range f.Roles {
-		if _, local := LocalModel(r.Model); !local && ad.Paid(r) {
+// PaysPerToken reports whether an endpoint that a run may use is paid, so the caps count dollars. One that serves no
+// model is used by no run.
+func (f *Factory) PaysPerToken() bool {
+	for _, e := range f.Endpoints {
+		if e.Paid && len(e.Models) > 0 {
 			return true
 		}
 	}
@@ -350,55 +397,11 @@ func (f *Factory) LocalModels() []string {
 	return names
 }
 
-// checkLocal refuses a role that names a local model wrongly: on an adapter that cannot run one, with a
-// bad name, with reasoning (the model list sets the effort), or without an absolute models.file.
-func (f *Factory) checkLocal(ad Adapters) error {
-	needFile := ""
-	for _, name := range sortedKeys(f.Roles) {
-		r := f.Roles[name]
-		if !strings.HasPrefix(r.Model, localPrefix) {
-			continue
-		}
-		switch {
-		case !ad.RunsLocal(r.Agent):
-			return fmt.Errorf("role %s: model %s is local, and only %s roles run local models, not %s", name, r.Model, localAdapters(ad), r.Agent)
-		case !localName.MatchString(strings.TrimPrefix(r.Model, localPrefix)):
-			return fmt.Errorf("role %s: model %q is not local/<name> with a name of 1 to 64 characters from a-z, 0-9, '.', '_' and '-', starting with a letter or digit", name, r.Model)
-		case r.Reasoning != "":
-			return fmt.Errorf("role %s: a local model takes no reasoning; set the effort in the model list", name)
-		}
-		if needFile == "" {
-			needFile = name
-		}
-	}
-	if needFile != "" && f.Models == nil {
-		return fmt.Errorf("role %s names a local model, so models.file must be a clean, absolute path to the model list", needFile)
-	}
-	if m := f.Models; m != nil && (!filepath.IsAbs(m.File) || filepath.Clean(m.File) != m.File || m.File == "/") {
-		if needFile != "" {
-			return fmt.Errorf("role %s names a local model, so models.file must be a clean, absolute path to the model list, not %q", needFile, m.File)
-		}
-		return fmt.Errorf("models.file %q must be a clean, absolute path to the model list", m.File)
-	}
-	return nil
-}
-
-// localAdapters names the adapters that run local models, joined with " or ".
-func localAdapters(ad Adapters) string {
-	var names []string
-	for _, n := range ad.Names() {
-		if ad.RunsLocal(n) {
-			names = append(names, n)
-		}
-	}
-	return strings.Join(names, " or ")
-}
-
 // CapsError lists the cap fields that factory.yaml lacks.
 type CapsError struct {
 	File    string
 	Missing []string
-	Paid    bool // a role bills a paid API, so the caps need usd too
+	Paid    bool // an endpoint that a run may use is paid, so the caps need usd too
 }
 
 func (e *CapsError) Error() string {
@@ -426,34 +429,62 @@ func LoadFactory(path string, ad Adapters) (*Factory, error) {
 	return ParseFactory(path, data, ad)
 }
 
-// ParseFactory parses factory.yaml. Incomplete caps give a *CapsError before any other check, so
-// the operator learns what to set. The gate overrides are checked against the file's own mode.
+// ParseFactory parses factory.yaml. A key that endpoints took the place of is refused with the new lines, before all
+// else. Incomplete caps give a *CapsError before nearly every other check, so the operator learns what to set; the
+// endpoints' names come first, since that error holds one. The gate overrides are checked against the file's own mode.
 func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 	doc, err := decodeYAML(file, data)
 	if err != nil {
 		return nil, err
 	}
+	if err := checkOldForms(doc); err != nil {
+		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
+	}
+	return parseFactory(file, doc, data, ad, unmarshalKnown)
+}
+
+// parseFactory is ParseFactory once the old forms are gone from doc, the document in data. unmarshal reads data into the
+// Factory: with unmarshalKnown, a key that doc lost would be refused.
+func parseFactory(file string, doc any, data []byte, ad Adapters, unmarshal func([]byte, any) error) (*Factory, error) {
 	if err := checkOldScript(file, doc); err != nil {
 		return nil, err
 	}
-	if err := checkCaps(file, doc, ad); err != nil {
+	if err := checkEndpointKeys(doc); err != nil {
+		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
+	}
+	if err := checkCaps(file, doc); err != nil {
 		return nil, err
 	}
 	if err := checkSettings(file, doc); err != nil {
 		return nil, err
 	}
+	if err := checkTrackerSecrets(doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if err := checkReplaceKeys(doc); err != nil {
+		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
+	}
+	if err := checkRoleEntries(doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
 	if err := validate(file, "factory.schema.json", doc); err != nil {
-		return nil, nameCredentialKeys(err)
+		return nil, nameEndpointKeys(err)
 	}
 	if err := checkAgents(file, doc, ad); err != nil {
 		return nil, err
 	}
 	var f Factory
-	if err := decodeStrict(file, data, &f); err != nil {
-		return nil, err
+	if err := unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := f.checkTrackers(); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if err := f.completeEndpoints(doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if err := f.checkPlaces(ad); err != nil {
+		return nil, hidePasswords(fmt.Errorf("%s: %w", file, err))
 	}
 	if f.Mode == "" {
 		f.Mode = gungnir.ModeKeyPoints
@@ -462,9 +493,6 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 		f.Privacy = "standard"
 	}
 	if err := f.CheckGates(f.Mode); err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
-	}
-	if err := f.checkLocal(ad); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := f.checkInactivity(); err != nil {
@@ -478,18 +506,13 @@ func ParseFactory(file string, data []byte, ad Adapters) (*Factory, error) {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
 	}
-	// YAML and the schema refuse a non-finite or negative price first; this holds the line for a change there. 0 is allowed, as in the schema.
-	for _, name := range sortedKeys(f.Roles) {
-		if p := f.Roles[name].Price; p != nil {
-			if err := p.check(false); err != nil {
-				return nil, fmt.Errorf("%s: role %s: %w", file, name, err)
-			}
-		}
-	}
 	if err := f.checkSandbox(ad); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	for _, name := range sortedKeys(f.Roles) {
+		if f.Roles[name].Agent == "" {
+			continue // it has no options either
+		}
 		if err := ad.CheckOptions(f.Roles[name]); err != nil {
 			return nil, fmt.Errorf("%s: role %s: %w", file, name, err)
 		}
@@ -505,7 +528,7 @@ func checkAgents(file string, doc any, ad Adapters) error {
 	var lines []string
 	for _, name := range sortedKeys(roles) {
 		role, _ := roles[name].(map[string]any)
-		if agent, _ := role["agent"].(string); !ad.Known(agent) {
+		if agent, _ := role["agent"].(string); agent != "" && !ad.Known(agent) {
 			ptr := strings.NewReplacer("~", "~0", "/", "~1").Replace(name)
 			lines = append(lines, fmt.Sprintf("\n- at '/roles/%s/agent': value must be one of '%s'", ptr, strings.Join(ad.Names(), "', '")))
 		}
@@ -533,21 +556,25 @@ func checkOldScript(file string, doc any) error {
 	return nil
 }
 
-func checkCaps(file string, doc any, ad Adapters) error {
-	root, _ := doc.(map[string]any)
-	roles, _ := root["roles"].(map[string]any)
-	paid := ""
-	for _, name := range sortedKeys(roles) {
-		role, _ := roles[name].(map[string]any)
-		// An unknown agent is refused by checkAgents, by name; it never asks for a spend limit.
-		agent, _ := role["agent"].(string)
-		model, _ := role["model"].(string)
-		// A model that starts with local/ is the Go checks' to refuse when its name is bad; it asks for no spend limit.
-		if ad.Known(agent) && !strings.HasPrefix(model, localPrefix) && PaidModel(ad, agent, model) {
-			paid = fmt.Sprintf("role %s runs on %s, which bills a paid API", name, agent)
-			break
+// paidEndpoint names the first endpoint of the document that is paid and serves a model, or "". It is PaysPerToken for a
+// document that no check has seen yet.
+func paidEndpoint(doc any) string {
+	endpoints := child(doc, "endpoints")
+	for _, name := range sortedKeys(endpoints) {
+		paid := child(endpoints, name)["paid"] != false // an own endpoint is paid unless it says that it is not
+		if known, ok := knownEndpoints[name]; ok {
+			paid = known.Paid
+		}
+		if paid && len(child(child(endpoints, name), "models")) > 0 {
+			return name
 		}
 	}
+	return ""
+}
+
+func checkCaps(file string, doc any) error {
+	root, _ := doc.(map[string]any)
+	paid := paidEndpoint(doc)
 	budget, _ := root["budget"].(map[string]any)
 	var missing []string
 	for _, c := range []string{"per_run", "per_day"} {
@@ -562,7 +589,7 @@ func checkCaps(file string, doc any, ad Adapters) error {
 			}
 		}
 		if paid != "" && cp["usd"] == nil {
-			missing = append(missing, "budget."+c+".usd ("+paid+")")
+			missing = append(missing, "budget."+c+".usd (endpoint "+paid+" is paid)")
 		}
 	}
 	if len(missing) > 0 {
@@ -613,7 +640,7 @@ func (f *Factory) checkSandbox(ad Adapters) error {
 	}
 	if f.Sandbox == nil {
 		for _, r := range sortedKeys(f.Roles) {
-			if agent := f.Roles[r].Agent; ad.SandboxOnly(agent) {
+			if agent := f.Roles[r].Agent; agent != "" && ad.SandboxOnly(agent) {
 				return fmt.Errorf("role %s runs on %s, which runs only in a sandbox; add a sandbox section (spec §6)", r, agent)
 			}
 		}
@@ -676,7 +703,7 @@ func sortedKeys[K ~string, V any](m map[K]V) []K {
 	return keys
 }
 
-// The bounds of roles.<role>.inactivity.
+// The bounds of the inactivity of a role and of an endpoint.
 const (
 	minInactivity = 30 * time.Second
 	maxInactivity = time.Hour
@@ -685,14 +712,22 @@ const (
 // checkInactivity refuses a role whose inactivity is not a duration from 30s to 1h. Unset is fine.
 func (f *Factory) checkInactivity() error {
 	for _, name := range sortedKeys(f.Roles) {
-		v := f.Roles[name].Inactivity
-		if v == "" {
-			continue
+		if err := checkInactivity("roles."+name+".", f.Roles[name].Inactivity); err != nil {
+			return err
 		}
-		d, err := time.ParseDuration(v)
-		if err != nil || d < minInactivity || d > maxInactivity {
-			return fmt.Errorf("roles.%s.inactivity must be a duration between 30s and 1h, got %q", name, v)
-		}
+	}
+	return nil
+}
+
+// checkInactivity refuses an inactivity that is set and not a duration from 30s to 1h. prefix is what stands before the
+// key in the message.
+func checkInactivity(prefix, v string) error {
+	if v == "" {
+		return nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < minInactivity || d > maxInactivity {
+		return fmt.Errorf("%sinactivity must be a duration between 30s and 1h, got %q", prefix, v)
 	}
 	return nil
 }

@@ -411,9 +411,7 @@ func (x *expander) keepsGates(f *frame, v valued) error {
 }
 
 // approvalPoints resolves the graph ref as frame f's part would include it and counts its gates by approval point.
-// It expands the graph with Resolve's own expansion, into an expander of its own that shares the reader, so the
-// flat graph, its files and its record are untouched. Each input binds to a node of its own name. A ref already in
-// f's chain is an include cycle.
+// A ref already in f's chain is an include cycle.
 func (x *expander) approvalPoints(f *frame, ref string) (map[gungnir.Gate]int, error) {
 	r, err := schema.ParseRef(ref)
 	if err != nil {
@@ -426,21 +424,8 @@ func (x *expander) approvalPoints(f *frame, ref string) (map[gungnir.Gate]int, e
 	if err != nil {
 		return nil, err
 	}
-	sub := &expander{reader: x.reader, files: map[string][]byte{}, nodes: map[string]source{}, keys: map[string]source{}, paramBy: map[string]string{}}
-	child := &frame{g: p, chain: append(slices.Clone(f.chain), r.String()), via: ", counted for its approval points", own: ownIDs(p.graph.Nodes)}
-	vals, err := sub.values(p, nil, "")
-	if err != nil {
-		return nil, err
-	}
-	rs, err := sub.graphParams(child, vals)
-	if err != nil {
-		return nil, err
-	}
-	inner := scope{}
-	for _, in := range p.graph.Inputs {
-		inner[in] = in
-	}
-	nodes, err := sub.expand(child, p.graph.Nodes, inner, "", rs)
+	child := &frame{g: p, chain: append(slices.Clone(f.chain), r.String()), via: ", counted for its approval points", own: ownIDs(p.graph.Nodes), taken: map[string]bool{}}
+	nodes, err := x.withDefaults(child)
 	if err != nil {
 		return nil, err
 	}
@@ -456,4 +441,24 @@ func (x *expander) approvalPoints(f *frame, ref string) (map[gungnir.Gate]int, e
 	}
 	count(nodes)
 	return out, nil
+}
+
+// withDefaults expands the part of f with its own parameters at their defaults. It uses Resolve's own expansion, into
+// an expander of its own that shares the reader, so the flat graph, its files and its record are untouched. Each input
+// binds to a node of its own name.
+func (x *expander) withDefaults(f *frame) ([]schema.Node, error) {
+	sub := &expander{reader: x.reader, files: map[string][]byte{}, nodes: map[string]source{}, keys: map[string]source{}, paramBy: map[string]string{}}
+	vals, err := sub.values(f.g, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	rs, err := sub.graphParams(f, vals)
+	if err != nil {
+		return nil, err
+	}
+	inner := scope{}
+	for _, in := range f.g.graph.Inputs {
+		inner[in] = in
+	}
+	return sub.expand(f, f.g.graph.Nodes, inner, "", rs)
 }

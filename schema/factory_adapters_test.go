@@ -1,12 +1,11 @@
 package schema
 
 import (
-	"errors"
 	"strings"
 	"testing"
 )
 
-// These four hold the loader's refusals to the text it gave when it named the adapters itself.
+// These hold the loader's refusals to the text it gave when it named the adapters itself.
 
 func TestLoadFactoryRefusesAnUnknownAgent(t *testing.T) {
 	want := "factory.yaml: jsonschema validation failed with 'https://github.com/ouroboric-dev/gungnir/schema/factory.schema.json#'\n" +
@@ -27,29 +26,10 @@ func TestLoadFactoryRefusesAnUnknownAgent(t *testing.T) {
 	}
 }
 
-func TestLoadFactoryRefusesAnEmptyAgentAsUnknown(t *testing.T) {
-	want := "factory.yaml: jsonschema validation failed with 'https://github.com/ouroboric-dev/gungnir/schema/factory.schema.json#'\n" +
-		"- at '/roles/planner/agent': value must be one of 'claude-code', 'opencode', 'scripted'"
+// An empty agent is none, not an unknown one: the entry holds a model alone.
+func TestLoadFactoryRefusesAnEmptyAgent(t *testing.T) {
 	_, err := ParseFactory("factory.yaml", []byte("roles:\n  planner: { agent: \"\", model: x }\n"+fullCaps), ad)
-	if err == nil || err.Error() != want {
-		t.Errorf("error = %q, want %q", err, want)
-	}
-}
-
-func TestLoadFactoryRefusesAPaidAgentWithoutAUsdCap(t *testing.T) {
-	_, err := ParseFactory("factory.yaml", []byte("roles:\n  r: { agent: opencode, model: openrouter/x }\n"+fullCaps+sandboxBlock), ad)
-	var ce *CapsError
-	if !errors.As(err, &ce) || !ce.Paid || len(ce.Missing) != 2 || ce.Missing[0] != "budget.per_run.usd (role r runs on opencode, which bills a paid API)" {
-		t.Errorf("error = %v, want a *CapsError that asks for usd", err)
-	}
-}
-
-func TestLoadFactoryRefusesALocalModelOnAnAdapterThatCannotRunIt(t *testing.T) {
-	_, err := ParseFactory("factory.yaml", []byte("roles:\n  planner: { agent: claude-code, model: local/x }\n"+fullCaps+sandboxBlock), ad)
-	want := "factory.yaml: role planner: model local/x is local, and only opencode roles run local models, not claude-code"
-	if err == nil || err.Error() != want {
-		t.Errorf("error = %v, want %q", err, want)
-	}
+	refusal(t, "an empty agent", err, "factory.yaml: roles.planner: model without agent")
 }
 
 func TestLoadFactoryRefusesAnAdapterOutsideASandbox(t *testing.T) {

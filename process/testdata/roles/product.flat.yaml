@@ -1,0 +1,204 @@
+name: product
+version: 1.2.0
+schema: 2
+nodes:
+  - id: design
+    kind: agent
+    role: planner
+    prompt: parts/voluspa/graphs/product/prompts/design.md
+    input:
+      - brief
+      - decisions
+      - rejection
+      - date
+    output: ygg.design/v1
+    scratch: true
+  - id: design-gate
+    kind: gate
+    gate: design
+  - id: spec
+    kind: agent
+    role: planner
+    prompt: parts/voluspa/graphs/product/prompts/spec.md
+    input:
+      - design
+      - decisions
+      - brief
+      - rejection
+      - date
+    output: ygg.spec/v1
+    scratch: true
+  - id: draft
+    kind: agent
+    role: designer
+    prompt: parts/voluspa/graphs/product/prompts/design.md
+    input:
+      - brief
+      - rejection
+      - date
+    output: ygg.design/v1
+    scratch: true
+  - id: ui-outline
+    kind: agent
+    role: planner
+    prompt: parts/jormungandr/steps/ui-outline/prompt.md
+    max_turns: 25
+    input:
+      - spec
+      - design_input
+      - rejection
+      - date
+    output: ygg.ui-outline/v1
+    scratch: true
+    when: ui-realm
+  - id: ui-recipes
+    kind: agent
+    role: planner
+    prompt: parts/voluspa/graphs/ui-design/prompts/ui-recipes.md
+    input:
+      - spec
+      - ui-outline
+      - rejection
+    output: ygg.ui-recipes/v1
+    scratch: true
+  - id: ui-design
+    kind: fanout
+    over: ui-outline
+    nodes:
+      - id: ui-screen
+        kind: agent
+        role: designer
+        prompt: parts/jormungandr/steps/ui-screen/prompt.md
+        input:
+          - ui-outline
+          - ui-recipes
+          - rejection
+        output: ygg.ui-screen/v1
+        scratch: true
+    assemble: ygg.ui/v1
+    parallel: 1
+  - id: ui-gate
+    kind: gate
+    gate: ui
+    reruns: ui-outline
+  - id: ui-docs
+    kind: publish
+    from: ui-design
+    to: docs
+  - id: again--first--look
+    kind: agent
+    role: reviewer
+    prompt: parts/jormungandr/steps/second-look/prompt.md
+    input:
+      - spec
+      - rejection
+    output: ygg.reuse-review/v1
+    scratch: true
+  - id: again--note
+    kind: agent
+    role: planner
+    prompt: parts/voluspa/graphs/looks/prompts/plan.md
+    input:
+      - spec
+      - again--first--look
+      - rejection
+    output: ygg.plan/v1
+    input_names:
+      again--first--look: first--look
+    scratch: true
+  - id: other--look
+    kind: agent
+    role: second-reviewer
+    prompt: parts/jormungandr/steps/second-look/prompt.md
+    input:
+      - spec
+      - rejection
+    output: ygg.reuse-review/v1
+    scratch: true
+  - id: plan
+    kind: agent
+    role: planner
+    prompt: parts/jormungandr/steps/plan/prompt.md
+    max_turns: 25
+    skills:
+      - ponytail-review
+    input:
+      - spec
+      - design
+      - decisions
+      - rejection
+      - date
+    output: ygg.plan/v1
+    timeout: 30m
+    scratch: true
+  - id: ready
+    kind: tasks
+    from: plan
+    leaves: docs/leaves.yaml
+  - id: plan-gate
+    kind: gate
+    gate: plan
+    reruns: plan
+  - id: tasks
+    kind: foreach
+    over: tasks
+    nodes:
+      - id: implement
+        kind: loop
+        role: implementer
+        max_turns: 60
+        input:
+          - task
+          - open_findings
+          - check_results
+          - rejection
+          - refusal
+        output: ygg.implement/v1
+        timeout: 30m
+        attempts: 2
+        reviewers:
+          - id: spec
+            role: reviewer
+            prompt: parts/jormungandr/steps/spec-compliance/prompt.md
+            max_turns: 20
+            timeout: 10m
+            input:
+              - task
+              - change
+              - open_findings
+            output: ygg.review/v1
+          - id: quality
+            role: reviewer
+            prompt: parts/jormungandr/steps/quality/prompt.md
+            skills:
+              - ponytail-review
+            max_turns: 12
+            timeout: 10m
+            input:
+              - task
+              - change
+            output: ygg.review/v1
+        realm: leaf
+      - id: polish
+        kind: loop
+        role: implementer
+        input:
+          - task
+          - open_findings
+          - check_results
+          - rejection
+          - refusal
+        output: ygg.implement/v1
+        reviewers:
+          - id: taste
+            role: reviewer
+            prompt: parts/voluspa/graphs/product/prompts/taste.md
+            input:
+              - task
+              - change
+            output: ygg.review/v1
+        realm: leaf
+      - id: land
+        kind: merge
+        back_to: polish
+        realm: leaf

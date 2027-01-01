@@ -72,7 +72,7 @@ func mustResolve(t *testing.T, req Request) *Resolved {
 
 func checkFlat(t *testing.T, res *Resolved) {
 	t.Helper()
-	back, err := schema.ParseGraph("graph.yaml", res.FlatYAML)
+	back, err := schema.ParseRunGraph("graph.yaml", res.FlatYAML)
 	if err != nil {
 		t.Fatalf("FlatYAML does not parse back: %v\n%s", err, res.FlatYAML)
 	}
