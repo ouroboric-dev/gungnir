@@ -13,17 +13,18 @@ import (
 // holds no pixel and no word of the page.
 // A builder gives an empty list, never nil, for every required list: a nil slice is written as null, which the schema refuses.
 type RunView struct {
-	Run        RunViewHead       `json:"run"`
-	Pack       RunViewPack       `json:"pack"`
-	Nodes      []RunViewNode     `json:"nodes"`
-	Tasks      []RunViewTask     `json:"tasks"`
-	TaskCounts RunViewCounts     `json:"task_counts"`
-	Sessions   []RunViewSession  `json:"sessions"`
-	Waiting    *RunViewWaiting   `json:"waiting,omitempty"`
-	Answers    []RunViewAnswer   `json:"answers,omitempty"` // what an approve or reject answered through the graph editor printed; absent when none was
-	Parts      []RunViewPart     `json:"parts,omitempty"`   // the parts of the plan in their order; absent when the run has none
-	Unplaced   []RunViewUnplaced `json:"unplaced"`
-	Ledger     RunViewLedger     `json:"ledger"`
+	Run        RunViewHead           `json:"run"`
+	Pack       RunViewPack           `json:"pack"`
+	Nodes      []RunViewNode         `json:"nodes"`
+	Tasks      []RunViewTask         `json:"tasks"`
+	TaskCounts RunViewCounts         `json:"task_counts"`
+	Sessions   []RunViewSession      `json:"sessions"`
+	Waiting    *RunViewWaiting       `json:"waiting,omitempty"`
+	Answers    []RunViewAnswer       `json:"answers,omitempty"` // what an approve or reject answered through the graph editor printed; absent when none was
+	Parts      []RunViewPart         `json:"parts,omitempty"`   // the parts of the plan in their order; absent when the run has none
+	Unplaced   []RunViewUnplaced     `json:"unplaced"`
+	Steps      map[string]StepChoice `json:"steps,omitempty"` // by the step's name; absent for a run that recorded roles only
+	Ledger     RunViewLedger         `json:"ledger"`
 }
 
 // RunViewTime is a time the run counted: Ms up to the run's last line, and Since when it still runs (the page adds

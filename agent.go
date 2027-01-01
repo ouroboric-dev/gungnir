@@ -45,7 +45,7 @@ type Task struct {
 	Attempt       int           // 1 the first time the node runs; one more on every re-run
 	Prompt        string        // the full prompt
 	Workdir       string        // the only directory the session may change
-	Model         string        // the role's model
+	Model         string        // the endpoint's own name for the model; the role's model for an adapter that needs no place
 	ReadOnly      bool          // read-only roles get read and search tools only
 	MaxTurns      int           // 0: the adapter's own limit
 	MaxTokens     int           // 0: no limit
@@ -55,7 +55,7 @@ type Task struct {
 	Output        string        // the contract id the session returns, such as "ygg.plan/v1"; empty for none
 	Images        []string      // PNG files in Workdir, as relative paths with no ".."; an adapter puts them in the first message, in order
 	Sandbox       Runner        // runs the session's commands in the leaf's sandbox; nil when the adapter works on the host
-	// Gateway is how the session reaches its provider through the gateway; nil for a session that uses none.
+	// Gateway is how the session reaches its endpoint through the gateway; nil only for an adapter that needs no place.
 	Gateway *SessionGateway
 }
 
@@ -105,26 +105,39 @@ type Usage struct {
 	// Compactions is how many times the harness compacted the session's context. Zero when the adapter does not
 	// report it. A compaction's step is not a turn of the work. It is a measurement, never a limit.
 	Compactions   int64   `json:"compactions,omitempty"`
-	CostUSD       float64 `json:"cost_usd"`
+	CostUSD       float64 `json:"cost_usd"` // 0 from an adapter that knows no cost of its own
 	CostEstimated bool    `json:"cost_estimated"`
-	// BilledUSD is the part of CostUSD that an adapter bills to a paid API (see schema.PaidModel). A subscription's
+	// BilledUSD is the part of CostUSD that a paid endpoint bills (schema.Endpoint.Paid). A subscription's
 	// sessions have a cost figure, what they would cost on the API, and bill nothing. The dollar caps count this.
 	BilledUSD float64 `json:"billed_usd,omitempty"`
+	// BilledEstimated marks BilledUSD as CostEstimated marks CostUSD: what a provider reported is no estimate because of
+	// a cost beside it that nobody billed. Odin keeps it out of the spend journal, which an older ygg reads strictly.
+	BilledEstimated bool `json:"billed_estimated,omitempty"`
+	// CostFromGateway says that CostUSD was made from what the gateway reported, in place of the figure of the
+	// session's program. The engine sets it, never an adapter.
+	CostFromGateway bool `json:"cost_from_gateway,omitempty"`
 }
 
-// Add returns the sum of u and v. The sum is estimated if either part is.
+// Add returns the sum of u and v. The sum is estimated if either part is, and so is its billed part. Its cost came from the gateway if that of
+// each part did; a part with neither a cost nor tokens does not count.
 func (u Usage) Add(v Usage) Usage {
 	return Usage{
-		InTok:         u.InTok + v.InTok,
-		OutTok:        u.OutTok + v.OutTok,
-		CacheTok:      u.CacheTok + v.CacheTok,
-		Turns:         u.Turns + v.Turns,
-		Compactions:   u.Compactions + v.Compactions,
-		CostUSD:       u.CostUSD + v.CostUSD,
-		CostEstimated: u.CostEstimated || v.CostEstimated,
-		BilledUSD:     u.BilledUSD + v.BilledUSD,
+		InTok:           u.InTok + v.InTok,
+		OutTok:          u.OutTok + v.OutTok,
+		CacheTok:        u.CacheTok + v.CacheTok,
+		Turns:           u.Turns + v.Turns,
+		Compactions:     u.Compactions + v.Compactions,
+		CostUSD:         u.CostUSD + v.CostUSD,
+		CostEstimated:   u.CostEstimated || v.CostEstimated,
+		BilledUSD:       u.BilledUSD + v.BilledUSD,
+		BilledEstimated: u.BilledEstimated || v.BilledEstimated,
+		CostFromGateway: (u.CostFromGateway || v.CostFromGateway) &&
+			(u.CostFromGateway || u.free()) && (v.CostFromGateway || v.free()),
 	}
 }
+
+// free reports whether u has neither a cost nor tokens, whose cost would be unknown.
+func (u Usage) free() bool { return u.CostUSD == 0 && u.InTok == 0 && u.OutTok == 0 && u.CacheTok == 0 }
 
 // FailureKind says how a session failed, which decides what happens next (spec §12).
 type FailureKind string
@@ -158,7 +171,6 @@ type Result struct {
 	Summary        string
 	Usage          Usage
 	TranscriptPath string
-	Provider       string      // who served the model, such as "anthropic" or "openrouter"; may be empty
 	CLIVersion     string      // the agent tool's version; may be empty
 	Failure        FailureKind // a failed result: how it failed; empty means FailureAgent
 	Output         string      // the session's final answer, whole, up to MaxOutput bytes; a reviewer's findings come in it

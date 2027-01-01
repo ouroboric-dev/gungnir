@@ -19,7 +19,7 @@
     "packs": {
       "type": "array",
       "items": {
-        "description": "A pack that loads (version and dir) or a folder that does not (error).",
+        "description": "A pack that loads (version, dir and steps) or a folder that does not (error).",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -35,6 +35,9 @@
           },
           "dir": {
             "type": "string"
+          },
+          "steps": {
+            "$ref": "run-record.schema.json#/$defs/steps"
           },
           "error": {
             "type": "string"

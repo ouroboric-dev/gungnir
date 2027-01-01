@@ -96,12 +96,13 @@ type GraphStoreAbout struct {
 	Contracts map[string]string `json:"contracts"` // AboutContract, by contract id
 }
 
-// GraphStorePack is a pack that loads (Version and Dir) or a folder that does not (Error).
+// GraphStorePack is a pack that loads (Version, Dir and Steps) or a folder that does not (Error).
 type GraphStorePack struct {
-	Name    string `json:"name"`
-	Version string `json:"version,omitempty"`
-	Dir     string `json:"dir,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Name    string                `json:"name"`
+	Version string                `json:"version,omitempty"`
+	Dir     string                `json:"dir,omitempty"`
+	Error   string                `json:"error,omitempty"`
+	Steps   map[string]StepChoice `json:"steps,omitempty"` // by the step's name: what the pack's graph and factory.yaml choose for it
 }
 
 // GraphStoreRole is a role of factory.yaml. Reasoning, Images and Inactivity are what factory.yaml sets for the

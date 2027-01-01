@@ -66,6 +66,10 @@ const (
 	EventOutputRepaired EventName = "output_repaired" // a refused output was repaired in a repair session (T15)
 	EventJudged         EventName = "judged"          // the operator scored a run or a task (ygg run score); Task is set for a task
 	EventRetroWritten   EventName = "retro_written"   // the retrospective agent's output was read and stored in the record
+
+	// A small request before the first session ended (change model-endpoints): one line for each model, place and effort asked,
+	// with what all its tries used. Result is passed, the status that it failed with, or a word of the schema for the rest.
+	EventSmallRequest EventName = "small_request"
 )
 
 // The parts of a plan that changes several repositories (change changes-across-repositories). Repository says which part.
@@ -95,7 +99,7 @@ func Events() []EventName {
 		EventRealmLoaded, EventDocsPublished, EventTasksReady, EventNodeReturned, EventTaskStarted, EventTaskDone,
 		EventTaskBlocked, EventTaskRetried, EventConformanceChecked, EventGradeStarted, EventGradeFinished, EventGradeRefused,
 		EventRoutingIndexBuilt, EventPointerContractChecked, EventDepsChecked, EventDepsBump, EventDisputeIgnored,
-		EventOutputRefused, EventOutputRepaired, EventJudged, EventRetroWritten,
+		EventOutputRefused, EventOutputRepaired, EventJudged, EventRetroWritten, EventSmallRequest,
 		EventPartDelivered, EventPartMerged, EventPartLive}
 }
 
@@ -135,11 +139,18 @@ type Event struct {
 	Name    EventName `json:"event"`
 	Attempt int       `json:"ygg.attempt,omitempty"`
 
-	Role       string `json:"gen_ai.agent.name,omitempty"` // the factory.yaml role
-	Provider   string `json:"gen_ai.provider.name,omitempty"`
+	Role       string `json:"gen_ai.agent.name,omitempty"`    // the factory.yaml role
+	Provider   string `json:"gen_ai.provider.name,omitempty"` // who served the model, in older ledgers: no adapter says it now
 	Model      string `json:"gen_ai.request.model,omitempty"`
 	Adapter    string `json:"ygg.agent.adapter,omitempty"`
 	CLIVersion string `json:"ygg.agent.cli_version,omitempty"`
+
+	// The place that served a session, all three or none: an older line and a scripted session have none. Model is then
+	// the model's common name. No field of a line holds an address.
+	Endpoint      string `json:"ygg.endpoint.name,omitempty"`
+	EndpointModel string `json:"ygg.endpoint.model,omitempty"` // the endpoint's own name for the model
+	Paid          *bool  `json:"ygg.endpoint.paid,omitempty"`  // a pointer, so an unpaid session is still written
+	Effort        string `json:"ygg.effort,omitempty"`         // small_request: low, medium, high or off; absent when no effort was asked for
 
 	InputTokens     int64   `json:"gen_ai.usage.input_tokens,omitempty"`
 	OutputTokens    int64   `json:"gen_ai.usage.output_tokens,omitempty"`

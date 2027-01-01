@@ -13,15 +13,15 @@ func TestAdaptersIsTheCapabilityTable(t *testing.T) {
 		t.Errorf("Names() = %v", a.Names())
 	}
 	for _, c := range []struct {
-		name                       string
-		known, paid, local, sandbx bool
+		name          string
+		known, sandbx bool
 	}{
-		{"claude-code", true, false, false, true},
-		{"opencode", true, true, true, true},
-		{"scripted", true, false, false, false},
-		{"codex", false, true, false, true},
+		{"claude-code", true, true},
+		{"opencode", true, true},
+		{"scripted", true, false},
+		{"codex", false, true},
 	} {
-		if a.Known(c.name) != c.known || a.Paid(schema.Role{Agent: c.name}) != c.paid || a.RunsLocal(c.name) != c.local || a.SandboxOnly(c.name) != c.sandbx {
+		if a.Known(c.name) != c.known || a.SandboxOnly(c.name) != c.sandbx {
 			t.Errorf("%s: wrong answers", c.name)
 		}
 	}
@@ -50,16 +50,6 @@ func TestStandInKnowsPi(t *testing.T) {
 	}
 	if !a.Known("pi") || !a.SandboxOnly("pi") {
 		t.Error("pi: want known and sandbox-only")
-	}
-}
-
-func TestStandInPiRunsLocalAndIsPaid(t *testing.T) {
-	a := Adapters{}
-	if !a.RunsLocal("pi") || !a.Paid(schema.Role{Agent: "pi"}) {
-		t.Error("pi: want RunsLocal and Paid")
-	}
-	if a.Paid(schema.Role{Agent: "claude-code"}) || a.Paid(schema.Role{Agent: "scripted"}) || !a.Paid(schema.Role{Agent: "opencode"}) {
-		t.Error("Paid changed for another adapter")
 	}
 }
 

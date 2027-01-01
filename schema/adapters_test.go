@@ -13,15 +13,11 @@ type testAdapters struct{}
 
 var ad Adapters = testAdapters{}
 
-func (testAdapters) Names() []string         { return []string{"claude-code", "opencode", "scripted"} }
-func (a testAdapters) Known(n string) bool   { return slices.Contains(a.Names(), n) }
-func (testAdapters) RunsLocal(n string) bool { return n == "opencode" }
+func (testAdapters) Names() []string       { return []string{"claude-code", "opencode", "scripted"} }
+func (a testAdapters) Known(n string) bool { return slices.Contains(a.Names(), n) }
 func (testAdapters) SandboxOnly(n string) bool {
 	return n != "scripted"
 }
-
-// Paid is true for opencode and for an adapter the stub doesn't know.
-func (testAdapters) Paid(r Role) bool { return r.Agent != "claude-code" && r.Agent != "scripted" }
 
 // scriptedOptions is the options schema of the scripted adapter (spec §3.5), as AA-T09 gives it.
 var scriptedOptions = func() *jsonschema.Schema {

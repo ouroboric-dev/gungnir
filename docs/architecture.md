@@ -111,25 +111,36 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
   `deps_bump`). A reward of 0 is still written. A refusal has one reason: `retired`, `missing_suite`,
   `brief_changed`, `bad_manifest` or `bad_task`.
 - Defines `Usage.BilledUSD`, the part of a session's cost that a paid API bills. The dollar caps count it, and not the
-  cost figure of a subscription's sessions, which is what they would cost on the API and which nobody charges. A local
-  model (`local/<name>` on an adapter that runs one) bills nothing either: `schema.PaidModel(ad, agent, model)` is false
-  for it. The caps count dollars, and need a `usd`, when an endpoint of `factory.yaml` is paid and serves a model
-  (`Factory.PaysPerToken`), whatever a role's agent or model is called. The schema never names an adapter: it asks `schema.Adapters` (`Known`, `Names`, `Paid`, `RunsLocal`,
-  `SandboxOnly`, `CheckOptions`), which `agent.Registry` implements. `schema/schematest` holds a stand-in for tests.
-- Describes the agent adapters: package `agent` holds `Spec` (name, how to make the adapter, whether it reads images, is
-  paid, runs local models, runs only in a sandbox, its firewall hosts and the JSON schema of its `options:`), `Registry` (the list of specs), `Hosts` and
-  `ResolveLocal`, which reads a `local/<name>` model from the model list. The adapters live in gleipnir.
-- Says what a role reaches through a gateway (change credential-gateway-claude-code): `Spec.Gateway` gives a
-  `GatewayNeed` (the provider and the full model names a session of the role may ask for), or an error that names the
-  models the adapter knows. `Registry.Gateway` gives nil for an adapter without the function and for a local model.
+  cost figure of a subscription's sessions, which is what they would cost on the API and which nobody charges.
+  `Usage.CostFromGateway` says that a cost was made from what the gateway reported; the engine sets it, a sum keeps it
+  when each part with tokens has it, and neither the ledger nor the run view holds it.
+  `Usage.BilledEstimated` marks the billed part alone: what a provider reported is no estimate because of another cost
+  beside it. A usage writes the key only when it is so, and Odin keeps it out of the spend journal, which an older ygg
+  reads strictly. An adapter that knows no cost leaves the cost 0. The caps count dollars, and need a `usd`, when an endpoint of `factory.yaml` is paid and serves a
+  model (`Factory.PaysPerToken`), whatever a role's agent or model is called. The schema never names an adapter: it asks
+  `schema.Adapters` (`Known`, `Names`, `SandboxOnly`, `CheckOptions`), which `agent.Registry` implements.
+  `schema/schematest` holds a stand-in for tests.
+- Describes the agent adapters: package `agent` holds `Spec` and `Registry`, the list of specs. A spec says which
+  protocol the adapter speaks (`API`), which program it runs (`Program`), whether it runs only in a sandbox, the JSON
+  schema of its `options:`, whether it reads images at a place, its remarks on a place for the table of steps
+  (`Remarks`) and its warnings on the machine for `ygg doctor` (`Doctor`). It names no host and says nothing of money.
+  The adapters live in gleipnir.
+- Says what an adapter is made from (`Spec.New`): `Settings` (inactivity and options), one `Place` and `Env`. A place is
+  the kind of the endpoint (`KindOf`: `claude`, `openrouter` or `own`, never the operator's name for it), its own name
+  for the model, `Context`, `Output`, `Images`, the listed `Efforts` and the `Effort` to send, where `off` is sent as
+  `none` and an empty one is not sent. An adapter with no `API`, such as `scripted`, needs no place (`Spec.NeedsPlace`);
+  every other one reaches its endpoint through a gateway. `New` starts nothing, so its error refuses a run before it
+  starts. `Spec.Make` is what the engine calls: it refuses a place that is not whole (an unknown kind, no model, an
+  effort that is not listed or not chosen), a place for an adapter that needs none, and a program with no protocol, then
+  calls `New`.
 - Defines the model list of the local models: `models.schema.json`, `ParseModels` (the schema, then the checks it cannot make:
   one DNS label for the server name, a port that is not 8080, clean absolute folders, plain `args` keys and values) and
-  `Preset`, which writes llama-server's preset INI. `SandboxSpec.Models` (`ModelServer`: network, name, port) lets a sandbox reach the shared model server; `Validate`
-  checks it with `ValidModelHost` and `ValidModelNetwork`.
-- `SandboxSpec.Gateway` (`Gateway`: network, name, port; change credential-gateway-claude-code) lets a sandbox reach the
-  gateway through which its session reaches its provider, alone or beside `Models`. `Validate` holds it to the model
-  server's forms, and refuses a gateway that shares its network or its name with the model server, and, beside a
-  gateway, a service with the name of either: the firewall opens a name's ports on every address the name has.
+  `Preset`, which writes llama-server's preset INI.
+- `SandboxSpec.Gateways` (a list of `Gateway`: network, name, port; change model-endpoints) names the gateways through
+  which the sandbox's sessions reach their models, one for each endpoint. A sandbox names no model server. `Validate`
+  holds each to one DNS label that starts with a letter, a plain network name and a port. It refuses the names `work`,
+  `fw` and `localhost`, two networks, two gateways with one name, and a service with the name of a gateway: the firewall opens a
+  name's ports on every address the name has.
 - Defines `Tracker`, and the `Board`, `Card` and `Column` it returns: six columns in reading order, a board that is
   checked (no unknown column, no task twice, a blocked card says why).
 - Defines the tracker work item (`TrackerItem`, `tracker-item.schema.json`, `ygg.tracker-item/v1`) and its revision
@@ -195,12 +206,26 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - Refuses a `factory.yaml` from before endpoints, with the lines that take the place of each old key and none of its
   values: the blocks `credentials` and `models`, a role's `price` and `images`, and a role's `model` that holds a place
   (a `/`), such as `openrouter/…` or `local/…`. `ParseFactoryOfOldRun` is for a command that only reads or cleans a run:
-  it takes such a config too and drops the old blocks, so no command of `credentials` comes out of it. The Go fields of the
-  old keys stand empty until nothing uses them.
+  it takes such a config too and drops the old blocks, so no command of `credentials` comes out of it.
 - Defines the ledger fields that `ygg view metrics` reads: the event `dispute_ignored`, `ygg.finding.origin` (`check` or
   `review`) on every finding line, the bench numbers of a measured routing index (`ygg.routing.bench`,
   `ygg.routing.baseline`, `ygg.routing.threshold`, each from 0 to 1 and written when 0) and the build of ygg that wrote a
   run (`ygg.factory.version`, on `run_started` and `run_resumed`).
+- Defines the ledger fields of a session's place (change model-endpoints): `ygg.endpoint.name`, `ygg.endpoint.model`
+  (the endpoint's own name for the model) and `ygg.endpoint.paid` (written when false too), all three or none. With
+  them, `gen_ai.request.model` is the model's common name. An older line and a scripted session have none.
+  `StepChoice` is the same for a step, with its agent, model and effort: `steps` of the run view and of the run record,
+  and `steps` of a pack in the graph store, by the step's name and beside the roles. An address is refused in all of
+  them, and as `as` in `factory.yaml`, by one definition (`no_address` in `run-record.schema.json`), so that the ledger
+  takes each name that a config gives: a value with `://`, or one that starts with `localhost`, an IP address or a host
+  with a dot, and then a port of two to five digits, also after `name@`. After `name:password@` a host needs no port, so
+  that no password gets there. `mistral:2409`, `amazon.nova-pro-v1:0`, `model@q4_k_m` and `model.gguf` are names.
+- Defines the event `small_request` (change model-endpoints): a small request that came before the first session of a run,
+  one line for each agent, model, place and effort that was asked, with what all its tries used. It names the agent, the
+  model and the place, `ygg.effort`, which no other line has, and in `ygg.result` how it ended: `passed`, the status that
+  it failed with, or one of `signed_reasoning`, `refused`, `no_answer`, `not_whole`, `error` and `given_up` (another
+  request failed first, or the run was interrupted). The schema lists the keys that it may have, so a server's words
+  cannot get there. `small_requests` of the run record is their sum, a part of its `usage` and of no role.
 - Defines the kinds of a failure in a check's result (`ygg.check/v1`, `CheckFailure.Kind`): `test`, `lint`, `type`,
   `build`, `scan`, `policy`, `service` and `other`. `service` (`FailureService`, change review-loop) is a service
   that the sandbox gives the check and that did not answer. `CheckResult.ServiceUnavailable()` says that a check
@@ -593,7 +618,8 @@ The contract: Go interface types and JSON schemas for ledger events, `graph.yaml
 - `Task.Output` names the contract a session returns, and `Result.Submitted` holds the output document of the last
   accepted `submit`; when that call named a draft file, the adapter reads the file from the workspace. An adapter that hands outputs back through `ygg-submit` implements `Submitter`.
 - `Task.Gateway` (`SessionGateway`: the gateway's address and the session's placeholder, or nil) says how a session
-  reaches its provider. Its `String` and `GoString` hide both, so a task printed with `%v`, `%+v` or `%#v` holds neither.
+  reaches its endpoint; it is nil only for an adapter that needs no place. Its `String` and `GoString` hide both, so a
+  task printed with `%v`, `%+v` or `%#v` holds neither. `Task.Model` is the endpoint's own name for the model.
 - `Task.Images` lists PNG files in the session's working folder (relative paths, no `..`; `Task.CheckImages` refuses the rest).
   An adapter that reads images implements `ImageReader`; one that does not implement it reads none. A task with images
   goes to an adapter that reads them, or the session fails before it starts; no image is dropped. `images` of a

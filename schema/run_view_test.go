@@ -308,6 +308,9 @@ func TestRunViewUsage(t *testing.T) {
 	if got.Nodes[1].Runs[0].Usage == nil || got.Nodes[0].Usage == nil || got.Nodes[9].Items[0].Usage == nil || got.Tasks[0].Usage == nil {
 		t.Fatalf("usage lost: %+v", got)
 	}
+	if Validate(ContractRunView, []byte(strings.Replace(with, `"billed_usd": 0.25,`, `"billed_usd": 0.25, "cost_from_gateway": true,`, 1))) == nil {
+		t.Error("a view that says where a cost came from passed: the ledger does not hold it")
+	}
 	if g := got.Tasks[0].Usage; g.Sessions != 2 || g.LocalSessions != 1 || g.Compactions != 1 || g.Turns != 2 {
 		t.Errorf("task usage = %+v", g)
 	}
